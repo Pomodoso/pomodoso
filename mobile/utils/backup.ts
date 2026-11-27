@@ -42,6 +42,8 @@ const EXCLUDED_SETTINGS = new Set([
   'project_end_date_unrecovered',
   'habit_time_unit_unrecovered',
   'habit_end_date_unrecovered',
+  // A running habit clock belongs to this device (useHabitTimer).
+  'habit_timer',
   // The running break and the focus session it follows (useTimer).
   'break_focus_session',
 ]);
