@@ -97,10 +97,6 @@ export async function importDb(json: string): Promise<void> {
   const rows = (table: (typeof ALL_TABLES)[number]): unknown[] =>
     Array.isArray(data[table]) ? data[table] : [];
 
-  // A habit clock running now would add its time to the history being
-  // replaced, so it's forgotten rather than stopped (habitTimer.ts).
-  await dropHabitTimer();
-
   await db.transaction('rw', [db.tasks, db.taskOrders, db.projects, db.workspaces, db.habits, db.habitHistory, db.meetings, db.detectionRules, db.achievements, db.plugins, db.pluginRecords, db.settings], async () => {
     await Promise.all([
       db.tasks.clear(),
@@ -162,6 +158,12 @@ export async function importDb(json: string): Promise<void> {
       ),
     ]);
   });
+
+  // A habit clock that was running would add its time to the history just
+  // replaced, so it's forgotten rather than stopped (habitTimer.ts). Only
+  // now, after the restore committed: a restore that fails keeps the clock
+  // and its unsaved seconds.
+  await dropHabitTimer();
 
   // Backups can carry duplicate same-named workspaces from older versions —
   // converge them right away (sync repeats this against the server later).

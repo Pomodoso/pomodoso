@@ -25,6 +25,7 @@ import {
   type SyncChoice,
 } from '@/utils/syncChoice';
 import { creditedStart } from '@/utils/time';
+import { rebaseHabitClock, runningHabitClockId } from '@/hooks/useHabitTimer';
 import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
 
 // Ports extension's syncEngine.ts (push/pull/LWW) for the tables mobile
@@ -620,6 +621,16 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   );
   for (const entity of ordered) {
     applyEntity(entity);
+  }
+  // A running habit clock follows what the pull changed: when its habit (a
+  // new goal) or one of its logs (time added elsewhere) came in, its goal
+  // moment is worked out again, or a goal raised on another device would
+  // still be announced, and saved as done, at the old moment.
+  const clockHabit = runningHabitClockId();
+  if (clockHabit && ordered.some(e =>
+    (e.table === 'habit' && e.id === clockHabit)
+    || (e.table === 'habit_log' && String(e.data.habit_id ?? '') === clockHabit))) {
+    rebaseHabitClock(clockHabit);
   }
 
   // A device that had nothing but demo fixtures and just received an

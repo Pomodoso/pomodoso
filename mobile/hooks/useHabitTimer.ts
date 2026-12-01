@@ -71,7 +71,21 @@ function todayStr(): string {
   return new Date().toLocaleDateString('en-CA');
 }
 
+/** The habit the clock is running on, or null. */
+export function runningHabitClockId(): string | null {
+  return readState()?.habitId ?? null;
+}
+
+/**
+ * Each goal notification asked for gets a number; only the latest may attach
+ * its id. Two recalculations in the same second produce identical states, so
+ * comparing the state alone let both attach, and the one replaced stayed
+ * scheduled after a stop.
+ */
+let goalSeq = 0;
+
 function scheduleGoal(state: Stored, habitName: string, goal: number | null): void {
+  const seq = ++goalSeq;
   if (state.goalAt === null) return;
   void scheduleSessionEndNotification(
     new Date(state.goalAt),
@@ -81,7 +95,7 @@ function scheduleGoal(state: Stored, habitName: string, goal: number | null): vo
     // Only if this run is still the one going: a quick stop, restart or
     // recalculation must not get a stale id attached.
     const current = readState();
-    if (id && current && current.startedAt === state.startedAt && current.goalAt === state.goalAt && current.habitId === state.habitId) {
+    if (id && seq === goalSeq && current && current.startedAt === state.startedAt && current.goalAt === state.goalAt && current.habitId === state.habitId) {
       writeState({ ...current, notificationId: id });
     } else {
       void cancelScheduledNotification(id);
@@ -93,6 +107,7 @@ function scheduleGoal(state: Stored, habitName: string, goal: number | null): vo
 export function stopHabitClock(habitId?: string): void {
   const fresh = readState();
   if (!fresh || (habitId && fresh.habitId !== habitId)) return;
+  goalSeq++; // a notification still being scheduled for it cancels itself
   writeState(null);
   void cancelScheduledNotification(fresh.notificationId);
   addSeconds(fresh.habitId, fresh.day, commitHabitTimer(fresh, Date.now()).seconds);
@@ -139,6 +154,7 @@ export function dropHabitClock(habitId?: string): void {
 export function forgetHabitClock(habitId?: string): string | null {
   const fresh = readState();
   if (!fresh || (habitId && fresh.habitId !== habitId)) return null;
+  goalSeq++; // a notification still being scheduled for it cancels itself
   writeState(null);
   return fresh.notificationId ?? null;
 }
