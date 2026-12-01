@@ -39,9 +39,12 @@ export function challengeStreakLabel(daysDone: number, lengthDays: number): stri
  * Counts days *before* today, so a habit not yet done today doesn't read as a
  * broken streak — see computeHabitStreak (clients) and habit_streak.rs
  * (backend), which both draw the same distinction.
+ *
+ * Empty with no streak: a row full of "No streak yet" said nothing, so
+ * callers leave the streak out of the line instead.
  */
 export function habitStreakLabel(pastStreak: number): string {
-  return pastStreak > 0 ? `🔥 ${pastStreak} day streak` : 'No streak yet';
+  return pastStreak > 0 ? `🔥 ${pastStreak}-day streak` : '';
 }
 
 // ─── Challenge lifecycle ──────────────────────────────────────────────────────

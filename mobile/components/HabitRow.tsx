@@ -71,10 +71,10 @@ export function HabitRow({
           {paused ? (
             <Text style={styles.paused}>⚠ Challenge paused</Text>
           ) : (
-            <Text style={styles.streak}>
-              {note ?? streakLabel}
-              {schedule ? ` · ${schedule}` : ''}
-            </Text>
+            (() => {
+              const line = [note ?? streakLabel, schedule].filter(Boolean).join(' · ');
+              return line ? <Text style={styles.streak}>{line}</Text> : null;
+            })()
           )}
         </Pressable>
         {!readOnly && (
