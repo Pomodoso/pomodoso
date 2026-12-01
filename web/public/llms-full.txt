@@ -11,7 +11,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 - Every record also has built-in fields you can list, sort and filter by without declaring them: `created_at` and `updated_at`, plus `occurred_at` on events and `day` on dailies.
 - Literal values must fit their field: numbers within min/max, select values from `options`.
 - The file is at most 256 KB.
-- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.2); older clients don't see it in the directory.
+- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.3); older clients don't see it in the directory.
 - Validate against https://pomodoso.com/schema/plugin.v1.json; Pomodoso also checks that every collection, field and `$reference` you name exists, and says what's available when one doesn't.
 
 ## The file
@@ -260,7 +260,7 @@ A bar or line chart of a grouped series (`count` / `sum` / … with `group`). Op
 
 ### `list`
 
-Records as rows: `primary` field, up to three `secondary` ones, optional `filter`, `sort`, `open` (a url field), a `swipe` action that sets fields, and `opens` (a view with `of` this collection: tapping a row opens that record's screen).
+Records as rows: `primary` field, up to three `secondary` ones, optional `filter`, `sort` (`{ field, order }`, or `manual`: the user drags rows into their own order, which syncs; rows never moved come first, newest on top), `open` (a url field), a `swipe` action that sets fields, and `opens` (a view with `of` this collection: tapping a row opens that record's screen).
 
   - `collection` (required): key
   - `filter`: map of key → text | number | true | false | object
@@ -268,9 +268,7 @@ Records as rows: `primary` field, up to three `secondary` ones, optional `filter
   - `secondary`: list of key
   - `open`: key
   - `opens`: key
-  - `sort`: object
-    - `field` (required): key
-    - `order`: asc | desc
+  - `sort`: "manual" | object
   - `swipe`: object
     - `label`: text
     - `set` (required): map of key → text | number | true | false
@@ -284,7 +282,7 @@ Chips that filter the lists and boards of the same view by a tags, multiselect o
 
 ### `board`
 
-Items grouped in columns by a select field (`group_by`), as cards with title, subtitle, image and badge; optional `filter` (in a record's screen, `{ issue: $record }` shows its cards) and `opens`. Full width (`layout: wide`) the columns sit side by side, cards drag between them and each column has its own add.
+Items grouped in columns by a select field (`group_by`), as cards with title, subtitle, image and badge; optional `sort` (`{ field, order }`, or `manual`: the user drags cards up and down a column and into a place in another; newest first otherwise), `filter` (in a record's screen, `{ issue: $record }` shows its cards) and `opens`. Full width (`layout: wide`) the columns sit side by side, cards drag between them and each column has its own add.
 
   - `collection` (required): key
   - `filter`: map of key → text | number | true | false | object
@@ -294,6 +292,7 @@ Items grouped in columns by a select field (`group_by`), as cards with title, su
     - `subtitle`: key
     - `image`: key
     - `badge`: key
+  - `sort`: "manual" | object
   - `opens`: key
 
 ### `year-grid`
@@ -825,7 +824,7 @@ rules:
 schema_version: 1
 id: kanban
 name: Kanban
-version: 1.0.0
+version: 1.1.0
 icon: check
 description: Boards with To do, In progress and Done. Link a board to a task to open it from there.
 author: Pomodoso
@@ -869,7 +868,8 @@ views:
         filter: { state: open }
         primary: title
         secondary: [task]
-        sort: { field: created_at, order: desc }
+        # Drag boards into your own order; new ones show on top.
+        sort: manual
         opens: kanban
         swipe: { label: Close, set: { state: closed } }
   - id: closed
@@ -891,6 +891,7 @@ views:
         filter: { board: $record }
         group_by: status
         card: { title: title }
+        sort: manual
 
 today:
   default_on: true

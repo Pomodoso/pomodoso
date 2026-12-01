@@ -11,6 +11,7 @@
 - **New Apps tab** — Browse the app directory and install apps: Quit smoking, Kanban, Bookshelf, Year in Pixels and more. Each opens with all its screens, forms, charts and boards, and its own settings. Signed out, apps open read-only.
 - **Apps on Today** — Apps that offer it show a small card on Home: tap + on a counter, pick today's state, type the page you're on.
 - **Reorder apps on Today** — Long-press an app's card, then move it with ‹ ›. The order is shared with the extension.
+- **Put boards and cards in your own order** — In Kanban, long-press a board or a card, then move it with ↑ ↓; ‹ › still moves a card to another column. The order is shared with the extension.
 - **Apps can ask a quick question** — During a break, one app may ask something like "Did you smoke during this break?"; apps that track your days ask about yesterday. Every question can be dismissed.
 - **Apps sync** — With sync, your apps and their entries follow you between the phone and the extension.
 

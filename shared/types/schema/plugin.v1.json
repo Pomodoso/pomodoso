@@ -957,24 +957,32 @@
                       "pattern": "^[a-z][a-z0-9_]{0,39}$"
                     },
                     "sort": {
-                      "type": "object",
-                      "properties": {
-                        "field": {
+                      "anyOf": [
+                        {
                           "type": "string",
-                          "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                          "const": "manual"
                         },
-                        "order": {
-                          "type": "string",
-                          "enum": [
-                            "asc",
-                            "desc"
-                          ]
+                        {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                            },
+                            "order": {
+                              "type": "string",
+                              "enum": [
+                                "asc",
+                                "desc"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "field"
+                          ],
+                          "additionalProperties": false
                         }
-                      },
-                      "required": [
-                        "field"
-                      ],
-                      "additionalProperties": false
+                      ]
                     },
                     "swipe": {
                       "type": "object",
@@ -1196,6 +1204,34 @@
                         "title"
                       ],
                       "additionalProperties": false
+                    },
+                    "sort": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "manual"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                            },
+                            "order": {
+                              "type": "string",
+                              "enum": [
+                                "asc",
+                                "desc"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "opens": {
                       "type": "string",

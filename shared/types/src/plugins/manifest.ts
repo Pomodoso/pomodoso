@@ -285,6 +285,8 @@ const statFormat = z.enum(STAT_FORMATS);
 /** bar or ring, or a $setting that picks one (check.ts checks its options). */
 const progressStyle = z.union([z.enum(PROGRESS_STYLES), refString]);
 const sortField = z.strictObject({ field: key, order: z.enum(['asc', 'desc']).optional() });
+/** By a field, or `manual`: the order the user drags the records into. */
+const sortSpec = z.union([z.literal('manual'), sortField]);
 
 const blockSchemas = {
   'counter-button': z.strictObject({
@@ -327,7 +329,7 @@ const blockSchemas = {
     open: key.optional(),
     /** A view with `of` this collection: tapping a row opens that record's screen. */
     opens: key.optional(),
-    sort: sortField.optional(),
+    sort: sortSpec.optional(),
     swipe: z.strictObject({ label: label.optional(), set: valueMap }).optional(),
   }),
   'tag-filter': z.strictObject({ type: z.literal('tag-filter'), collection: key, field: key }),
@@ -337,6 +339,8 @@ const blockSchemas = {
     filter: whereSchema.optional(),
     group_by: key,
     card: z.strictObject({ title: key, subtitle: key.optional(), image: key.optional(), badge: key.optional() }),
+    /** The order of the cards in each column; newest first when absent. */
+    sort: sortSpec.optional(),
     /** A view with `of` this collection: tapping a card opens it instead of editing it. */
     opens: key.optional(),
   }),

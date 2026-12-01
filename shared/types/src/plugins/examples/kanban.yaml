@@ -1,7 +1,7 @@
 schema_version: 1
 id: kanban
 name: Kanban
-version: 1.0.0
+version: 1.1.0
 icon: check
 description: Boards with To do, In progress and Done. Link a board to a task to open it from there.
 author: Pomodoso
@@ -45,7 +45,8 @@ views:
         filter: { state: open }
         primary: title
         secondary: [task]
-        sort: { field: created_at, order: desc }
+        # Drag boards into your own order; new ones show on top.
+        sort: manual
         opens: kanban
         swipe: { label: Close, set: { state: closed } }
   - id: closed
@@ -67,6 +68,7 @@ views:
         filter: { board: $record }
         group_by: status
         card: { title: title }
+        sort: manual
 
 today:
   default_on: true

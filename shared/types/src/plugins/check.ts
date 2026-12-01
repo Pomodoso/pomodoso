@@ -222,6 +222,11 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
     return f;
   }
 
+  /** `manual` needs nothing; a field sort, a field of the collection (or a built-in). */
+  function sortBy(path: Path, c: PluginCollection | undefined, sort: 'manual' | { field: string } | undefined) {
+    if (sort !== undefined && sort !== 'manual') field([...path, 'field'], c, sort.field);
+  }
+
   function dateField(path: Path, c: PluginCollection | undefined, k: string) {
     if (!c || DATE_BUILTINS.has(k) && BUILTIN_FIELDS[c.kind].includes(k)) return;
     field(path, c, k, ['date'], '"by"');
@@ -436,7 +441,7 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
         field([...path, 'primary'], c, b.primary);
         b.secondary?.forEach((s, k) => field([...path, 'secondary', k], c, s));
         if (b.open !== undefined) field([...path, 'open'], c, b.open, ['url'], '"open"');
-        if (b.sort && !(c && BUILTIN_FIELDS[c.kind].includes(b.sort.field))) field([...path, 'sort', 'field'], c, b.sort.field);
+        sortBy([...path, 'sort'], c, b.sort);
         if (b.filter) where([...path, 'filter'], c, b.filter);
         if (b.swipe) {
           valueMap([...path, 'swipe', 'set'], c, b.swipe.set);
@@ -457,6 +462,7 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
         if (b.card.subtitle !== undefined) field([...path, 'card', 'subtitle'], c, b.card.subtitle);
         if (b.card.image !== undefined) field([...path, 'card', 'image'], c, b.card.image, ['image_url'], 'card image');
         if (b.card.badge !== undefined) field([...path, 'card', 'badge'], c, b.card.badge);
+        sortBy([...path, 'sort'], c, b.sort);
         if (b.filter) where([...path, 'filter'], c, b.filter);
         if (b.opens !== undefined) opens([...path, 'opens'], b.opens, b.collection);
         return;
