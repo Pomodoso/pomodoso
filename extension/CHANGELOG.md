@@ -19,6 +19,7 @@
 
 ### Habits
 
+- **A better unit picker** — Choosing a habit's unit opens a searchable list, grouped (count, time, units) and with a line on what each one is. Type a unit that isn't there and pick **Use "laps"** to use it, with no separate Custom field.
 - **Archive habits** — Put a habit away from its ··· menu: it leaves Today, the habit list and Challenges, and keeps its history. The Habits tab lists them under **Archived**, where ··· → Unarchive brings one back.
 - **Ended habits in one place** — Habits past their end date are under **Ended** at the bottom of the Habits tab (it was "Show closed").
 - **Habits with a clock** — Choose *Timer* as a counter's unit and the habit gets a ▶. Press it and a clock runs under the habit; when it reaches the goal you get a notification and the habit is done, but the clock keeps going and all of it counts. Stopping early keeps the time so far, and ▶ again adds more, even once the goal is done. It runs on its own, next to the pomodoro.

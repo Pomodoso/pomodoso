@@ -22,6 +22,7 @@ import { TodaySectionHeader } from './TodaySectionHeader';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { useHabitTimer } from './useHabitTimer';
+import { PRESET_UNIT_NAMES, UnitPicker } from './UnitPicker';
 import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
@@ -5532,7 +5533,6 @@ function WeekStrip({ habits, weekStart, timezone }: { habits: HabitDef[]; weekSt
   );
 }
 
-const PRESET_UNITS = ['ml', 'min', 'pages', 'km', 'steps', 'cal', 'glasses', 'reps'];
 
 // ── Habit form ────────────────────────────────────────────────────────────────
 
@@ -5588,7 +5588,7 @@ function HabitForm({ initialHabit, today, onSave, onCancel }: {
   const [icon, setIcon] = useState<HabitIconKind>(initialHabit?.icon ?? 'water');
   const [unitMode, setUnitMode] = useState<'none' | 'preset' | 'time' | 'timer' | 'custom'>(
     initialHabit?.timeUnit ? (initialHabit.timer ? 'timer' : 'time')
-      : initialHabit?.unit ? (PRESET_UNITS.includes(initialHabit.unit) ? 'preset' : 'custom')
+      : initialHabit?.unit ? (PRESET_UNIT_NAMES.includes(initialHabit.unit) ? 'preset' : 'custom')
         : 'none',
   );
   const [unit, setUnit] = useState(initialHabit?.unit ?? '');
@@ -5807,36 +5807,19 @@ function HabitForm({ initialHabit, today, onSave, onCancel }: {
       {kind === 'counter' && (
         <div style={{ marginBottom: 12 }}>
           <FormLabel>Unit</FormLabel>
-          <select
-            value={unitMode === 'preset' ? unit : unitMode === 'time' ? '__time__' : unitMode === 'timer' ? '__timer__' : unitMode === 'custom' ? '__custom__' : ''}
-            onChange={e => {
-              const v = e.target.value;
-              if (v === '') { setUnitMode('none'); setUnit(''); }
-              else if (v === '__time__') setUnitMode('time');
-              else if (v === '__timer__') setUnitMode('timer');
-              else if (v === '__custom__') { setUnitMode('custom'); setUnit(''); setUnitAmount(''); }
-              else { setUnitMode('preset'); setUnit(v); setUnitAmount(''); }
+          <UnitPicker
+            mode={unitMode}
+            unit={unit}
+            onChange={(mode, value) => {
+              setUnitMode(mode);
+              if (mode === 'preset' || mode === 'custom') { setUnit(value); setUnitAmount(''); }
+              else if (mode === 'none') setUnit('');
             }}
-            style={{ ...FORM_INPUT_STYLE, cursor: 'pointer' }}
-          >
-            <option value="">None (just a count)</option>
-            {PRESET_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-            <option value="__time__">Time (min:seg)</option>
-            <option value="__timer__">Timer: time with a clock ▶</option>
-            <option value="__custom__">Custom…</option>
-          </select>
+          />
           {unitMode === 'timer' && (
             <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 4, lineHeight: 1.5 }}>
               ▶ starts a clock under the habit. It's done when the clock reaches the goal, keeps counting after, and stopping early keeps the time so far.
             </div>
-          )}
-          {unitMode === 'custom' && (
-            <input
-              value={unit}
-              onChange={e => setUnit(e.target.value)}
-              placeholder="custom unit (e.g. laps)"
-              style={{ ...FORM_INPUT_STYLE, marginTop: 6 }}
-            />
           )}
         </div>
       )}
