@@ -1,4 +1,4 @@
-import { commitHabitTimer, fmtHabitTime, habitTimerElapsed, habitTimerGoalDue, startHabitTimerState, type HabitTimerState } from '@pomodoso/types';
+import { commitHabitTimer, fmtHabitTime, habitTimerElapsed, habitTimerGoalAt, habitTimerGoalDue, startHabitTimerState, type HabitTimerState } from '@pomodoso/types';
 import { and, eq, sql } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
@@ -64,6 +64,68 @@ function todayCount(habitId: string, day: string): number {
     .all()[0]?.count ?? 0;
 }
 
+function todayStr(): string {
+  return new Date().toLocaleDateString('en-CA');
+}
+
+function scheduleGoal(state: Stored, habitName: string, goal: number | null): void {
+  if (state.goalAt === null) return;
+  void scheduleSessionEndNotification(
+    new Date(state.goalAt),
+    `${habitName}: ${fmtHabitTime(goal ?? 0)} done ✓`,
+    'Goal reached. The clock keeps going; stop it whenever you like.',
+  ).then(id => {
+    // Only if this run is still the one going: a quick stop, restart or
+    // recalculation must not get a stale id attached.
+    const current = readState();
+    if (id && current && current.startedAt === state.startedAt && current.goalAt === state.goalAt && current.habitId === state.habitId) {
+      writeState({ ...current, notificationId: id });
+    } else {
+      void cancelScheduledNotification(id);
+    }
+  });
+}
+
+/** Stops the clock and saves what it ran; with a habitId, only if it's running on that habit. */
+export function stopHabitClock(habitId?: string): void {
+  const fresh = readState();
+  if (!fresh || (habitId && fresh.habitId !== habitId)) return;
+  writeState(null);
+  void cancelScheduledNotification(fresh.notificationId);
+  addSeconds(fresh.habitId, fresh.day, commitHabitTimer(fresh, Date.now()).seconds);
+  triggerSync();
+}
+
+/**
+ * The habit's count or goal changed under a running clock: save what ran and
+ * work out the goal moment again from the new numbers. Without it, − after a
+ * start left the old moment in place, which announced (and stopped watching
+ * for) a goal that wasn't reached.
+ */
+export function rebaseHabitClock(habitId: string): void {
+  const fresh = readState();
+  if (!fresh || fresh.habitId !== habitId) return;
+  void cancelScheduledNotification(fresh.notificationId);
+  const { seconds, next } = commitHabitTimer(fresh, Date.now());
+  addSeconds(fresh.habitId, fresh.day, seconds);
+  const habit = db.select().from(habits).where(eq(habits.id, habitId)).all()[0];
+  const rebased: Stored = {
+    ...next,
+    goalAt: habitTimerGoalAt(next.startedAt, todayCount(habitId, fresh.day), habit?.goal),
+    notificationId: null,
+  };
+  writeState(rebased);
+  if (habit) scheduleGoal(rebased, habit.name, habit.goal);
+}
+
+/** Forgets the clock without saving: a restore replaced the history it would add to. */
+export function dropHabitClock(): void {
+  const fresh = readState();
+  if (!fresh) return;
+  writeState(null);
+  void cancelScheduledNotification(fresh.notificationId);
+}
+
 export interface HabitTimerView {
   habitId: string | null;
   /** Seconds run and not yet added to the count. */
@@ -72,7 +134,12 @@ export interface HabitTimerView {
   stop: () => void;
 }
 
-export function useHabitTimer(): HabitTimerView {
+/**
+ * `day` is today. A clock still running from an earlier day is stopped as soon
+ * as it's seen: its time belongs to the day it started, and counting it into
+ * today would show today's habit done with yesterday's minutes.
+ */
+export function useHabitTimer(day: string): HabitTimerView {
   const { settings: appSettings } = useSettings();
   const { data: rows } = useLiveQuery(db.select().from(settings).where(eq(settings.key, HABIT_TIMER_KEY)));
   const raw = rows?.[0]?.value;
@@ -83,7 +150,12 @@ export function useHabitTimer(): HabitTimerView {
   // the clock running. Checked on every tick and whenever the app comes back.
   const reachGoalIfDue = useCallback(() => {
     const fresh = readState();
-    if (!fresh || !habitTimerGoalDue(fresh, Date.now())) return;
+    if (!fresh) return;
+    if (fresh.day !== todayStr()) {
+      stopHabitClock();
+      return;
+    }
+    if (!habitTimerGoalDue(fresh, Date.now())) return;
     const { seconds, next } = commitHabitTimer(fresh, Date.now());
     writeState({ ...next, notificationId: null });
     addSeconds(fresh.habitId, fresh.day, seconds);
@@ -106,42 +178,21 @@ export function useHabitTimer(): HabitTimerView {
     };
   }, [raw, reachGoalIfDue]);
 
-  const stop = useCallback(() => {
-    const fresh = readState();
-    if (!fresh) return;
-    writeState(null);
-    void cancelScheduledNotification(fresh.notificationId);
-    addSeconds(fresh.habitId, fresh.day, commitHabitTimer(fresh, Date.now()).seconds);
-    triggerSync();
-  }, []);
+  const stop = useCallback(() => stopHabitClock(), []);
 
-  const start = useCallback((habitId: string, day: string) => {
-    stop();
+  const start = useCallback((habitId: string, startDay: string) => {
+    stopHabitClock();
     const habit = db.select().from(habits).where(eq(habits.id, habitId)).all()[0];
     if (!habit) return;
-    const next: Stored = startHabitTimerState(habitId, day, Date.now(), todayCount(habitId, day), habit.goal);
+    const next: Stored = startHabitTimerState(habitId, startDay, Date.now(), todayCount(habitId, startDay), habit.goal);
     writeState(next);
-    if (next.goalAt !== null) {
-      void scheduleSessionEndNotification(
-        new Date(next.goalAt),
-        `${habit.name}: ${fmtHabitTime(habit.goal ?? 0)} done ✓`,
-        'Goal reached. The clock keeps going; stop it whenever you like.',
-      ).then(id => {
-        // Only if this run is still the one going: a quick stop or restart
-        // must not get a stale id attached.
-        const current = readState();
-        if (id && current && current.startedAt === next.startedAt && current.habitId === habitId) {
-          writeState({ ...current, notificationId: id });
-        } else {
-          void cancelScheduledNotification(id);
-        }
-      });
-    }
-  }, [stop]);
+    scheduleGoal(next, habit.name, habit.goal);
+  }, []);
 
+  const current = state && state.day === day ? state : null;
   return {
-    habitId: state?.habitId ?? null,
-    running: state ? habitTimerElapsed(state, now) : 0,
+    habitId: current?.habitId ?? null,
+    running: current ? habitTimerElapsed(current, now) : 0,
     start,
     stop,
   };

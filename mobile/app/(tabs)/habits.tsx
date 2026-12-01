@@ -35,8 +35,8 @@ export default function HabitsScreen() {
   const activeHabits = habits.filter(h => !h.closed);
   const closedHabits = habits.filter(h => h.closed);
   const [showClosed, setShowClosed] = useState(false);
-  const habitTimer = useHabitTimer();
   const today = useTodayDate();
+  const habitTimer = useHabitTimer(today);
 
   function openCreate(): void {
     setEditingHabit(null);

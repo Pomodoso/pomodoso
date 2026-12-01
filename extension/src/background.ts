@@ -15,7 +15,7 @@ import { providerRuleAllows } from './ticketRules';
 import { googleSignInFlow } from './authFlow';
 import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } from './installRequest';
 import { WEB_URL } from './webUrl';
-import { HABIT_TIMER_ALARM, reachHabitTimerGoal } from './habitTimer';
+import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
 chrome.alarms.onAlarm.addListener(handleAlarm);
 chrome.runtime.onMessage.addListener(handleMessage);
@@ -393,6 +393,13 @@ function handleMessage(
 ): boolean {
   const type = (message as { type?: unknown }).type;
   if (typeof type === 'string' && type.startsWith('web.')) return handleWebMessage(message as { type?: unknown }, _sender, sendResponse as (response: unknown) => void);
+  // The habit clock: every change runs here, one at a time (habitTimer.ts).
+  if (type === HABIT_TIMER_MESSAGE) {
+    runHabitTimerOpInBackground((message as unknown as { op: HabitTimerOp }).op)
+      .then(() => sendResponse({ ok: true, data: null }))
+      .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+    return true;
+  }
   handleMessageAsync(message)
     .then((data) => sendResponse({ ok: true, data }))
     .catch((err: unknown) =>

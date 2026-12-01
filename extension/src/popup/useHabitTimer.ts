@@ -5,7 +5,7 @@ import { HABIT_TIMER_KEY, readHabitTimer, startHabitTimer, stopHabitTimer } from
 import { triggerSync } from '../syncEngine';
 
 export interface HabitTimerView {
-  /** The habit the clock runs on, or null. */
+  /** The habit the clock runs on today, or null. */
   habitId: string | null;
   /** Seconds run and not yet added to the count. */
   running: number;
@@ -17,8 +17,12 @@ export interface HabitTimerView {
  * The habit clock as the popup sees it: the stored state (kept live through
  * chrome.storage, since the background commits at the goal), and a tick each
  * second while it runs.
+ *
+ * A clock still running from an earlier day is stopped as soon as the popup
+ * sees it: its time belongs to the day it started, and counting it into
+ * today would show today's habit done with yesterday's minutes.
  */
-export function useHabitTimer(): HabitTimerView {
+export function useHabitTimer(today: string): HabitTimerView {
   const [state, setState] = useState<HabitTimerState | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -33,12 +37,19 @@ export function useHabitTimer(): HabitTimerView {
     return () => chrome.storage.onChanged.removeListener(onChange);
   }, []);
 
+  const current = state && state.day === today ? state : null;
+  const stale = state !== null && state.day !== today;
+
   useEffect(() => {
-    if (!state) return;
+    if (stale) void stopHabitTimer().then(() => triggerSync());
+  }, [stale]);
+
+  useEffect(() => {
+    if (!current) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [state]);
+  }, [current]);
 
   const start = useCallback((habitId: string, day: string) => {
     void startHabitTimer(habitId, day).then(() => triggerSync());
@@ -48,8 +59,8 @@ export function useHabitTimer(): HabitTimerView {
   }, []);
 
   return {
-    habitId: state?.habitId ?? null,
-    running: state ? habitTimerElapsed(state, now) : 0,
+    habitId: current?.habitId ?? null,
+    running: current ? habitTimerElapsed(current, now) : 0,
     start,
     stop,
   };
