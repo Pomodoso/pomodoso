@@ -606,9 +606,6 @@ async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
-/** Habits whose clock a pull found it must stop; stopped once it has all landed. */
-const clocksToStopAfterPull = new Set<string>();
-
 async function pull(client: TokenApiClient, scope: string): Promise<void> {
   // One full pull the first time a build that stores apps syncs: older
   // builds ignored plugin rows but still advanced the cursor past them, so an
@@ -624,12 +621,12 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   const ordered = [...response.entities].sort(
     (a, b) => Number(a.table === 'task_order') - Number(b.table === 'task_order'),
   );
-  clocksToStopAfterPull.clear();
+  // Habits whose clock this pull found it must stop, stopped once it has all landed.
+  const clockStops = new Set<string>();
   for (const entity of ordered) {
-    applyEntity(entity);
+    applyEntity(entity, clockStops);
   }
-  for (const habitId of clocksToStopAfterPull) stopHabitClock(habitId);
-  clocksToStopAfterPull.clear();
+  for (const habitId of clockStops) stopHabitClock(habitId);
   // A running habit clock follows what the pull changed: when its habit (a
   // new goal) or one of its logs (time added elsewhere) came in, its goal
   // moment is worked out again, or a goal raised on another device would
@@ -651,7 +648,8 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   mergeDuplicatePluginInstalls();
 }
 
-function applyEntity(entity: SyncEntity): void {
+/** `clockStops` collects habits whose running clock must stop after the pull. */
+function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
   const { table, id, data, updated_at, deleted_at } = entity;
   const syncedAt = updated_at;
 
@@ -966,7 +964,7 @@ function applyEntity(entity: SyncEntity): void {
       // After the whole pull, not here: the habit's newer logs may come later
       // in the same batch, and the time has to add to them, not to the stale
       // count (whose fresh timestamp would then make the pull skip them).
-      if (row.archivedAt || !row.timer) clocksToStopAfterPull.add(id);
+      if (row.archivedAt || !row.timer) clockStops?.add(id);
       break;
     }
 
