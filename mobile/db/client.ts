@@ -453,7 +453,10 @@ function initDb(): void {
       /* column already present */
     }
   }
-  if (addedHabitFields) rememberUnrecovered('habit_fields_unrecovered', 'SELECT id FROM habits');
+  if (addedHabitFields) {
+    rememberUnrecovered('habit_time_unit_unrecovered', 'SELECT id FROM habits');
+    rememberUnrecovered('habit_end_date_unrecovered', 'SELECT id FROM habits');
+  }
 
   // The day a task moves into Today. Null for every existing task.
   try {

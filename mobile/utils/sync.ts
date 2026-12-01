@@ -25,7 +25,7 @@ import {
   type SyncChoice,
 } from '@/utils/syncChoice';
 import { creditedStart } from '@/utils/time';
-import { clearUnrecovered, HABIT_FIELDS_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
+import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
 
 // Ports extension's syncEngine.ts (push/pull/LWW) for the tables mobile
 // actually has.
@@ -341,7 +341,7 @@ async function push(client: TokenApiClient): Promise<void> {
   }
 
   // User-global (not workspace-scoped, CLAUDE.md rule 6).
-  const habitsWaiting = unrecoveredIds(HABIT_FIELDS_UNRECOVERED);
+  const habitsWaiting = new Set([...unrecoveredIds(HABIT_TIME_UNIT_UNRECOVERED), ...unrecoveredIds(HABIT_END_DATE_UNRECOVERED)]);
   const habitRows = db
     .select()
     .from(habits)
@@ -570,8 +570,9 @@ async function push(client: TokenApiClient): Promise<void> {
  */
 async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
   const projectIds = unrecoveredIds(PROJECT_END_DATE_UNRECOVERED);
-  const habitIds = unrecoveredIds(HABIT_FIELDS_UNRECOVERED);
-  if (projectIds.size === 0 && habitIds.size === 0) return;
+  const timeUnitIds = unrecoveredIds(HABIT_TIME_UNIT_UNRECOVERED);
+  const habitEndDateIds = unrecoveredIds(HABIT_END_DATE_UNRECOVERED);
+  if (projectIds.size === 0 && timeUnitIds.size === 0 && habitEndDateIds.size === 0) return;
   const response = await pullEntities(client, undefined);
   for (const e of response.entities) {
     if (e.table === 'project' && projectIds.has(e.id)) {
@@ -580,12 +581,13 @@ async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
         .set({ endDate: typeof endDate === 'string' && endDate ? endDate : null })
         .where(eq(project.id, e.id))
         .run();
-    } else if (e.table === 'habit' && habitIds.has(e.id)) {
+    } else if (e.table === 'habit' && (timeUnitIds.has(e.id) || habitEndDateIds.has(e.id))) {
+      // Only the fields still waiting: one the user has chosen here stays.
       const x = (e.data.extra ?? {}) as Record<string, unknown>;
       db.update(habits)
         .set({
-          timeUnit: Boolean(x.timeUnit),
-          endDate: typeof x.endDate === 'string' && x.endDate ? x.endDate : null,
+          ...(timeUnitIds.has(e.id) ? { timeUnit: Boolean(x.timeUnit) } : {}),
+          ...(habitEndDateIds.has(e.id) ? { endDate: typeof x.endDate === 'string' && x.endDate ? x.endDate : null } : {}),
         })
         .where(eq(habits.id, e.id))
         .run();
@@ -594,7 +596,8 @@ async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
   // Rows the server doesn't have (created offline, never pushed) have nothing
   // to recover: their defaults are all there is.
   clearUnrecovered(PROJECT_END_DATE_UNRECOVERED);
-  clearUnrecovered(HABIT_FIELDS_UNRECOVERED);
+  clearUnrecovered(HABIT_TIME_UNIT_UNRECOVERED);
+  clearUnrecovered(HABIT_END_DATE_UNRECOVERED);
 }
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
