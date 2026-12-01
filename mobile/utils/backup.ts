@@ -8,6 +8,7 @@ import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { untouchedSeedIds } from '@/utils/seed';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED } from '@/utils/recovery';
+import { dropHabitClock } from '@/hooks/useHabitTimer';
 import { markTaskOrderDirty } from '@/utils/sync';
 
 // Tables whose rows carry a workspaceId FK — need special handling on
@@ -295,6 +296,9 @@ export async function importBackup(json: string): Promise<void> {
       // in this table is waiting on the server any more (utils/recovery.ts).
       if (name === 'habits') {
         tx.delete(settings).where(inArray(settings.key, [HABIT_TIME_UNIT_UNRECOVERED, HABIT_END_DATE_UNRECOVERED])).run();
+        // A running habit clock would add its time to the history being
+        // replaced: forgotten, not stopped (useHabitTimer).
+        dropHabitClock();
       } else if (name === 'project') {
         tx.delete(settings).where(eq(settings.key, PROJECT_END_DATE_UNRECOVERED)).run();
       }

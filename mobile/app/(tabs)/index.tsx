@@ -92,7 +92,7 @@ export default function HomeScreen() {
   const { projects } = useProjects();
   const projectById = new Map(projects.map(p => [p.id, p]));
   const today = useTodayDate();
-  const habitTimer = useHabitTimer();
+  const habitTimer = useHabitTimer(today);
   // isPriority/isToday tasks stay in Today for the rest of the day they were
   // resolved on (matches extension's HomeState.tsx completedToday rule) —
   // marking one done/cancelled shouldn't make it vanish immediately.

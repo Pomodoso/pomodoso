@@ -22,6 +22,7 @@ import { useLocalStorage } from './useStorage';
 import { TodaySectionHeader } from './TodaySectionHeader';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { useHabitTimer } from './useHabitTimer';
+import { rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
 import { marked } from 'marked';
 import { TimerRing } from '@pomodoso/ui';
@@ -686,7 +687,7 @@ export function HomeState({
   // A running habit clock counts live: what it has run is added to today's
   // count on screen, so the total, the done state and the progress move with
   // it. It's written to the count when the clock stops or reaches the goal.
-  const habitTimer = useHabitTimer();
+  const habitTimer = useHabitTimer(today);
   if (habitTimer.habitId) {
     habitCounters[habitTimer.habitId] = (habitCounters[habitTimer.habitId] ?? 0) + habitTimer.running;
   }
@@ -720,6 +721,8 @@ export function HomeState({
       updatedAt: now(),
     });
     await recordCompletionIfFinished(id);
+    // A clock running on it worked out its goal moment from the old count.
+    await rebaseHabitTimer(id);
     triggerSync();
   }, [habits, today, recordCompletionIfFinished, pausedHabitIds]);
 
@@ -1693,7 +1696,11 @@ export function HomeState({
                 // put (full replace), not update (merge) — so turning a field OFF
                 // (time unit, end date, unit) actually clears it instead of
                 // leaving the stale value behind.
-                void db.habits.put({ ...updated, updatedAt: now() });
+                void db.habits.put({ ...updated, updatedAt: now() }).then(() =>
+                  // A running clock follows the edit: stopped (time kept) when
+                  // the habit stops being a timer, else its goal moment is
+                  // worked out again from the new goal.
+                  updated.timer && updated.timeUnit ? rebaseHabitTimer(updated.id) : stopHabitTimer(updated.id));
                 triggerSync();
                 setEditingHabit(null);
               }}

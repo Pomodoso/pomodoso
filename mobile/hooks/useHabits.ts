@@ -23,6 +23,7 @@ import { achievements, habitHistory, habits } from '@/db/schema';
 import { isScheduledToday, parseDays, toMondayFirstDow } from '@/constants/habitDays';
 import { habitLogId, uid } from '@/utils/id';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, markFieldsChosen } from '@/utils/recovery';
+import { rebaseHabitClock, stopHabitClock } from '@/hooks/useHabitTimer';
 import { triggerSync } from '@/utils/sync';
 import { useTodayDate } from './useTodayDate';
 
@@ -281,6 +282,8 @@ export function useHabits() {
       })
       .run();
     recordCompletionIfFinished(id);
+    // A clock running on it worked out its goal moment from the old count.
+    rebaseHabitClock(id);
     triggerSync();
   }
 
@@ -351,6 +354,10 @@ export function useHabits() {
       })
       .where(eq(habits.id, id))
       .run();
+    // A running clock follows the edit: stopped (time kept) when the habit
+    // stops being a timer, else its goal moment is worked out from the new goal.
+    if (input.timeUnit && input.timer) rebaseHabitClock(id);
+    else stopHabitClock(id);
     triggerSync();
   }
 
