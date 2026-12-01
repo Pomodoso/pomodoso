@@ -2,7 +2,7 @@ import { TokenApiClient, pushEntities, pullEntities } from '@pomodoso/api';
 import type { SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
-import { readHabitTimer, rebaseHabitTimer } from './habitTimer';
+import { readHabitTimer, rebaseHabitTimer, stopHabitTimer } from './habitTimer';
 import { ensureFreshSession } from './supabaseClient';
 import {
   clearPendingSyncChoice, discardLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
@@ -763,6 +763,9 @@ async function applyEntity(entity: SyncEntity): Promise<void> {
         ...(deleted_at ? { deletedAt: deleted_at } : {}),
       };
       await db.habits.put(row);
+      // Archived, or no longer a timer, on another device: a clock running on
+      // it here stops (and saves its time), so it can't keep counting unseen.
+      if (row.archivedAt || !row.timer) await stopHabitTimer(id);
       break;
     }
 

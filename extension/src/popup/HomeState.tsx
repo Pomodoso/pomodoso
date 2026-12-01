@@ -5802,6 +5802,8 @@ function HabitForm({ initialHabit, today, onSave, onCancel }: {
       // challenge run is the same trap, and losing it would turn a finished
       // 21-day challenge back into a fresh one starting today.
       ...(initialHabit?.sortOrder !== undefined ? { sortOrder: initialHabit.sortOrder } : {}),
+      // Same trap as sortOrder: editing an archived habit must not bring it back.
+      ...(initialHabit?.archivedAt ? { archivedAt: initialHabit.archivedAt } : {}),
       // ...but only while it is still the same run. Turning the challenge off,
       // or changing its length, starts a new one — carrying the old start date,
       // forgiven days and completion into it would make a freshly configured

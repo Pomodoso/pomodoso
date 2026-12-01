@@ -25,7 +25,7 @@ import {
   type SyncChoice,
 } from '@/utils/syncChoice';
 import { creditedStart } from '@/utils/time';
-import { rebaseHabitClock, runningHabitClockId } from '@/hooks/useHabitTimer';
+import { rebaseHabitClock, runningHabitClockId, stopHabitClock } from '@/hooks/useHabitTimer';
 import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
 
 // Ports extension's syncEngine.ts (push/pull/LWW) for the tables mobile
@@ -955,6 +955,9 @@ function applyEntity(entity: SyncEntity): void {
         .values(row)
         .onConflictDoUpdate({ target: habits.id, set: { ...row, id: undefined, createdAt: undefined } as never })
         .run();
+      // Archived, or no longer a timer, on another device: a clock running on
+      // it here stops (and saves its time), so it can't keep counting unseen.
+      if (row.archivedAt || !row.timer) stopHabitClock(id);
       break;
     }
 
