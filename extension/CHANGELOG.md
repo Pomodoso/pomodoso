@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.4.3 (In progress)
+## v1.4.3
 
 ### Apps
 
