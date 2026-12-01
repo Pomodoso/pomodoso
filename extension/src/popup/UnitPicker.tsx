@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 
 // The habit form's unit picker. A native <select> in the popup opens as an OS
@@ -53,6 +53,8 @@ export function UnitPicker({ mode, unit, onChange }: {
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-opt-${i}`;
 
   // A custom unit already chosen is listed with the rest, so it can be picked
   // again after trying another.
@@ -95,7 +97,9 @@ export function UnitPicker({ mode, unit, onChange }: {
   }, [active]);
 
   const choose = (o: UnitOption) => {
-    onChange(o.mode, o.unit);
+    // Picking what's already chosen changes nothing; reporting it would make
+    // the form reset what depends on the unit (its amount per step).
+    if (o.key !== selectedKey) onChange(o.mode, o.unit);
     setOpen(false);
     setQuery('');
   };
@@ -133,8 +137,6 @@ export function UnitPicker({ mode, unit, onChange }: {
 
       {open && (
         <div
-          role="listbox"
-          onKeyDown={onKeyDown}
           style={{
             position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, zIndex: 40,
             background: 'var(--color-bg)', border: '1px solid var(--color-border)',
@@ -144,8 +146,16 @@ export function UnitPicker({ mode, unit, onChange }: {
           <div style={{ padding: 6, borderBottom: '1px solid var(--color-border)' }}>
             <input
               autoFocus
+              role="combobox"
+              aria-expanded
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={options[active] ? optionId(active) : undefined}
+              aria-label="Search units"
               value={query}
               onChange={e => setQuery(e.target.value)}
+              // The only key handler: the list itself has none, so each key
+              // moves the highlight once.
               onKeyDown={onKeyDown}
               placeholder="Search, or type your own unit…"
               style={{
@@ -155,7 +165,7 @@ export function UnitPicker({ mode, unit, onChange }: {
               }}
             />
           </div>
-          <div ref={listRef} style={{ maxHeight: 248, overflowY: 'auto', padding: '4px 0' }}>
+          <div ref={listRef} id={listId} role="listbox" aria-label="Units" style={{ maxHeight: 248, overflowY: 'auto', padding: '4px 0' }}>
             {options.length === 0 && (
               <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--color-text-faint)' }}>Nothing matches.</div>
             )}
@@ -166,12 +176,13 @@ export function UnitPicker({ mode, unit, onChange }: {
               return (
                 <div key={o.key}>
                   {header && (
-                    <div style={{ padding: '6px 12px 2px', fontSize: 9, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-faint)' }}>
+                    <div role="presentation" style={{ padding: '6px 12px 2px', fontSize: 9, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-faint)' }}>
                       {o.group}
                     </div>
                   )}
                   <div
                     role="option"
+                    id={optionId(i)}
                     aria-selected={isSelected}
                     data-index={i}
                     onMouseEnter={() => setActive(i)}
