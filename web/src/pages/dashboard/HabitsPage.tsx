@@ -225,7 +225,7 @@ function HabitRow({ habit, onToggle, onIncrement, onEdit, onDelete }: {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, color: 'var(--text)' }}>{habit.name}</div>
         <div style={{ fontSize: 11, color: 'var(--text-tert)', marginTop: 2 }}>
-          {scheduleLabel(habit)} · {habitStreakLabel(habit.streak)}
+          {[scheduleLabel(habit), habitStreakLabel(habit.streak)].filter(Boolean).join(' · ')}
         </div>
       </div>
 

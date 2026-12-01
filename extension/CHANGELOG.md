@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.3 (In progress)
+
+### Habits
+
+- **Habit names stay whole** — A habit with wide controls, like a timer's − 0:00/15:00 + ▶, put them on their own line instead of squeezing the name to a word per line.
+- **No more "No streak yet"** — A habit without a streak just leaves it out; the 🔥 shows once there is one.
+
 ## v1.4.2
 
 ### Today

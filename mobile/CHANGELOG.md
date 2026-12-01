@@ -33,6 +33,7 @@
 
 ### Habits
 
+- **No more "No streak yet"** — A habit without a streak just leaves it out; the 🔥 shows once there is one.
 - **Archive habits** — From a habit's edit sheet, **Archive habit**: it leaves Home, the habit list and Challenges, and keeps its history. Habits lists them under **Archived**; open one to unarchive it.
 - **Habits with a clock** — Choose *Timer* for a counter and the habit gets a ▶. A clock runs under the habit; at the goal you get a notification and the habit is done, and the clock keeps going. Stopping early keeps the time so far, and ▶ again adds more.
 - **Time habits** — A counter can count time: set a daily goal like 15:00 and a +/− step, and it shows as minutes and seconds. Time habits made in the extension now read as time here too, instead of a bare number of seconds.

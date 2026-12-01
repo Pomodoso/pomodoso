@@ -77,10 +77,10 @@ test('a custom challenge length is respected throughout', () => {
   assert.equal(challengeStreakLabel(9, 7), '7/7 days · streak alive');
 });
 
-test('the streak label reads as a count once there is one', () => {
-  assert.equal(habitStreakLabel(0), 'No streak yet');
-  assert.equal(habitStreakLabel(1), '🔥 1 day streak');
-  assert.equal(habitStreakLabel(12), '🔥 12 day streak');
+test('the streak label reads as a count once there is one, and is empty before', () => {
+  assert.equal(habitStreakLabel(0), '');
+  assert.equal(habitStreakLabel(1), '🔥 1-day streak');
+  assert.equal(habitStreakLabel(12), '🔥 12-day streak');
 });
 
 // ─── Challenge lifecycle ──────────────────────────────────────────────────────

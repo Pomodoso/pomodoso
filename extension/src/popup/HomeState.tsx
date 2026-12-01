@@ -5223,8 +5223,11 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, arc
   return (
     <div style={{
       position: 'relative',
-      display: 'grid', gridTemplateColumns: '32px 1fr auto', gap: 12,
-      alignItems: 'center', padding: '10px 12px',
+      // Wraps instead of a grid: when the controls (a timer's −, 0:00/15:00,
+      // +, ▶) leave the name too little room, they move to their own line
+      // rather than squeezing the name into a word per line.
+      display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 8,
+      padding: '10px 12px',
       background: !readOnly && isDone
         ? 'var(--color-success-bg)'
         : paused ? 'var(--color-warning-bg)' : 'var(--color-surface)',
@@ -5274,40 +5277,41 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, arc
       )}
 
       <HabitIcon kind={habit.icon} />
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 2 }}>{habit.name}</div>
-        <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
-          {streakLabel}
-          {habit.unit && habit.unitAmount && (
-            <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
-              · {habit.kind === 'counter'
+      <div style={{ flex: '1 1 110px', minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{habit.name}</div>
+        {(() => {
+          const details = [
+            habit.unit && habit.unitAmount
+              ? habit.kind === 'counter'
                 ? `${habit.unitAmount}${habit.unit}/step · goal ${(habit.goal ?? 1) * habit.unitAmount}${habit.unit}`
-                : `${habit.unitAmount}${habit.unit}`}
-            </span>
-          )}
-          {habit.days.length > 0 && habit.days.length < 7 && (
-            <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
-              · {habit.days.map(d => ['M','T','W','T','F','S','S'][d]).join(' ')}
-            </span>
-          )}
-          {readOnly && !archived && habit.endDate && (
-            <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
-              · Ended {habit.endDate.slice(8, 10)}/{habit.endDate.slice(5, 7)}
-            </span>
-          )}
-          {archived && habit.archivedAt && (
-            <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
-              · Archived {habit.archivedAt.slice(8, 10)}/{habit.archivedAt.slice(5, 7)}
-            </span>
-          )}
-        </div>
+                : `${habit.unitAmount}${habit.unit}`
+              : null,
+            habit.days.length > 0 && habit.days.length < 7
+              ? habit.days.map(d => ['M','T','W','T','F','S','S'][d]).join(' ')
+              : null,
+            readOnly && !archived && habit.endDate
+              ? `Ended ${habit.endDate.slice(8, 10)}/${habit.endDate.slice(5, 7)}`
+              : null,
+            archived && habit.archivedAt
+              ? `Archived ${habit.archivedAt.slice(8, 10)}/${habit.archivedAt.slice(5, 7)}`
+              : null,
+          ].filter(Boolean).join(' · ');
+          if (!streakLabel && !details) return null;
+          return (
+            <div style={{ fontSize: 11, marginTop: 2, lineHeight: 1.4 }}>
+              {streakLabel && <span style={{ color: 'var(--color-text-muted)' }}>{streakLabel}</span>}
+              {streakLabel && details && <span style={{ color: 'var(--color-text-faint)' }}> · </span>}
+              {details && <span style={{ color: 'var(--color-text-faint)' }}>{details}</span>}
+            </div>
+          );
+        })()}
         {paused && (
           <div style={{ fontSize: 10, color: 'var(--color-warning)', fontWeight: 600, marginTop: 2 }}>
             ⚠ Challenge paused
           </div>
         )}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', flexShrink: 0 }}>
         {readOnly ? null : habit.kind === 'counter' ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -5350,7 +5354,7 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, arc
           ···
         </button>
       </div>
-      {!readOnly && <HabitClockBar habit={habit} total={count} style={{ gridColumn: '1 / -1', marginTop: 0 }} />}
+      {!readOnly && <HabitClockBar habit={habit} total={count} style={{ flexBasis: '100%', marginTop: 0 }} />}
     </div>
   );
 }
