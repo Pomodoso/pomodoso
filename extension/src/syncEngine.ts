@@ -522,6 +522,9 @@ function detectBrowser(): string {
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
+/** Habits whose clock a pull found it must stop; stopped once it has all landed. */
+const clocksToStopAfterPull = new Set<string>();
+
 /**
  * A running habit clock follows what a pull changed: when its habit (a new
  * goal) or one of its logs (time added elsewhere) came in, its goal moment is
@@ -543,6 +546,7 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
 
   const response = await pullEntities(client, since);
 
+  clocksToStopAfterPull.clear();
   setApplyingRemote(true);
   try {
     for (const entity of response.entities) {
@@ -551,6 +555,8 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   } finally {
     setApplyingRemote(false);
   }
+  for (const habitId of clocksToStopAfterPull) await stopHabitTimer(habitId);
+  clocksToStopAfterPull.clear();
   await followRunningClock(response.entities);
 
   await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
@@ -765,7 +771,10 @@ async function applyEntity(entity: SyncEntity): Promise<void> {
       await db.habits.put(row);
       // Archived, or no longer a timer, on another device: a clock running on
       // it here stops (and saves its time), so it can't keep counting unseen.
-      if (row.archivedAt || !row.timer) await stopHabitTimer(id);
+      // After the whole pull, not here: the habit's newer logs may come later
+      // in the same batch, and the time has to add to them, not to the stale
+      // count (whose fresh timestamp would then make the pull skip them).
+      if (row.archivedAt || !row.timer) clocksToStopAfterPull.add(id);
       break;
     }
 
