@@ -127,6 +127,17 @@ export function sortByPosition<T extends { id: string; created_at: string; data:
   });
 }
 
+/**
+ * Where a dragged record would land among records shown top to bottom, by the
+ * pointer's height: the slot before the first record whose middle is below it,
+ * or after the last. Works anywhere over the list, between records or below
+ * them, so a drop always goes where the pointer is now.
+ */
+export function dropSlot(middles: readonly number[], y: number): number {
+  const i = middles.findIndex((m) => y < m);
+  return i === -1 ? middles.length : i;
+}
+
 /** Closer than this, two positions have no room between them: renumber. */
 const MIN_GAP = 1e-6;
 

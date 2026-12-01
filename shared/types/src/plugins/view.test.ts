@@ -14,6 +14,7 @@ import {
   initialRecordData,
   missingFields,
   optionsSettingKey,
+  dropSlot,
   positionChanges,
   recordPosition,
   sortByPosition,
@@ -233,4 +234,13 @@ test('records never placed, or no room left, renumber the list', () => {
   assert.deepEqual(positionChanges(list, 'b', 0), [{ id: 'b', position: 0 }, { id: 'n', position: 1 }, { id: 'a', position: 2 }]);
   const tight = [placed('a', 0), placed('b', 1e-7), placed('c', 1)];
   assert.deepEqual(positionChanges(tight, 'c', 1), [{ id: 'c', position: 1 }, { id: 'b', position: 2 }]);
+});
+
+test('a drop lands where the pointer is: over a card, between cards, or below them all', () => {
+  const middles = [10, 50, 90]; // three cards, 40px apart
+  assert.equal(dropSlot(middles, 5), 0); // top half of the first
+  assert.equal(dropSlot(middles, 30), 1); // in the gap after it
+  assert.equal(dropSlot(middles, 60), 2); // bottom half of the second
+  assert.equal(dropSlot(middles, 200), 3); // empty space below: the end, whatever was hovered before
+  assert.equal(dropSlot([], 40), 0); // an empty column
 });

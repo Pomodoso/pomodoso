@@ -9,6 +9,7 @@ import {
   initialRecordData,
   positionChanges,
   recordTitle,
+  dropSlot,
   sortByPosition,
   templateFormat,
   POSITION_KEY,
@@ -518,10 +519,16 @@ function reorder(ctx: BlockCtx, list: PluginRecord[], r: PluginRecord, index: nu
   }
 }
 
-/** Dragging over row `i`: the slot above it or below it, by which half the pointer is in. */
-function slotAt(e: DragEvent<HTMLElement>, i: number): number {
-  const box = e.currentTarget.getBoundingClientRect();
-  return e.clientY < box.top + box.height / 2 ? i : i + 1;
+/**
+ * Dragging over a list or a column: the slot the pointer is at among its rows
+ * (`data-drag-item`), whether it's over one, between two or below them all.
+ */
+function slotIn(e: DragEvent<HTMLElement>): number {
+  const middles = [...e.currentTarget.querySelectorAll('[data-drag-item]')].map((el) => {
+    const box = el.getBoundingClientRect();
+    return box.top + box.height / 2;
+  });
+  return dropSlot(middles, e.clientY);
 }
 
 /** A slot among all the rows shown, as an index among the rows without the dragged one. */
@@ -561,7 +568,10 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
   return (
     <div
       onDragOver={(e) => {
-        if (dragging) e.preventDefault();
+        if (!dragging) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setSlot(slotIn(e));
       }}
       onDrop={(e) => {
         e.preventDefault();
@@ -586,12 +596,7 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
               setDragging(r.id);
             }}
             onDragEnd={endDrag}
-            onDragOver={(e) => {
-              if (!dragging) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              setSlot(slotAt(e, i));
-            }}
+            data-drag-item
             onKeyDown={canDrag ? (e) => arrowMove(e, i, rows.length, (to) => moveTo(r, to)) : undefined}
             title={canDrag ? 'Drag to reorder (or Alt+↑ / Alt+↓)' : undefined}
             style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderTop: i === 0 ? 'none' : '1px solid var(--color-border)', cursor: canDrag ? 'grab' : undefined, opacity: dragging === r.id ? 0.4 : 1 }}
@@ -689,7 +694,9 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
       if (!canDrag || !dragging) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      setOver((o) => (o?.group === value ? o : { group: value, slot: null }));
+      // In a manual order, the slot under the pointer now: over a card, between two or below them all.
+      const slot = manual ? slotIn(e) : null;
+      setOver((o) => (o?.group === value && o.slot === slot ? o : { group: value, slot }));
     },
     onDragLeave: (e: DragEvent<HTMLElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o?.group === value ? null : o));
@@ -720,17 +727,7 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
           setDragging(r.id);
         }}
         onDragEnd={endDrag}
-        onDragOver={
-          manual
-            ? (e) => {
-                if (!canDrag || !dragging) return;
-                e.preventDefault();
-                e.stopPropagation();
-                e.dataTransfer.dropEffect = 'move';
-                setOver({ group: value, slot: slotAt(e, i) });
-              }
-            : undefined
-        }
+        data-drag-item
         onKeyDown={manual && !ctx.readOnly ? (e) => arrowMove(e, i, cards.length, (to) => move(r.id, value, to)) : undefined}
         onClick={() => tap(r)}
         title={manual && canDrag ? 'Drag to reorder (or Alt+↑ / Alt+↓)' : undefined}
