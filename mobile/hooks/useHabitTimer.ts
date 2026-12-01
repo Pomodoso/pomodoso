@@ -126,10 +126,21 @@ export function rebaseHabitClock(habitId: string): void {
  * add to, or its habit was deleted. With a habitId, only if it's on that habit.
  */
 export function dropHabitClock(habitId?: string): void {
+  const notificationId = forgetHabitClock(habitId);
+  void cancelScheduledNotification(notificationId);
+}
+
+/**
+ * dropHabitClock's database half, for use inside a transaction: clears the
+ * stored clock and returns its goal notification's id, for the caller to
+ * cancel once the transaction has committed. Cancelled earlier, a rollback
+ * would bring the clock back without its alert.
+ */
+export function forgetHabitClock(habitId?: string): string | null {
   const fresh = readState();
-  if (!fresh || (habitId && fresh.habitId !== habitId)) return;
+  if (!fresh || (habitId && fresh.habitId !== habitId)) return null;
   writeState(null);
-  void cancelScheduledNotification(fresh.notificationId);
+  return fresh.notificationId ?? null;
 }
 
 export interface HabitTimerView {

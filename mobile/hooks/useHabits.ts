@@ -268,6 +268,9 @@ export function useHabits() {
 
   function incrementHabit(id: string, delta: number): void {
     if (pausedOn(id, todayStr())) return;
+    // A clock running on it saves its seconds first, so − takes away from
+    // the time shown (saved plus running), not just from what was saved.
+    rebaseHabitClock(id);
     // No upper clamp — going over goal is fine (13 glasses when the target is
     // 12 still means the habit is done), only floor at 0. `done` isn't
     // written here: for counter habits it's derived from count/goal (isDone

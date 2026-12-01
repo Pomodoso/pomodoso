@@ -8,7 +8,7 @@ import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { untouchedSeedIds } from '@/utils/seed';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED } from '@/utils/recovery';
-import { dropHabitClock } from '@/hooks/useHabitTimer';
+import { forgetHabitClock } from '@/hooks/useHabitTimer';
 import { markTaskOrderDirty } from '@/utils/sync';
 
 // Tables whose rows carry a workspaceId FK — need special handling on
@@ -208,6 +208,7 @@ export async function importBackup(json: string): Promise<void> {
   // the rollback exactly as it was, but its notification would already be
   // gone, so a backgrounded timer would finish silently.
   const liveSessions = db.select().from(pomodoroSession).where(inArray(pomodoroSession.status, ['active', 'paused'])).all();
+  let clockNotification: string | null = null;
 
   db.transaction(tx => {
     // Resolved below, before task/project/pomodoroSession (which carry it)
@@ -297,8 +298,9 @@ export async function importBackup(json: string): Promise<void> {
       if (name === 'habits') {
         tx.delete(settings).where(inArray(settings.key, [HABIT_TIME_UNIT_UNRECOVERED, HABIT_END_DATE_UNRECOVERED])).run();
         // A running habit clock would add its time to the history being
-        // replaced: forgotten, not stopped (useHabitTimer).
-        dropHabitClock();
+        // replaced: forgotten, not stopped (useHabitTimer). Its alert is
+        // cancelled only after the commit, like the sessions' below.
+        clockNotification = forgetHabitClock();
       } else if (name === 'project') {
         tx.delete(settings).where(eq(settings.key, PROJECT_END_DATE_UNRECOVERED)).run();
       }
@@ -344,6 +346,7 @@ export async function importBackup(json: string): Promise<void> {
   // failure is logged, not treated as fatal, same as removeTask's cascade
   // (useTasks.ts): a rare failure to cancel one notification shouldn't
   // block an otherwise-successful import.
+  if (clockNotification) await cancelScheduledNotification(clockNotification);
   for (const s of liveSessions) {
     if (!s.notificationId) continue;
     const cancelled = await cancelScheduledNotification(s.notificationId);

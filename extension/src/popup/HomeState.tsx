@@ -708,6 +708,9 @@ export function HomeState({
     if (pausedHabitIds.has(id)) return;
     const habit = habits.find(h => h.id === id);
     const goal = habit?.goal;
+    // A clock running on it saves its seconds first, so − takes away from
+    // the time shown (saved plus running), not just from what was saved.
+    await rebaseHabitTimer(id);
     // Read and write in one transaction: a habit clock reaching its goal adds
     // to the same row from the background (habitTimer.ts), and this way
     // IndexedDB runs the two one after the other instead of letting one
