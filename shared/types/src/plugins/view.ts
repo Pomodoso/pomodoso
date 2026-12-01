@@ -97,6 +97,84 @@ export function todayOrderChanges(
   return changes;
 }
 
+// ─── Manual order ────────────────────────────────────────────────────────────
+
+/**
+ * Where a record sits in a `sort: manual` list or board column, kept in its
+ * own data so it syncs, backs up and exports with it. Field keys start with a
+ * letter, so this one can't clash with a field the file declares.
+ */
+export const POSITION_KEY = '_position';
+
+export function recordPosition(r: { data: Record<string, unknown> }): number | null {
+  const v = r.data[POSITION_KEY];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Records in their manual order. Records never moved (new ones, or from before
+ * the file asked for a manual order) come first, newest on top, the order a
+ * list shows by default; then the moved ones by position.
+ */
+export function sortByPosition<T extends { id: string; created_at: string; data: Record<string, unknown> }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const pa = recordPosition(a);
+    const pb = recordPosition(b);
+    if (pa === null && pb === null) return b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
+    if (pa === null) return -1;
+    if (pb === null) return 1;
+    return pa - pb || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * Where a dragged record would land among records shown top to bottom, by the
+ * pointer's height: the slot before the first record whose middle is below it,
+ * or after the last. Works anywhere over the list, between records or below
+ * them, so a drop always goes where the pointer is now.
+ */
+export function dropSlot(middles: readonly number[], y: number): number {
+  const i = middles.findIndex((m) => y < m);
+  return i === -1 ? middles.length : i;
+}
+
+/** Closer than this, two positions have no room between them: renumber. */
+const MIN_GAP = 1e-6;
+
+/**
+ * The positions to store after moving `id` to `index` of `list` (a list or
+ * one board column, in the order shown; `id` may come from another column).
+ * Usually only the moved record changes: it takes a position between its new
+ * neighbours. When they leave no room, or some records were never placed, the
+ * whole list is renumbered, and only positions that differ are returned.
+ */
+export function positionChanges(
+  list: readonly { id: string; data: Record<string, unknown> }[],
+  id: string,
+  index: number,
+): { id: string; position: number }[] {
+  const others = list.filter((r) => r.id !== id);
+  const at = Math.max(0, Math.min(index, others.length));
+  const prev = others[at - 1];
+  const next = others[at];
+  const placed = others.every((r) => recordPosition(r) !== null);
+  if (placed) {
+    const p = prev ? recordPosition(prev)! : null;
+    const n = next ? recordPosition(next)! : null;
+    const pos = p !== null && n !== null ? (p + n) / 2 : p !== null ? p + 1 : n !== null ? n - 1 : 0;
+    if ((p === null || pos - p > MIN_GAP) && (n === null || n - pos > MIN_GAP)) return [{ id, position: pos }];
+  }
+  const order = others.map((r) => r.id);
+  order.splice(at, 0, id);
+  const byId = new Map(list.map((r) => [r.id, r]));
+  const changes: { id: string; position: number }[] = [];
+  order.forEach((x, position) => {
+    const r = byId.get(x);
+    if (x === id || !r || recordPosition(r) !== position) changes.push({ id: x, position });
+  });
+  return changes;
+}
+
 function isOptionList(v: unknown): v is PluginOption[] {
   return Array.isArray(v) && v.length > 0 && v.every((o) => o !== null && typeof o === 'object' && typeof (o as PluginOption).value === 'string' && typeof (o as PluginOption).label === 'string');
 }

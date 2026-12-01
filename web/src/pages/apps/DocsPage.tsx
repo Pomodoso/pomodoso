@@ -277,6 +277,9 @@ export default function DocsPage() {
             <li>
               <code>layout: wide</code> opens a view full width, in its own browser tab from the extension. There a <code>board</code> shows its columns side by side: drag a card to another column or use its ‹ › buttons, and add straight into a column. The columns are the options of its <code>group_by</code> field; with <code>user_editable: true</code> each user renames them and adds their own, in the app's settings.
             </li>
+            <li>
+              <code>sort: manual</code> on a <code>list</code> or a <code>board</code> lets each user put the records in their own order: drag a row, or a card up and down its column and into a place in another (Alt+↑ / Alt+↓ from the keyboard; on a phone, long-press it and use ↑ ↓). The order syncs with the records. Records never moved come first, newest on top, and ‹ › puts a card at the top of its new column. Without it, a list sorts by <code>{'{ field, order }'}</code> (newest first by default) and a board's cards show newest first.
+            </li>
           </ul>
           <p style={muted}>
             On Today, the <b><code>list</code> widget</b> shows the records as rows that open their screens: every open board, with its cards done out of all of them (<code>badge</code> and <code>badge_of</code>, read with <code>$record</code> as the row). An optional <code>more</code> row opens another view.
@@ -289,7 +292,7 @@ export default function DocsPage() {
             <pre style={{ ...code, border: 'none', padding: '12px 0 0' }}>{kanbanFile}</pre>
           </details>
           <KanbanPreview />
-          <p style={{ ...muted, fontSize: 14 }}>In the preview, tap a board to open it, and move its cards with ‹ ›. The tasks you can link are samples.</p>
+          <p style={{ ...muted, fontSize: 14 }}>In the preview, tap a board to open it, move its cards with ‹ ›, and drag boards and cards into your own order. The tasks you can link are samples.</p>
         </Section>
 
         <Section id="today" title="Today widget">

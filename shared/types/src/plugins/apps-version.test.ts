@@ -60,6 +60,7 @@ test('what each app needs', () => {
   const need = Object.fromEntries(examples.map(([f, m]) => [f.replace('.yaml', ''), requiredAppsVersion(m)]));
   assert.equal(need['year-progress'], '0.2'); // calendar, progress widget, no collections
   assert.equal(need['bookshelf'], '0.2'); // $tab.image: a string the old schema accepts
+  assert.equal(need['kanban'], '0.3'); // sort: manual
   // The playground with nothing new is a 0.1 app.
   const plain = validatePluginData(guideManifestData({ blocks: GUIDE_BLOCK_EXAMPLES.list }));
   assert.ok(plain.ok);

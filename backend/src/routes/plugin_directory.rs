@@ -78,10 +78,13 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 /// (src/plugins/apps-version.ts; a test there keeps the two equal). Its
 /// schema is plugin.v1.json; earlier versions' schemas are frozen in
 /// schema/apps/, oldest first.
-pub const APPS_VERSION: &str = "0.2";
+pub const APPS_VERSION: &str = "0.3";
 /// What a client that doesn't send `apps_version` understands (extension 1.4.0).
 pub const BASE_APPS_VERSION: &str = "0.1";
-const FROZEN_SCHEMAS: &[(&str, &str)] = &[("0.1", include_str!("../../schema/apps/0.1.json"))];
+const FROZEN_SCHEMAS: &[(&str, &str)] = &[
+    ("0.1", include_str!("../../schema/apps/0.1.json")),
+    ("0.2", include_str!("../../schema/apps/0.2.json")),
+];
 
 fn frozen_schemas() -> &'static [(&'static str, jsonschema::Validator)] {
     static VALIDATORS: OnceLock<Vec<(&'static str, jsonschema::Validator)>> = OnceLock::new();
@@ -838,6 +841,12 @@ mod tests {
         m["today"] = json!({ "widget": { "type": "stats", "label": "Water", "items": [{ "label": "Today", "value": 1 }] } });
         assert!(manifest_issues(&m).is_empty());
         assert_eq!(schema_min_apps_version(&m), "0.2");
+        // A list in the user's own order arrived in 0.3.
+        m["views"][0]["blocks"].as_array_mut().unwrap().push(
+            json!({ "type": "list", "collection": "glass", "primary": "ml", "sort": "manual" }),
+        );
+        assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
+        assert_eq!(schema_min_apps_version(&m), "0.3");
     }
 
     #[test]

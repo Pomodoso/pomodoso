@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 
 import {
   addDays,
@@ -7,8 +7,12 @@ import {
   fieldOptions,
   formatStat,
   initialRecordData,
+  positionChanges,
   recordTitle,
+  dropSlot,
+  sortByPosition,
   templateFormat,
+  POSITION_KEY,
   type PluginBlock,
   type PluginCollection,
   type PluginField,
@@ -484,7 +488,10 @@ function displayValue(ctx: BlockCtx, c: PluginCollection, key: string, r: Plugin
   return ctx.stat(v as PluginValue);
 }
 
-function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: { field: string; order?: 'asc' | 'desc' | undefined } | undefined): PluginRecord[] {
+type SortSpec = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
+
+function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: SortSpec): PluginRecord[] {
+  if (sort === 'manual') return sortByPosition(rows);
   const field = sort?.field ?? 'created_at';
   const dir = (sort?.order ?? (sort ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
   const key = (r: PluginRecord): string | number => {
@@ -498,19 +505,102 @@ function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: { field: s
   });
 }
 
+/**
+ * Puts `r` at `index` of `list` (shown order, `r` left out) in a manual
+ * order, writing the positions that change; `set` goes on `r` too (a board
+ * card's new column).
+ */
+function reorder(ctx: BlockCtx, list: PluginRecord[], r: PluginRecord, index: number, set: Record<string, unknown> = {}) {
+  const byId = new Map(list.map((x) => [x.id, x]));
+  byId.set(r.id, r);
+  for (const ch of positionChanges(list, r.id, index)) {
+    const x = byId.get(ch.id);
+    if (x) void ctx.actions.update(x, { ...x.data, ...(x.id === r.id ? set : {}), [POSITION_KEY]: ch.position });
+  }
+}
+
+/**
+ * Dragging over a list or a column: the slot the pointer is at among its rows
+ * (`data-drag-item`), whether it's over one, between two or below them all.
+ */
+function slotIn(e: DragEvent<HTMLElement>): number {
+  const middles = [...e.currentTarget.querySelectorAll('[data-drag-item]')].map((el) => {
+    const box = el.getBoundingClientRect();
+    return box.top + box.height / 2;
+  });
+  return dropSlot(middles, e.clientY);
+}
+
+/** A slot among all the rows shown, as an index among the rows without the dragged one. */
+function indexWithout(list: PluginRecord[], id: string, slot: number): number {
+  const from = list.findIndex((x) => x.id === id);
+  return from >= 0 && from < slot ? slot - 1 : slot;
+}
+
+/** Where a dragged row would land. */
+function DropLine() {
+  return <div aria-hidden style={{ height: 2, margin: '-1px 0', borderRadius: 1, background: 'var(--color-accent)' }} />;
+}
+
+/** Alt+↑ / Alt+↓ on a row of a manual order: the keyboard's drag. */
+function arrowMove(e: KeyboardEvent, at: number, count: number, move: (index: number) => void) {
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const to = at + (e.key === 'ArrowUp' ? -1 : 1);
+  e.preventDefault();
+  e.stopPropagation();
+  if (to >= 0 && to < count) move(to);
+}
+
 function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'list' }>; ctx: BlockCtx }) {
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [slot, setSlot] = useState<number | null>(null);
   const c = ctx.collection(b.collection);
   if (!c) return null;
   const rows = sortRecords(c, ctx.filtered(c.key, b.filter), b.sort);
   if (rows.length === 0) return <Empty>Nothing here yet.</Empty>;
+  // `sort: manual`: rows drag into place (or Alt+↑/↓), and the order is stored on them.
+  const canDrag = b.sort === 'manual' && !ctx.readOnly && rows.length > 1;
+  const moveTo = (r: PluginRecord, index: number) => reorder(ctx, rows.filter((x) => x.id !== r.id), r, index);
+  const endDrag = () => {
+    setDragging(null);
+    setSlot(null);
+  };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}>
+    <div
+      onDragOver={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setSlot(slotIn(e));
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const r = rows.find((x) => x.id === dragging);
+        if (r && slot !== null) moveTo(r, indexWithout(rows, r.id, slot));
+        endDrag();
+      }}
+      style={{ display: 'flex', flexDirection: 'column', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)' }}
+    >
       {rows.map((r, i) => {
         const url = b.open ? recordValue(c, r, b.open) : undefined;
         const primary = displayValue(ctx, c, b.primary, r) || 'Untitled';
         const secondary = (b.secondary ?? []).map((k) => displayValue(ctx, c, k, r)).filter(Boolean).join(' · ');
         return (
-          <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderTop: i === 0 ? 'none' : '1px solid var(--color-border)' }}>
+          <Fragment key={r.id}>
+          {dragging && slot === i && dragging !== r.id && rows[i - 1]?.id !== dragging ? <DropLine /> : null}
+          <div
+            draggable={canDrag}
+            onDragStart={(e) => {
+              e.dataTransfer.setData('text/plain', r.id);
+              e.dataTransfer.effectAllowed = 'move';
+              setDragging(r.id);
+            }}
+            onDragEnd={endDrag}
+            data-drag-item
+            onKeyDown={canDrag ? (e) => arrowMove(e, i, rows.length, (to) => moveTo(r, to)) : undefined}
+            title={canDrag ? 'Drag to reorder (or Alt+↑ / Alt+↓)' : undefined}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderTop: i === 0 ? 'none' : '1px solid var(--color-border)', cursor: canDrag ? 'grab' : undefined, opacity: dragging === r.id ? 0.4 : 1 }}
+          >
             <div style={{ flex: 1, minWidth: 0 }}>
               {typeof url === 'string' && url ? (
                 <a
@@ -544,6 +634,8 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
             ) : null}
             {!ctx.readOnly ? <EditButton onClick={() => ctx.edit({ mode: 'edit', collection: c, record: r })} /> : null}
           </div>
+          {dragging && slot === rows.length && i === rows.length - 1 && dragging !== r.id ? <DropLine /> : null}
+          </Fragment>
         );
       })}
     </div>
@@ -566,24 +658,61 @@ function filterFills(ctx: BlockCtx, filter: Where | undefined): Record<string, u
 
 function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'board' }>; ctx: BlockCtx }) {
   const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  // The column a card is dragged over, and in a manual order the slot in it.
+  const [over, setOver] = useState<{ group: string; slot: number | null } | null>(null);
   const c = ctx.collection(b.collection);
   const groupField = c?.fields.find((f) => f.key === b.group_by);
   if (!c || !groupField) return null;
-  const rows = sortRecords(c, ctx.filtered(c.key, b.filter), undefined);
+  const rows = sortRecords(c, ctx.filtered(c.key, b.filter), b.sort);
   const groups = fieldOptions(c.key, groupField, ctx.settings);
   const wide = ctx.wide === true;
-  const canDrag = wide && !ctx.readOnly;
+  const manual = b.sort === 'manual';
+  // Cards drag between the side-by-side columns; in a manual order, also up
+  // and down a column, stacked or not.
+  const canDrag = (wide || manual) && !ctx.readOnly;
+  const columnOf = (value: string) => rows.filter((r) => recordValue(c, r, groupField.key) === value);
 
   const tap = (r: PluginRecord) => (b.opens && ctx.openRecord ? ctx.openRecord(b.opens, r.id) : ctx.edit({ mode: 'edit', collection: c, record: r }));
-  const move = (id: string, to: string) => {
+  /** To column `to`; in a manual order at `index` of it (the top by default). */
+  const move = (id: string, to: string, index = 0) => {
     const r = rows.find((x) => x.id === id);
-    if (r && recordValue(c, r, groupField.key) !== to) void ctx.actions.update(r, { ...r.data, [groupField.key]: to });
+    if (!r) return;
+    const set = recordValue(c, r, groupField.key) !== to ? { [groupField.key]: to } : {};
+    if (manual) reorder(ctx, columnOf(to).filter((x) => x.id !== id), r, index, set);
+    else if (Object.keys(set).length > 0) void ctx.actions.update(r, { ...r.data, ...set });
   };
   const addTo = (group: string) =>
     ctx.edit({ mode: 'new', collection: c, title: `Add to ${groups.find((g) => g.value === group)?.label ?? group}`, initial: initialRecordData(c, { ...filterFills(ctx, b.filter), [groupField.key]: group }) });
+  const endDrag = () => {
+    setDragging(null);
+    setOver(null);
+  };
 
-  const cardOf = (r: PluginRecord) => {
+  /** What makes a column take a dropped card. */
+  const dropTarget = (value: string, cards: PluginRecord[]) => ({
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!canDrag || !dragging) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      // In a manual order, the slot under the pointer now: over a card, between two or below them all.
+      const slot = manual ? slotIn(e) : null;
+      setOver((o) => (o?.group === value && o.slot === slot ? o : { group: value, slot }));
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o?.group === value ? null : o));
+    },
+    onDrop: (e: DragEvent<HTMLElement>) => {
+      e.preventDefault();
+      const id = e.dataTransfer.getData('text/plain') || dragging;
+      const slot = over?.group === value ? over.slot : null;
+      endDrag();
+      if (!id) return;
+      if (!manual) move(id, value);
+      else move(id, value, slot === null ? cards.filter((x) => x.id !== id).length : indexWithout(cards, id, slot));
+    },
+  });
+
+  const cardOf = (r: PluginRecord, i: number, cards: PluginRecord[], value: string) => {
     const image = b.card.image ? recordValue(c, r, b.card.image) : undefined;
     const subtitle = b.card.subtitle ? displayValue(ctx, c, b.card.subtitle, r) : '';
     const badge = b.card.badge ? displayValue(ctx, c, b.card.badge, r) : '';
@@ -597,11 +726,11 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
           e.dataTransfer.effectAllowed = 'move';
           setDragging(r.id);
         }}
-        onDragEnd={() => {
-          setDragging(null);
-          setOver(null);
-        }}
+        onDragEnd={endDrag}
+        data-drag-item
+        onKeyDown={manual && !ctx.readOnly ? (e) => arrowMove(e, i, cards.length, (to) => move(r.id, value, to)) : undefined}
         onClick={() => tap(r)}
+        title={manual && canDrag ? 'Drag to reorder (or Alt+↑ / Alt+↓)' : undefined}
         style={{ ...cardStyle, padding: wide ? '8px 10px' : '6px 8px', display: 'flex', gap: 8, alignItems: 'center', textAlign: 'left', cursor: canDrag ? 'grab' : ctx.readOnly ? 'default' : 'pointer', fontFamily: 'inherit', opacity: dragging === r.id ? 0.4 : 1, width: '100%' }}
       >
         {typeof image === 'string' && /^https:\/\//.test(image) ? (
@@ -614,9 +743,18 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
           {subtitle ? <span style={{ display: 'block', fontSize: 10, color: 'var(--color-text-faint)' }}>{subtitle}</span> : null}
         </span>
         {badge ? <span style={{ fontSize: 10, color: 'var(--color-warning)', flexShrink: 0 }}>{badge}</span> : null}
-        {!ctx.readOnly ? <MoveButtons at={groups.findIndex((g) => g.value === recordValue(c, r, groupField.key))} count={groups.length} labels={groups.map((g) => g.label)} onMove={(i) => move(r.id, groups[i]!.value)} /> : null}
+        {!ctx.readOnly ? <MoveButtons at={groups.findIndex((g) => g.value === recordValue(c, r, groupField.key))} count={groups.length} labels={groups.map((g) => g.label)} onMove={(gi) => move(r.id, groups[gi]!.value)} /> : null}
       </button>
     );
+  };
+
+  /** A column's cards, with a line where a dragged card would land. */
+  const cardsOf = (value: string, cards: PluginRecord[]) => {
+    const slot = manual && dragging && over?.group === value ? over.slot : null;
+    // No line where the card already is.
+    const noop = (at: number) => cards[at]?.id === dragging || cards[at - 1]?.id === dragging;
+    const line = (at: number) => (slot === at && !noop(at) ? <DropLine key={`line-${at}`} /> : null);
+    return [...cards.flatMap((r, i) => [line(i), cardOf(r, i, cards, value)]), line(cards.length)];
   };
 
   const header = (g: (typeof groups)[number], count: number) => (
@@ -632,30 +770,16 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
     return (
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${groups.length}, minmax(200px, 1fr))`, gap: 12, overflowX: 'auto', alignItems: 'start' }}>
         {groups.map((g) => {
-          const cards = rows.filter((r) => recordValue(c, r, groupField.key) === g.value);
+          const cards = columnOf(g.value);
+          const hot = over?.group === g.value;
           return (
             <section
               key={g.value}
-              onDragOver={(e) => {
-                if (!canDrag) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = 'move';
-                setOver(g.value);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === g.value ? null : o));
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const id = e.dataTransfer.getData('text/plain');
-                setOver(null);
-                setDragging(null);
-                if (id) move(id, g.value);
-              }}
-              style={{ background: over === g.value ? 'var(--color-accent-soft)' : 'var(--color-surface-2, rgba(0,0,0,0.03))', border: `1px ${over === g.value ? 'dashed var(--color-accent)' : 'solid var(--color-border)'}`, borderRadius: 'var(--radius-md)', padding: 8, display: 'flex', flexDirection: 'column', gap: 6, minHeight: 120 }}
+              {...dropTarget(g.value, cards)}
+              style={{ background: hot ? 'var(--color-accent-soft)' : 'var(--color-surface-2, rgba(0,0,0,0.03))', border: `1px ${hot ? 'dashed var(--color-accent)' : 'solid var(--color-border)'}`, borderRadius: 'var(--radius-md)', padding: 8, display: 'flex', flexDirection: 'column', gap: 6, minHeight: 120 }}
             >
               {header(g, cards.length)}
-              {cards.map(cardOf)}
+              {cardsOf(g.value, cards)}
               {!ctx.readOnly ? (
                 <button type="button" onClick={() => addTo(g.value)} style={{ ...buttonStyle('ghost'), justifyContent: 'flex-start', fontSize: 12 }}>
                   + Add
@@ -671,11 +795,11 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {groups.map((g) => {
-        const cards = rows.filter((r) => recordValue(c, r, groupField.key) === g.value);
+        const cards = columnOf(g.value);
         return (
-          <section key={g.value}>
+          <section key={g.value} {...(canDrag ? dropTarget(g.value, cards) : {})}>
             {header(g, cards.length)}
-            {cards.length === 0 ? null : <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{cards.map(cardOf)}</div>}
+            {cards.length === 0 ? null : <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{cardsOf(g.value, cards)}</div>}
           </section>
         );
       })}

@@ -5,8 +5,11 @@ import {
   formatStat,
   initialRecordData,
   localDayOf,
+  positionChanges,
   recordTitle,
+  sortByPosition,
   templateFormat,
+  POSITION_KEY,
   type PluginBlock,
   type PluginCollection,
   type PluginEvaluator,
@@ -18,6 +21,7 @@ import {
   type SeriesPoint,
   type Where,
 } from '@pomodoso/types/plugins';
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
@@ -449,7 +453,10 @@ function displayValue(ctx: BlockCtx, c: PluginCollection, key: string, r: Plugin
   return ctx.stat(v as PluginValue);
 }
 
-function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: { field: string; order?: 'asc' | 'desc' | undefined } | undefined): PluginRecord[] {
+type SortSpec = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
+
+function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: SortSpec): PluginRecord[] {
+  if (sort === 'manual') return sortByPosition(rows);
   const field = sort?.field ?? 'created_at';
   const dir = (sort?.order ?? (sort ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
   const key = (r: PluginRecord): string | number => {
@@ -463,39 +470,102 @@ function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: { field: s
   });
 }
 
+/**
+ * Puts `r` at `index` of `list` (shown order, `r` left out) in a manual
+ * order, writing the positions that change; `set` goes on `r` too (a board
+ * card's new column).
+ */
+function reorder(ctx: BlockCtx, list: PluginRecord[], r: PluginRecord, index: number, set: Record<string, unknown> = {}): void {
+  const byId = new Map(list.map(x => [x.id, x]));
+  byId.set(r.id, r);
+  for (const ch of positionChanges(list, r.id, index)) {
+    const x = byId.get(ch.id);
+    if (x) ctx.fire.update(x, { ...x.data, ...(x.id === r.id ? set : {}), [POSITION_KEY]: ch.position });
+  }
+}
+
+/** Move mode of a manual order: what's moving, and the Done that ends it. */
+function MovingBar({ onDone }: { onDone: () => void }): React.JSX.Element {
+  return (
+    <View style={s.movingBar}>
+      <Text style={s.movingHint}>Move it with ↑ ↓, or tap another to pick it</Text>
+      <Pressable style={s.done} onPress={onDone} hitSlop={6}>
+        <Ionicons name="checkmark" size={12} color={colors.accent} />
+        <Text style={s.doneText}>Done</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** ↑ ↓ on the picked row of a manual order. */
+function UpDown({ up, down }: { up: (() => void) | undefined; down: (() => void) | undefined }): React.JSX.Element {
+  const arrow = (icon: 'chevron-up' | 'chevron-down', label: string, f: (() => void) | undefined) => (
+    <Pressable style={[s.move, !f && { opacity: 0.3 }]} onPress={f} disabled={!f} hitSlop={4} accessibilityLabel={label}>
+      <Ionicons name={icon} size={15} color={colors.textSecondary} />
+    </Pressable>
+  );
+  return (
+    <View style={{ flexDirection: 'row', gap: 4 }}>
+      {arrow('chevron-up', 'Move up', up)}
+      {arrow('chevron-down', 'Move down', down)}
+    </View>
+  );
+}
+
 function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'list' }>; ctx: BlockCtx }): React.JSX.Element | null {
+  // `sort: manual`: long-press a row to move it, with ↑ ↓.
+  const [moving, setMoving] = useState<string | null>(null);
   const c = ctx.collection(b.collection);
   if (!c) return null;
   const rows = sortRecords(c, ctx.filtered(c.key, b.filter), b.sort);
   if (rows.length === 0) return <Text style={ui.empty}>Nothing here yet.</Text>;
+  const canMove = b.sort === 'manual' && !ctx.readOnly && rows.length > 1;
+  const isMoving = canMove && moving !== null && rows.some(r => r.id === moving);
+  const moveTo = (r: PluginRecord, index: number) => reorder(ctx, rows.filter(x => x.id !== r.id), r, index);
   return (
-    <View style={s.list}>
-      {rows.map((r, i) => {
-        const url = b.open ? recordValue(c, r, b.open) : undefined;
-        const primary = displayValue(ctx, c, b.primary, r) || 'Untitled';
-        const secondary = (b.secondary ?? []).map(k => displayValue(ctx, c, k, r)).filter(Boolean).join(' · ');
-        const onTitle =
-          typeof url === 'string' && url
-            ? () => ctx.actions.openUrl(url)
-            : b.opens && ctx.openRecord
-              ? () => ctx.openRecord!(b.opens!, r.id)
-              : undefined;
-        return (
-          <View key={r.id} style={[s.listRow, i > 0 && s.listDivider]}>
-            <Pressable style={{ flex: 1 }} disabled={!onTitle} onPress={onTitle}>
-              <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={1}>
-                {primary}
-                {b.opens && ctx.openRecord && !(typeof url === 'string' && url) ? <Text style={{ color: colors.textTertiary }}> ›</Text> : null}
-              </Text>
-              {secondary ? <Text style={s.listMeta} numberOfLines={1}>{secondary}</Text> : null}
-            </Pressable>
-            {b.swipe && !ctx.readOnly ? (
-              <Chip label={b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'} on={false} onPress={() => ctx.fire.update(r, { ...r.data, ...resolveMap(ctx, b.swipe!.set) })} />
-            ) : null}
-            {!ctx.readOnly ? <EditButton onPress={() => ctx.edit({ mode: 'edit', collection: c, record: r })} /> : null}
-          </View>
-        );
-      })}
+    <View style={{ gap: 6 }}>
+      {isMoving ? <MovingBar onDone={() => setMoving(null)} /> : null}
+      <View style={s.list}>
+        {rows.map((r, i) => {
+          const url = b.open ? recordValue(c, r, b.open) : undefined;
+          const primary = displayValue(ctx, c, b.primary, r) || 'Untitled';
+          const secondary = (b.secondary ?? []).map(k => displayValue(ctx, c, k, r)).filter(Boolean).join(' · ');
+          const picked = isMoving && moving === r.id;
+          const onTitle = isMoving
+            ? () => setMoving(r.id)
+            : typeof url === 'string' && url
+              ? () => ctx.actions.openUrl(url)
+              : b.opens && ctx.openRecord
+                ? () => ctx.openRecord!(b.opens!, r.id)
+                : undefined;
+          return (
+            <View key={r.id} style={[s.listRow, i > 0 && s.listDivider, picked && s.picked]}>
+              <Pressable
+                style={{ flex: 1 }}
+                disabled={!onTitle && !canMove}
+                onPress={onTitle}
+                onLongPress={canMove ? () => setMoving(r.id) : undefined}
+              >
+                <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={1}>
+                  {primary}
+                  {b.opens && ctx.openRecord && !(typeof url === 'string' && url) ? <Text style={{ color: colors.textTertiary }}> ›</Text> : null}
+                </Text>
+                {secondary ? <Text style={s.listMeta} numberOfLines={1}>{secondary}</Text> : null}
+              </Pressable>
+              {picked ? (
+                <UpDown up={i > 0 ? () => moveTo(r, i - 1) : undefined} down={i < rows.length - 1 ? () => moveTo(r, i + 1) : undefined} />
+              ) : isMoving ? null : (
+                <>
+                  {b.swipe && !ctx.readOnly ? (
+                    <Chip label={b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'} on={false} onPress={() => ctx.fire.update(r, { ...r.data, ...resolveMap(ctx, b.swipe!.set) })} />
+                  ) : null}
+                  {!ctx.readOnly ? <EditButton onPress={() => ctx.edit({ mode: 'edit', collection: c, record: r })} /> : null}
+                </>
+              )}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -510,25 +580,38 @@ function filterFills(ctx: BlockCtx, filter: Where | undefined): Record<string, u
   return out;
 }
 
-/** A board on a phone: the columns stacked, each card with ‹ › to move it to the previous or next column. */
+/**
+ * A board on a phone: the columns stacked, each card with ‹ › to move it to
+ * the previous or next column. In a manual order, long-press a card to move it
+ * up and down its column with ↑ ↓.
+ */
 function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'board' }>; ctx: BlockCtx }): React.JSX.Element | null {
+  const [moving, setMoving] = useState<string | null>(null);
   const c = ctx.collection(b.collection);
   const groupField = c?.fields.find(f => f.key === b.group_by);
   if (!c || !groupField) return null;
-  const rows = sortRecords(c, ctx.filtered(c.key, b.filter), undefined);
+  const rows = sortRecords(c, ctx.filtered(c.key, b.filter), b.sort);
   const groups = fieldOptions(c.key, groupField, ctx.settings);
+  const manual = b.sort === 'manual';
+  const canMove = manual && !ctx.readOnly;
+  const isMoving = canMove && moving !== null && rows.some(r => r.id === moving);
+  const columnOf = (value: string) => rows.filter(r => recordValue(c, r, groupField.key) === value);
 
   const tap = (r: PluginRecord) => (b.opens && ctx.openRecord ? ctx.openRecord(b.opens, r.id) : ctx.edit({ mode: 'edit', collection: c, record: r }));
-  const move = (r: PluginRecord, to: string) => {
-    if (recordValue(c, r, groupField.key) !== to) ctx.fire.update(r, { ...r.data, [groupField.key]: to });
+  /** To column `to`; in a manual order at `index` of it (the top by default). */
+  const move = (r: PluginRecord, to: string, index = 0) => {
+    const set = recordValue(c, r, groupField.key) !== to ? { [groupField.key]: to } : {};
+    if (manual) reorder(ctx, columnOf(to).filter(x => x.id !== r.id), r, index, set);
+    else if (Object.keys(set).length > 0) ctx.fire.update(r, { ...r.data, ...set });
   };
   const addTo = (group: string) =>
     ctx.edit({ mode: 'new', collection: c, title: `Add to ${groups.find(g => g.value === group)?.label ?? group}`, initial: initialRecordData(c, { ...filterFills(ctx, b.filter), [groupField.key]: group }) });
 
   return (
     <View style={{ gap: 14 }}>
+      {isMoving ? <MovingBar onDone={() => setMoving(null)} /> : null}
       {groups.map((g, gi) => {
-        const cards = rows.filter(r => recordValue(c, r, groupField.key) === g.value);
+        const cards = columnOf(g.value);
         return (
           <View key={g.value} style={{ gap: 6 }}>
             <View style={s.groupHeader}>
@@ -536,25 +619,35 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
               <Text style={ui.label}>{g.label}</Text>
               <Text style={{ fontSize: 12, color: colors.textTertiary }}>{cards.length}</Text>
               <View style={{ flex: 1 }} />
-              {!ctx.readOnly ? (
+              {!ctx.readOnly && !isMoving ? (
                 <Pressable onPress={() => addTo(g.value)} hitSlop={8}>
                   <Text style={{ fontSize: 13, color: colors.accent, fontWeight: '600' }}>+ Add</Text>
                 </Pressable>
               ) : null}
             </View>
-            {cards.map(r => {
+            {cards.map((r, i) => {
               const image = b.card.image ? recordValue(c, r, b.card.image) : undefined;
               const subtitle = b.card.subtitle ? displayValue(ctx, c, b.card.subtitle, r) : '';
               const badge = b.card.badge ? displayValue(ctx, c, b.card.badge, r) : '';
+              const picked = isMoving && moving === r.id;
               return (
-                <Pressable key={r.id} style={[ui.card, s.boardCard]} onPress={() => tap(r)} disabled={ctx.readOnly && !(b.opens && ctx.openRecord)}>
+                <Pressable
+                  key={r.id}
+                  style={[ui.card, s.boardCard, picked && s.pickedCard]}
+                  onPress={() => (isMoving ? setMoving(r.id) : tap(r))}
+                  onLongPress={canMove ? () => setMoving(r.id) : undefined}
+                  disabled={ctx.readOnly && !(b.opens && ctx.openRecord)}
+                >
                   {typeof image === 'string' && /^https:\/\//.test(image) ? <Image source={{ uri: image }} style={s.cover} /> : null}
                   <View style={{ flex: 1 }}>
                     <Text style={s.listTitle} numberOfLines={2}>{displayValue(ctx, c, b.card.title, r) || 'Untitled'}</Text>
                     {subtitle ? <Text style={s.listMeta}>{subtitle}</Text> : null}
                   </View>
                   {badge ? <Text style={{ fontSize: 12, color: colors.warning }}>{badge}</Text> : null}
-                  {!ctx.readOnly ? (
+                  {picked ? (
+                    <UpDown up={i > 0 ? () => move(r, g.value, i - 1) : undefined} down={i < cards.length - 1 ? () => move(r, g.value, i + 1) : undefined} />
+                  ) : null}
+                  {!ctx.readOnly && (!isMoving || picked) ? (
                     <View style={{ flexDirection: 'row', gap: 4 }}>
                       <MoveButton glyph="‹" to={groups[gi - 1]} onMove={to => move(r, to)} />
                       <MoveButton glyph="›" to={groups[gi + 1]} onMove={to => move(r, to)} />
@@ -685,6 +778,16 @@ const s = StyleSheet.create({
   boardCard: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   cover: { width: 30, height: 44, borderRadius: 3 },
   move: { width: 28, height: 28, borderRadius: 6, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  picked: { backgroundColor: colors.accentSoft },
+  pickedCard: { borderColor: colors.accent, borderWidth: 2 },
+  movingBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  movingHint: { flex: 1, fontSize: 12, color: colors.textTertiary },
+  done: {
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    paddingVertical: 2, paddingHorizontal: 7,
+    borderWidth: 1, borderColor: colors.accent, borderRadius: 6, backgroundColor: colors.accentSoft,
+  },
+  doneText: { fontSize: 10, fontWeight: '600', color: colors.accent },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 20, maxHeight: '85%' },
   sheetTitle: { fontSize: 16, fontWeight: '700', color: colors.text, marginBottom: 14 },

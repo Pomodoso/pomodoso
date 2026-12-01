@@ -14,6 +14,11 @@ import {
   initialRecordData,
   missingFields,
   optionsSettingKey,
+  dropSlot,
+  positionChanges,
+  recordPosition,
+  sortByPosition,
+  POSITION_KEY,
   showsOnToday,
   sortTodayApps,
   todayOrderChanges,
@@ -199,4 +204,43 @@ test('a reorder only rewrites the apps whose place changed', () => {
   ];
   assert.deepEqual(todayOrderChanges(['a', 'c', 'b'], apps), [{ id: 'c', order: 1 }, { id: 'b', order: 2 }]);
   assert.deepEqual(todayOrderChanges(['a', 'b'], apps), []);
+});
+
+const placed = (id: string, position: number | null, created_at = '2026-01-01T00:00:00.000Z') => ({
+  id,
+  created_at,
+  data: position === null ? {} : { [POSITION_KEY]: position },
+});
+
+test('manual order: records never moved first, newest on top; then by position', () => {
+  const rows = [placed('a', 2), placed('b', null, '2026-01-01T00:00:00.000Z'), placed('c', 1), placed('d', null, '2026-01-02T00:00:00.000Z')];
+  assert.deepEqual(sortByPosition(rows).map((r) => r.id), ['d', 'b', 'c', 'a']);
+  assert.equal(recordPosition({ data: { [POSITION_KEY]: 'x' } }), null);
+});
+
+test('a move between placed records changes only the moved one', () => {
+  const list = [placed('a', 0), placed('b', 1), placed('c', 2)];
+  assert.deepEqual(positionChanges(list, 'c', 1), [{ id: 'c', position: 0.5 }]);
+  assert.deepEqual(positionChanges(list, 'a', 2), [{ id: 'a', position: 3 }]);
+  assert.deepEqual(positionChanges(list, 'c', 0), [{ id: 'c', position: -1 }]);
+  // From another column, into the middle of this one.
+  assert.deepEqual(positionChanges(list, 'x', 1), [{ id: 'x', position: 0.5 }]);
+  // Into an empty column.
+  assert.deepEqual(positionChanges([], 'x', 0), [{ id: 'x', position: 0 }]);
+});
+
+test('records never placed, or no room left, renumber the list', () => {
+  const list = [placed('n', null), placed('a', 0), placed('b', 1)];
+  assert.deepEqual(positionChanges(list, 'b', 0), [{ id: 'b', position: 0 }, { id: 'n', position: 1 }, { id: 'a', position: 2 }]);
+  const tight = [placed('a', 0), placed('b', 1e-7), placed('c', 1)];
+  assert.deepEqual(positionChanges(tight, 'c', 1), [{ id: 'c', position: 1 }, { id: 'b', position: 2 }]);
+});
+
+test('a drop lands where the pointer is: over a card, between cards, or below them all', () => {
+  const middles = [10, 50, 90]; // three cards, 40px apart
+  assert.equal(dropSlot(middles, 5), 0); // top half of the first
+  assert.equal(dropSlot(middles, 30), 1); // in the gap after it
+  assert.equal(dropSlot(middles, 60), 2); // bottom half of the second
+  assert.equal(dropSlot(middles, 200), 3); // empty space below: the end, whatever was hovered before
+  assert.equal(dropSlot([], 40), 0); // an empty column
 });

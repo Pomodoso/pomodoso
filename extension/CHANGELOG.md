@@ -2,6 +2,10 @@
 
 ## v1.4.3 (In progress)
 
+### Apps
+
+- **Put boards and cards in your own order** — In Kanban, drag a board up or down the list, and a card up or down its column or to a place in another. Alt+↑ / Alt+↓ does it from the keyboard. The order follows you to your other devices. App makers turn it on with `sort: manual` on a list or a board.
+
 ### Habits
 
 - **Habit names stay whole** — A habit with wide controls, like a timer's − 0:00/15:00 + ▶, put them on their own line instead of squeezing the name to a word per line.

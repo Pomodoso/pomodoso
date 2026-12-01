@@ -15,7 +15,7 @@
 import type { BlockType, BuiltinRef, CollectionKind, ComputedOp, FieldType, HookEvent, StatFormat, TodayWidgetType } from './catalog.ts';
 import type { ComputedExpr, PluginManifest, ValueRef } from './manifest.ts';
 
-export const APPS_VERSION = '0.2';
+export const APPS_VERSION = '0.3';
 /** What a client that doesn't send its version understands. */
 export const BASE_APPS_VERSION = '0.1';
 
@@ -28,6 +28,7 @@ export const BASE_APPS_VERSION = '0.1';
 export const APPS_VERSION_CLIENTS: Record<string, { extension: string }> = {
   '0.1': { extension: '1.4.0' },
   '0.2': { extension: '1.4.1' },
+  '0.3': { extension: '1.4.3' },
 };
 
 /** "Pomodoso 1.4.1 or later": what opens a file needing `appsVersion`. */
@@ -114,6 +115,8 @@ export function requiredAppsVersion(m: PluginManifest): string {
     for (const b of view.blocks) {
       at(BLOCKS[b.type]);
       if (('opens' in b && b.opens !== undefined) || (b.type === 'board' && b.filter !== undefined)) at('0.2');
+      // `sort: manual` on a list, and any `sort` on a board.
+      if ((b.type === 'list' && b.sort === 'manual') || (b.type === 'board' && b.sort !== undefined)) at('0.3');
       switch (b.type) {
         case 'counter-button':
           if (b.subtract !== undefined) at('0.2');

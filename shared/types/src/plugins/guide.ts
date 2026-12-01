@@ -111,7 +111,8 @@ export const GUIDE_BLOCK_EXAMPLES: Record<BlockType, string> = {
   board: `- type: board
   collection: book
   group_by: status
-  card: { title: title, subtitle: author, badge: rating }`,
+  card: { title: title, subtitle: author, badge: rating }
+  sort: manual              # drag cards into your own order; or { field, order }`,
   'year-grid': `- type: year-grid
   collection: mood
   color_by: mood
