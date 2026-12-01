@@ -98,7 +98,7 @@ export const GUIDE_BLOCK_EXAMPLES: Record<BlockType, string> = {
   collection: book
   primary: title
   secondary: [author, status]
-  sort: { field: created_at, order: desc }
+  sort: { field: created_at, order: desc }   # or manual: drag rows into your own order
   open: link
   swipe: { label: Mark read, set: { status: read } }`,
   'tag-filter': `- type: tag-filter
