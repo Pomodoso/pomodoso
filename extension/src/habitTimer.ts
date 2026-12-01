@@ -30,8 +30,9 @@ export type HabitTimerOp =
    *  and work out the goal moment again from the new numbers. */
   | { op: 'rebase'; habitId: string }
   /** Forgets the clock without saving its time: a restore replaced the
-   *  history it would have been added to. */
-  | { op: 'drop' };
+   *  history it would have been added to, or its habit was deleted. With a
+   *  habitId, only if it's running on that habit. */
+  | { op: 'drop'; habitId?: string };
 
 export async function readHabitTimer(): Promise<HabitTimerState | null> {
   const r = await chrome.storage.local.get(HABIT_TIMER_KEY);
@@ -46,20 +47,27 @@ async function writeHabitTimer(state: HabitTimerState | null): Promise<void> {
 /** Adds seconds to a habit's count on `day`, stamping completion when it crosses the goal. */
 async function addHabitSeconds(habitId: string, day: string, seconds: number): Promise<void> {
   if (seconds <= 0) return;
-  const habit = await db.habits.get(habitId);
-  const goal = habit?.goal;
-  const existing = await db.habitHistory.get([habitId, day]);
-  const before = existing?.count ?? 0;
-  const count = before + seconds;
-  const justCompleted = goal != null && count >= goal && before < goal;
-  await db.habitHistory.put({
-    habitId,
-    date: day,
-    ...(existing ?? {}),
-    count,
-    ...(goal != null ? { goal } : {}),
-    ...(justCompleted ? { completedAt: now() } : {}),
-    updatedAt: now(),
+  // Read and write in one transaction: the popup's +/− changes the same row
+  // (also in a transaction), and IndexedDB runs the two one after the other,
+  // so neither can overwrite the other's change.
+  await db.transaction('rw', db.habits, db.habitHistory, async () => {
+    const habit = await db.habits.get(habitId);
+    // A deleted habit gets no more time.
+    if (!habit || habit.deletedAt) return;
+    const goal = habit?.goal;
+    const existing = await db.habitHistory.get([habitId, day]);
+    const before = existing?.count ?? 0;
+    const count = before + seconds;
+    const justCompleted = goal != null && count >= goal && before < goal;
+    await db.habitHistory.put({
+      habitId,
+      date: day,
+      ...(existing ?? {}),
+      count,
+      ...(goal != null ? { goal } : {}),
+      ...(justCompleted ? { completedAt: now() } : {}),
+      updatedAt: now(),
+    });
   });
 }
 
@@ -88,6 +96,8 @@ async function stopNow(habitId?: string): Promise<void> {
 async function applyOp(op: HabitTimerOp): Promise<void> {
   if (op.op === 'stop') return stopNow(op.habitId);
   if (op.op === 'drop') {
+    const state = await readHabitTimer();
+    if (!state || (op.habitId && state.habitId !== op.habitId)) return;
     await chrome.alarms.clear(HABIT_TIMER_ALARM);
     await writeHabitTimer(null);
     return;
@@ -132,7 +142,8 @@ export function reachHabitTimerGoal(): Promise<{ name: string; goal: string } | 
     await writeHabitTimer(next);
     await addHabitSeconds(state.habitId, state.day, seconds);
     const habit = await db.habits.get(state.habitId);
-    return habit ? { name: habit.name, goal: fmtHabitTime(habit.goal ?? 0) } : null;
+    // Deleted meanwhile: nothing to announce.
+    return habit && !habit.deletedAt ? { name: habit.name, goal: fmtHabitTime(habit.goal ?? 0) } : null;
   });
 }
 
@@ -149,4 +160,4 @@ function run(op: HabitTimerOp): Promise<void> {
 export const startHabitTimer = (habitId: string, day: string) => run({ op: 'start', habitId, day });
 export const stopHabitTimer = (habitId?: string) => run(habitId ? { op: 'stop', habitId } : { op: 'stop' });
 export const rebaseHabitTimer = (habitId: string) => run({ op: 'rebase', habitId });
-export const dropHabitTimer = () => run({ op: 'drop' });
+export const dropHabitTimer = (habitId?: string) => run(habitId ? { op: 'drop', habitId } : { op: 'drop' });

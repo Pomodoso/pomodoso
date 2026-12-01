@@ -23,7 +23,7 @@ import { achievements, habitHistory, habits } from '@/db/schema';
 import { isScheduledToday, parseDays, toMondayFirstDow } from '@/constants/habitDays';
 import { habitLogId, uid } from '@/utils/id';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, markFieldsChosen } from '@/utils/recovery';
-import { rebaseHabitClock, stopHabitClock } from '@/hooks/useHabitTimer';
+import { dropHabitClock, rebaseHabitClock, stopHabitClock } from '@/hooks/useHabitTimer';
 import { triggerSync } from '@/utils/sync';
 import { useTodayDate } from './useTodayDate';
 
@@ -540,6 +540,8 @@ export function useHabits() {
   }
 
   function removeHabit(id: string): void {
+    // A clock running on it is forgotten: no time or goal alert for a deleted habit.
+    dropHabitClock(id);
     // Soft delete (CLAUDE.md rule 4), wrapped in a transaction so both
     // tombstones commit together — an interruption between them would
     // otherwise leave habit_history gone-looking but the habit itself still

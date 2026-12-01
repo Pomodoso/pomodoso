@@ -48,6 +48,9 @@ function writeState(state: Stored | null): void {
 
 function addSeconds(habitId: string, day: string, seconds: number): void {
   if (seconds <= 0) return;
+  // A deleted habit gets no more time.
+  const habit = db.select().from(habits).where(eq(habits.id, habitId)).all()[0];
+  if (!habit || habit.deletedAt) return;
   const now = new Date().toISOString();
   db.insert(habitHistory)
     .values({ id: habitLogId(habitId, day), habitId, date: day, count: seconds, done: false, updatedAt: now })
@@ -118,10 +121,13 @@ export function rebaseHabitClock(habitId: string): void {
   if (habit) scheduleGoal(rebased, habit.name, habit.goal);
 }
 
-/** Forgets the clock without saving: a restore replaced the history it would add to. */
-export function dropHabitClock(): void {
+/**
+ * Forgets the clock without saving: a restore replaced the history it would
+ * add to, or its habit was deleted. With a habitId, only if it's on that habit.
+ */
+export function dropHabitClock(habitId?: string): void {
   const fresh = readState();
-  if (!fresh) return;
+  if (!fresh || (habitId && fresh.habitId !== habitId)) return;
   writeState(null);
   void cancelScheduledNotification(fresh.notificationId);
 }
@@ -156,6 +162,12 @@ export function useHabitTimer(day: string): HabitTimerView {
       return;
     }
     if (!habitTimerGoalDue(fresh, Date.now())) return;
+    // Deleted meanwhile (on another device): no time and no alert.
+    const habit = db.select().from(habits).where(eq(habits.id, fresh.habitId)).all()[0];
+    if (!habit || habit.deletedAt) {
+      dropHabitClock();
+      return;
+    }
     const { seconds, next } = commitHabitTimer(fresh, Date.now());
     writeState({ ...next, notificationId: null });
     addSeconds(fresh.habitId, fresh.day, seconds);

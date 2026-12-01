@@ -22,7 +22,7 @@ import { TodaySectionHeader } from './TodaySectionHeader';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { useHabitTimer } from './useHabitTimer';
-import { rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
+import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
 import { marked } from 'marked';
 import { TimerRing } from '@pomodoso/ui';
@@ -708,17 +708,23 @@ export function HomeState({
     if (pausedHabitIds.has(id)) return;
     const habit = habits.find(h => h.id === id);
     const goal = habit?.goal;
-    const existing = await db.habitHistory.get([id, today]);
-    const newCount = Math.max(0, (existing?.count ?? 0) + delta);
-    const justCompleted = goal != null && newCount >= goal && (existing?.count ?? 0) < goal;
-    await db.habitHistory.put({
-      habitId: id,
-      date: today,
-      ...(existing ?? {}),
-      count: newCount,
-      ...(goal != null ? { goal } : {}),
-      ...(justCompleted ? { completedAt: now() } : {}),
-      updatedAt: now(),
+    // Read and write in one transaction: a habit clock reaching its goal adds
+    // to the same row from the background (habitTimer.ts), and this way
+    // IndexedDB runs the two one after the other instead of letting one
+    // overwrite the other.
+    await db.transaction('rw', db.habitHistory, async () => {
+      const existing = await db.habitHistory.get([id, today]);
+      const newCount = Math.max(0, (existing?.count ?? 0) + delta);
+      const justCompleted = goal != null && newCount >= goal && (existing?.count ?? 0) < goal;
+      await db.habitHistory.put({
+        habitId: id,
+        date: today,
+        ...(existing ?? {}),
+        count: newCount,
+        ...(goal != null ? { goal } : {}),
+        ...(justCompleted ? { completedAt: now() } : {}),
+        updatedAt: now(),
+      });
     });
     await recordCompletionIfFinished(id);
     // A clock running on it worked out its goal moment from the old count.
@@ -1725,7 +1731,12 @@ export function HomeState({
                   onToggleShowInToday={() => setShowHabitsInToday(v => !v)}
                   onAddHabit={() => setIsAddingHabit(true)}
                   onEditHabit={setEditingHabit}
-                  onDeleteHabit={(id) => { void db.habits.update(id, { deletedAt: now(), updatedAt: now() }); triggerSync(); }}
+                  onDeleteHabit={(id) => {
+                    // A clock running on it is forgotten: no time or goal alert for a deleted habit.
+                    void dropHabitTimer(id);
+                    void db.habits.update(id, { deletedAt: now(), updatedAt: now() });
+                    triggerSync();
+                  }}
                   onReorder={(ids) => void reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
                   streaks={habitStreaks}
                   challengeViews={challengeViews}
