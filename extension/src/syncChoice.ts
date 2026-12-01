@@ -1,6 +1,7 @@
 import { IDLE_TIMER_STATE, readSyncChoice, writeSyncChoice, type SyncChoice } from '@pomodoso/types';
 
 import { db } from './db';
+import { dropHabitTimer } from './habitTimer';
 
 export type { SyncChoice };
 
@@ -97,6 +98,8 @@ export async function discardLocalData(): Promise<void> {
   // clients the same outcome, which is that discarding local data also stops
   // a pomodoro that was running — the session is local data too.
   await chrome.storage.local.set({ timerState: { ...IDLE_TIMER_STATE } });
+  // Same for a habit clock: forgotten with the habits it ran on, alarm included.
+  await dropHabitTimer();
 }
 
 // ─── Prompting ────────────────────────────────────────────────────────────────

@@ -25,7 +25,7 @@ import {
   type SyncChoice,
 } from '@/utils/syncChoice';
 import { creditedStart } from '@/utils/time';
-import { rebaseHabitClock, runningHabitClockId } from '@/hooks/useHabitTimer';
+import { rebaseHabitClock, runningHabitClockId, stopHabitClock } from '@/hooks/useHabitTimer';
 import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
 
 // Ports extension's syncEngine.ts (push/pull/LWW) for the tables mobile
@@ -196,6 +196,8 @@ function habitExtra(h: typeof habits.$inferSelect): Record<string, unknown> {
   // extension reads a falsy value as off).
   writeExtra(extra, 'timeUnit', h.timeUnit ? true : null);
   writeExtra(extra, 'timer', h.timer ? true : null);
+  // Null when active, so unarchiving travels.
+  writeExtra(extra, 'archivedAt', h.archivedAt);
   writeExtra(extra, 'endDate', h.endDate);
   // Explicitly null when disabled so the clear travels — writeExtra now gives
   // every field that property, which is what this used to special-case.
@@ -619,9 +621,12 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   const ordered = [...response.entities].sort(
     (a, b) => Number(a.table === 'task_order') - Number(b.table === 'task_order'),
   );
+  // Habits whose clock this pull found it must stop, stopped once it has all landed.
+  const clockStops = new Set<string>();
   for (const entity of ordered) {
-    applyEntity(entity);
+    applyEntity(entity, clockStops);
   }
+  for (const habitId of clockStops) stopHabitClock(habitId);
   // A running habit clock follows what the pull changed: when its habit (a
   // new goal) or one of its logs (time added elsewhere) came in, its goal
   // moment is worked out again, or a goal raised on another device would
@@ -643,7 +648,8 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   mergeDuplicatePluginInstalls();
 }
 
-function applyEntity(entity: SyncEntity): void {
+/** `clockStops` collects habits whose running clock must stop after the pull. */
+function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
   const { table, id, data, updated_at, deleted_at } = entity;
   const syncedAt = updated_at;
 
@@ -930,6 +936,7 @@ function applyEntity(entity: SyncEntity): void {
         // and reads them back the same way.
         timeUnit: Boolean(hExtra.timeUnit),
         timer: Boolean(hExtra.timer),
+        archivedAt: typeof hExtra.archivedAt === 'string' && hExtra.archivedAt ? hExtra.archivedAt : null,
         endDate: typeof hExtra.endDate === 'string' && hExtra.endDate ? hExtra.endDate : null,
         challengeLengthDays,
         days: JSON.stringify(days),
@@ -952,6 +959,12 @@ function applyEntity(entity: SyncEntity): void {
         .values(row)
         .onConflictDoUpdate({ target: habits.id, set: { ...row, id: undefined, createdAt: undefined } as never })
         .run();
+      // Archived, or no longer a timer, on another device: a clock running on
+      // it here stops (and saves its time), so it can't keep counting unseen.
+      // After the whole pull, not here: the habit's newer logs may come later
+      // in the same batch, and the time has to add to them, not to the stale
+      // count (whose fresh timestamp would then make the pull skip them).
+      if (row.archivedAt || !row.timer) clockStops?.add(id);
       break;
     }
 

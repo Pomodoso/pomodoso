@@ -16,6 +16,7 @@ import {
   type HabitTimerState,
 } from '@pomodoso/types';
 
+import { recordChallengeCompletionIfFinished } from './challengeCompletion';
 import { db, now } from './db';
 
 export const HABIT_TIMER_KEY = 'habit_timer';
@@ -46,6 +47,21 @@ async function writeHabitTimer(state: HabitTimerState | null): Promise<void> {
 
 /** Adds seconds to a habit's count on `day`, stamping completion when it crosses the goal. */
 async function addHabitSeconds(habitId: string, day: string, seconds: number): Promise<void> {
+  if (seconds <= 0) return;
+  await saveHabitSeconds(habitId, day, seconds);
+  // The time may finish a challenge. Recorded here, not left to the popup:
+  // with it closed, a missed day before it next opened would hide the finish.
+  // Its failures are caught: the seconds are already saved, and a rejection
+  // here would leave the clock unmoved, so a retried Stop would save them
+  // twice. An unrecorded finish is picked up by the popup's reconciliation.
+  try {
+    await recordChallengeCompletionIfFinished(habitId, day);
+  } catch (err) {
+    console.warn('Could not check the challenge after saving clock time', err);
+  }
+}
+
+async function saveHabitSeconds(habitId: string, day: string, seconds: number): Promise<void> {
   if (seconds <= 0) return;
   // Read and write in one transaction: the popup's +/− changes the same row
   // (also in a transaction), and IndexedDB runs the two one after the other,
@@ -88,9 +104,11 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 async function stopNow(habitId?: string): Promise<void> {
   const state = await readHabitTimer();
   if (!state || (habitId && state.habitId !== habitId)) return;
+  // The time is saved first and the clock cleared after: if the save fails,
+  // the clock is still there and stopping again saves it.
+  await addHabitSeconds(state.habitId, state.day, commitHabitTimer(state, Date.now()).seconds);
   await chrome.alarms.clear(HABIT_TIMER_ALARM);
   await writeHabitTimer(null);
-  await addHabitSeconds(state.habitId, state.day, commitHabitTimer(state, Date.now()).seconds);
 }
 
 async function applyOp(op: HabitTimerOp): Promise<void> {
@@ -139,8 +157,9 @@ export function reachHabitTimerGoal(): Promise<{ name: string; goal: string } | 
     const state = await readHabitTimer();
     if (!state || state.goalAt === null || Date.now() < state.goalAt) return null;
     const { seconds, next } = commitHabitTimer(state, Date.now());
-    await writeHabitTimer(next);
+    // Saved before the clock moves on, for the same reason as in stopNow.
     await addHabitSeconds(state.habitId, state.day, seconds);
+    await writeHabitTimer(next);
     const habit = await db.habits.get(state.habitId);
     // Deleted meanwhile: nothing to announce.
     return habit && !habit.deletedAt ? { name: habit.name, goal: fmtHabitTime(habit.goal ?? 0) } : null;

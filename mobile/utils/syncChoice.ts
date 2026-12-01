@@ -2,6 +2,8 @@ import { pullScope, readSyncChoice, writeSyncChoice, type SyncChoice } from '@po
 import { eq, inArray, not } from 'drizzle-orm';
 
 import { db } from '@/db/client';
+import { forgetHabitClock } from '@/hooks/useHabitTimer';
+import { cancelScheduledNotification } from '@/notifications';
 import { hasUserData } from '@/utils/seed';
 import { habits, habitHistory, meeting, plugin, pluginRecord, pomodoroSession, project, settings, task, taskOrder, timerPrefs, workspace, SEED_IDS_KEY, WELCOME_SEEN_KEY } from '@/db/schema';
 
@@ -130,6 +132,9 @@ export function needsSyncChoice(scope: string): boolean {
  *  to discard local data — and it leaves nothing dangling, which keeping the
  *  row while deleting its task would not. */
 export function discardLocalData(): void {
+  // A running habit clock goes with the habits it ran on. Its goal alert is
+  // cancelled after the deletes below, like a restore does.
+  const clockNotification = forgetHabitClock();
   db.delete(task).run();
   db.delete(project).run();
   db.delete(workspace).run();
@@ -151,6 +156,7 @@ export function discardLocalData(): void {
   db.delete(settings)
     .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY])))
     .run();
+  void cancelScheduledNotification(clockNotification);
 }
 
 // ─── Prompting ────────────────────────────────────────────────────────────────

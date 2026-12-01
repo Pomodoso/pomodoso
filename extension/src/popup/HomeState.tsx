@@ -22,6 +22,7 @@ import { TodaySectionHeader } from './TodaySectionHeader';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { useHabitTimer } from './useHabitTimer';
+import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
 import { marked } from 'marked';
@@ -394,7 +395,9 @@ export function HomeState({
 
   // Workspace-filtered habits and meetings (meetings: only today's occurrences)
   // Habits are user-global — shown in every workspace (and the All view).
-  const visibleHabits = habits;
+  // Archived habits leave Today, the habit list and Challenges; the Habits tab
+  // lists them under Archived, and History keeps their days.
+  const visibleHabits = habits.filter(h => !h.archivedAt);
 
   // Each streak walks back day by day until it hits a miss, so this is cheap for
   // a short streak and not for a long one — and it runs per habit. Memoized for
@@ -407,7 +410,7 @@ export function HomeState({
   );
   // Challenges run to a fixed length, so a habit past its end date still has a
   // result worth showing; only the schedule-based Today list hides those.
-  const challengeHabits = habits.filter(h => (h.challengeLengthDays ?? 0) > 0);
+  const challengeHabits = visibleHabits.filter(h => (h.challengeLengthDays ?? 0) > 0);
 
   // A challenge is no longer a view of the live streak — it is a run with a
   // start date, forgiven days and a recorded finish. challengeStateOf reads
@@ -496,78 +499,7 @@ export function HomeState({
   // rather than on render: a render-time write fires again on every re-render
   // and races itself, and this is the one moment the run actually changes.
   const recordCompletionIfFinished = useCallback(async (id: string) => {
-    // Reads straight from Dexie rather than from challengeViews: the toggle
-    // that triggered this hasn't reached the live query yet, so the rendered
-    // view is one day stale — exactly the day that decides completion.
-    const habit = await db.habits.get(id);
-    if (!habit?.challengeLengthDays || habit.challengeCompletedAt) return;
-    const state: ChallengeState = {
-      lengthDays: habit.challengeLengthDays,
-      startedAt: habit.challengeStartedAt ?? today,
-      completedAt: null,
-      skippedDays: habit.challengeSkippedDays ?? [],
-    };
-    const rows = await db.habitHistory.filter(r => r.habitId === id).toArray();
-    const byDate = new Map(rows.map(r => [r.date, r]));
-    const isDone = (date: string): boolean => {
-      const row = byDate.get(date);
-      if (!row) return false;
-      return habit.kind === 'counter' ? (row.count ?? 0) >= (habit.goal ?? 1) : (row.done ?? false);
-    };
-    const isScheduled = (date: string): boolean =>
-      habit.days.length === 0 || habit.days.includes((new Date(date + 'T12:00:00').getDay() + 6) % 7);
-    const days = challengeDaysOf(state.startedAt, today, isScheduled, isDone);
-    // `complete`, not `daysDone >= lengthDays`: the rule also requires every
-    // miss to have been answered. Checking the raw count here would let a run
-    // that broke on day 8 and kept being logged record a finish, skip the
-    // decision, and stay badge-eligible with skippedDays still empty — which
-    // is the whole thing the rule was tightened to prevent.
-    if (!challengeProgress(state, days, today).complete) return;
-
-    // One transaction. The completion marker is what makes later attempts
-    // return early, so committing it before the award means a failed or
-    // interrupted insert leaves the run permanently medal-less — not a medal
-    // lost once, but every retry turned into a no-op.
-    const next = challengeRecordCompletion(state, today);
-    const ts = now();
-    // Caught here rather than at each call site: the reconciling effect
-    // discards its promise, and the toggle handlers await it before
-    // triggerSync, so an IndexedDB failure would either surface as an
-    // unhandled rejection or swallow the sync that follows. Nothing is lost by
-    // returning — the run is still complete and unrecorded, so the next render
-    // or popup open reconciles it again.
-    try {
-      await db.transaction('rw', [db.habits, db.achievements], async () => {
-        await db.habits.update(id, {
-          challengeStartedAt: next.startedAt,
-          challengeSkippedDays: next.skippedDays,
-          challengeCompletedAt: next.completedAt ?? undefined,
-          updatedAt: ts,
-        });
-        // The award is a separate, append-only row rather than a count derived
-        // from completed runs: "Go again" clears this run's completion so the
-        // habit can start another, which would quietly decrement a badge already
-        // earned.
-        if (!challengeEarnsBadge(state)) return;
-        await db.achievements.put({
-          // Derived from the run, not random: this whole function is
-          // read-then-write and two quick taps can both see "not completed yet"
-          // before either write lands. With a random id that races into two
-          // medals for one challenge; with this one the second write is an
-          // idempotent upsert.
-          id: challengeAwardId(id, state.startedAt),
-          kind: CHALLENGE_BADGE_KIND,
-          earnedOn: today,
-          habitId: id,
-          createdAt: ts,
-          updatedAt: ts,
-        });
-        });
-    } catch (err) {
-      console.warn('Could not record challenge completion; will retry', err);
-      return;
-    }
-    triggerSync();
+    if (await recordChallengeCompletionIfFinished(id, today)) triggerSync();
   }, [today]);
 
   // A run can reach its length without any toggle happening here — the
@@ -1723,7 +1655,7 @@ export function HomeState({
               </div>
               {habitsSubTab === 'today' ? (
                 <HabitsContent
-                  habits={visibleHabits}
+                  habits={habits}
                   habitCounters={habitCounters}
                   habitDone={habitDone}
                   showInToday={showHabitsInToday}
@@ -1740,6 +1672,12 @@ export function HomeState({
                     void db.habits.update(id, { deletedAt: now(), updatedAt: now() });
                     triggerSync();
                   }}
+                  onArchiveHabit={(id, archived) => {
+                    // A running clock on it stops (and keeps its time) first.
+                    if (archived && habitTimer.habitId === id) habitTimer.stop();
+                    void db.habits.update(id, { archivedAt: archived ? now() : undefined, updatedAt: now() });
+                    triggerSync();
+                  }}
                   onReorder={(ids) => void reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
                   streaks={habitStreaks}
                   challengeViews={challengeViews}
@@ -1749,7 +1687,7 @@ export function HomeState({
                   onToggleShowChallengesInToday={() => setShowChallengesInToday(v => !v)}
                 />
               ) : (
-                <HabitHistoryView habits={visibleHabits} timezone={timezone} weekStart={weekStart} />
+                <HabitHistoryView habits={habits} timezone={timezone} weekStart={weekStart} />
               )}
             </>
           )
@@ -4498,6 +4436,9 @@ function HabitHistoryView({ habits, timezone, weekStart }: {
       if (habit.days.length > 0 && !habit.days.includes(dow)) continue;
       const record = allRecords.find(r => r.habitId === habit.id && r.date === date);
       if (record) { entries.push(record); continue; }
+      // Nor after it was archived: it wasn't due then. Its real records above
+      // still show.
+      if (habit.archivedAt && date > new Date(habit.archivedAt).toLocaleDateString('en-CA', { timeZone: timezone })) continue;
       // Don't fabricate "missed" days before the habit existed. createdAt is a UTC
       // instant; compare its local calendar date (in the user's tz) against the
       // local `date`, otherwise late-evening creations in UTC− zones skip a day.
@@ -5035,6 +4976,8 @@ interface HabitsContentProps {
   onAddHabit: () => void;
   onEditHabit: (habit: HabitDef) => void;
   onDeleteHabit: (id: string) => void;
+  /** Archive (true) or bring back (false). */
+  onArchiveHabit: (id: string, archived: boolean) => void;
   onReorder: (orderedIds: string[]) => void;
   showChallengesInToday: boolean;
   onToggleShowChallengesInToday: () => void;
@@ -5045,7 +4988,7 @@ interface HabitsContentProps {
   streaks: Map<string, { pastStreak: number; doneToday: boolean; daysDone: number }>;
 }
 
-function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements }: HabitsContentProps) {
+function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements }: HabitsContentProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
   const today = new Date();
@@ -5055,16 +4998,19 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   // Habits past their end date are "closed": hidden from the list (and progress)
   // by default, revealed behind a "Show closed" link. Same filter the Today tab uses.
   const todayStr = localDate(timezone);
-  const activeHabits = habits.filter(h => !h.endDate || todayStr <= h.endDate);
-  const closedHabits = habits.filter(h => h.endDate && todayStr > h.endDate);
+  const archivedHabits = habits.filter(h => h.archivedAt);
+  const liveHabits = habits.filter(h => !h.archivedAt);
+  const activeHabits = liveHabits.filter(h => !h.endDate || todayStr <= h.endDate);
+  const closedHabits = liveHabits.filter(h => h.endDate && todayStr > h.endDate);
   const [showClosed, setShowClosed] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   // Streaks arrive from HomeState, which needs them for Today's challenge cards
   // too — this used to run its own full-history query.
   const streaksById = streaks;
   // Unlike the habit list, challenges include closed ones: a finished 21-day run
   // is a result, and hiding it the day after it ends is what you least want.
-  const challengeHabits = habits.filter(h => (h.challengeLengthDays ?? 0) > 0);
+  const challengeHabits = liveHabits.filter(h => (h.challengeLengthDays ?? 0) > 0);
 
   const doneCount = activeHabits.filter(h =>
     h.kind === 'boolean' ? (habitDone[h.id] ?? false) : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1)
@@ -5162,6 +5108,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
                       onToggle={() => onToggle(habit.id)}
                       onEdit={() => onEditHabit(habit)}
                       onDelete={() => onDeleteHabit(habit.id)}
+                      onArchive={() => onArchiveHabit(habit.id, true)}
                     />
                   </SortableHabitCard>
                 );
@@ -5170,18 +5117,11 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
           </SortableContext>
         </DndContext>
 
+        {/* Habits that left the list: Ended (past their end date) and
+            Archived (put away by hand). Each folds, closed by default. */}
         {closedHabits.length > 0 && (
-          <button
-            onClick={() => setShowClosed(v => !v)}
-            style={{
-              width: '100%', marginTop: -2, padding: '6px 0', background: 'none', border: 'none',
-              cursor: 'pointer', fontSize: 11, color: 'var(--color-text-faint)', textAlign: 'center',
-            }}
-          >
-            {showClosed ? 'Hide closed' : `Show closed (${closedHabits.length})`}
-          </button>
+          <HabitGroupToggle label="Ended" count={closedHabits.length} open={showClosed} onToggle={() => setShowClosed(v => !v)} />
         )}
-
         {showClosed && closedHabits.map(habit => (
           <HabitRow
             key={habit.id}
@@ -5195,6 +5135,28 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
             onToggle={() => {}}
             onEdit={() => onEditHabit(habit)}
             onDelete={() => onDeleteHabit(habit.id)}
+            onArchive={() => onArchiveHabit(habit.id, true)}
+          />
+        ))}
+
+        {archivedHabits.length > 0 && (
+          <HabitGroupToggle label="Archived" count={archivedHabits.length} open={showArchived} onToggle={() => setShowArchived(v => !v)} />
+        )}
+        {showArchived && archivedHabits.map(habit => (
+          <HabitRow
+            key={habit.id}
+            habit={habit}
+            count={0}
+            checked={false}
+            isDone={false}
+            readOnly
+            archived
+            streakLabel={habitStreakLabel(streaksById.get(habit.id)?.pastStreak ?? 0)}
+            onCounterChange={() => {}}
+            onToggle={() => {}}
+            onEdit={() => onEditHabit(habit)}
+            onDelete={() => onDeleteHabit(habit.id)}
+            onArchive={() => onArchiveHabit(habit.id, false)}
           />
         ))}
       </div>
@@ -5220,7 +5182,23 @@ function SortableHabitCard({ id, children }: { id: string; children: React.React
   );
 }
 
-function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, streakLabel, onCounterChange, onToggle, onEdit, onDelete }: {
+/** "▸ Ended (2)": folds a group of habits that left the list. */
+function HabitGroupToggle({ label, count, open, onToggle }: { label: string; count: number; open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      onClick={onToggle}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 6, width: '100%', marginTop: 4, padding: '6px 2px',
+        background: 'none', border: 'none', cursor: 'pointer',
+        fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--color-text-muted)',
+      }}
+    >
+      {open ? '▾' : '▸'} {label} ({count})
+    </button>
+  );
+}
+
+function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, archived = false, streakLabel, onCounterChange, onToggle, onEdit, onDelete, onArchive }: {
   habit: HabitDef;
   /** A challenge run waiting on a missed day: flagged, and the tick is locked
    *  until the Challenges card above is answered. */
@@ -5229,11 +5207,15 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, str
   checked: boolean;
   isDone: boolean;
   readOnly?: boolean;
+  /** Listed under Archived: the menu offers Unarchive. */
+  archived?: boolean;
   streakLabel: string;
   onCounterChange: (delta: number) => void;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Archive, or (when `archived`) bring back. */
+  onArchive: () => void;
 }) {
   const [showMenu, setShowMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -5274,6 +5256,12 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, str
                 ✏ Edit
               </button>
               <button
+                onClick={() => { setShowMenu(false); onArchive(); }}
+                style={{ display: 'block', width: '100%', padding: '9px 14px', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--color-text)', borderTop: '1px solid var(--color-border)' }}
+              >
+                {archived ? '↩ Unarchive' : '🗄 Archive'}
+              </button>
+              <button
                 onClick={() => setConfirmDelete(true)}
                 style={{ display: 'block', width: '100%', padding: '9px 14px', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--color-accent)', borderTop: '1px solid var(--color-border)' }}
               >
@@ -5301,9 +5289,14 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, str
               · {habit.days.map(d => ['M','T','W','T','F','S','S'][d]).join(' ')}
             </span>
           )}
-          {readOnly && habit.endDate && (
+          {readOnly && !archived && habit.endDate && (
             <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
-              · Closed {habit.endDate.slice(8, 10)}/{habit.endDate.slice(5, 7)}
+              · Ended {habit.endDate.slice(8, 10)}/{habit.endDate.slice(5, 7)}
+            </span>
+          )}
+          {archived && habit.archivedAt && (
+            <span style={{ marginLeft: 6, color: 'var(--color-text-faint)' }}>
+              · Archived {habit.archivedAt.slice(8, 10)}/{habit.archivedAt.slice(5, 7)}
             </span>
           )}
         </div>
@@ -5742,6 +5735,8 @@ function HabitForm({ initialHabit, today, onSave, onCancel }: {
       // challenge run is the same trap, and losing it would turn a finished
       // 21-day challenge back into a fresh one starting today.
       ...(initialHabit?.sortOrder !== undefined ? { sortOrder: initialHabit.sortOrder } : {}),
+      // Same trap as sortOrder: editing an archived habit must not bring it back.
+      ...(initialHabit?.archivedAt ? { archivedAt: initialHabit.archivedAt } : {}),
       // ...but only while it is still the same run. Turning the challenge off,
       // or changing its length, starts a new one — carrying the old start date,
       // forgiven days and completion into it would make a freshly configured

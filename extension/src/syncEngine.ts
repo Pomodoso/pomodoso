@@ -2,7 +2,7 @@ import { TokenApiClient, pushEntities, pullEntities } from '@pomodoso/api';
 import type { SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
-import { readHabitTimer, rebaseHabitTimer } from './habitTimer';
+import { readHabitTimer, rebaseHabitTimer, stopHabitTimer } from './habitTimer';
 import { ensureFreshSession } from './supabaseClient';
 import {
   clearPendingSyncChoice, discardLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
@@ -488,6 +488,8 @@ function habitExtra(h: HabitRow): Record<string, unknown> {
   writeExtra(extra, 'unitAmount', h.unitAmount);
   writeExtra(extra, 'timeUnit', h.timeUnit);
   writeExtra(extra, 'timer', h.timer ? true : undefined);
+  // Null when active, so unarchiving travels.
+  writeExtra(extra, 'archivedAt', h.archivedAt ?? null);
   writeExtra(extra, 'endDate', h.endDate);
   // Explicitly null rather than omitted when disabled, so the clear travels.
   // This used to be the one field written that way — writeExtra now gives
@@ -541,14 +543,19 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
 
   const response = await pullEntities(client, since);
 
+  // Habits whose clock this pull found it must stop, stopped once it has all
+  // landed. Local to the pull: the popup and the background can each be in
+  // the middle of one, and a shared list could be cleared under the other.
+  const clockStops = new Set<string>();
   setApplyingRemote(true);
   try {
     for (const entity of response.entities) {
-      await applyEntity(entity);
+      await applyEntity(entity, clockStops);
     }
   } finally {
     setApplyingRemote(false);
   }
+  for (const habitId of clockStops) await stopHabitTimer(habitId);
   await followRunningClock(response.entities);
 
   await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
@@ -572,7 +579,8 @@ async function mergeDuplicatePluginInstalls(): Promise<void> {
   });
 }
 
-async function applyEntity(entity: SyncEntity): Promise<void> {
+/** `clockStops` collects habits whose running clock must stop after the pull. */
+async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promise<void> {
   const { table, id, data, updated_at, deleted_at } = entity;
   const syncedAt = updated_at;
 
@@ -750,6 +758,7 @@ async function applyEntity(entity: SyncEntity): Promise<void> {
         ...(hExtra['unitAmount'] !== undefined ? { unitAmount: hExtra['unitAmount'] as number } : {}),
         ...(hExtra['timeUnit'] ? { timeUnit: true } : {}),
         ...(hExtra['timer'] ? { timer: true } : {}),
+        ...(typeof hExtra['archivedAt'] === 'string' && hExtra['archivedAt'] ? { archivedAt: hExtra['archivedAt'] } : {}),
         ...(hExtra['endDate'] ? { endDate: hExtra['endDate'] as string } : {}),
         ...(hExtra['challengeLengthDays'] ? { challengeLengthDays: hExtra['challengeLengthDays'] as number } : {}),
         // 0 is a legitimate order, so this tests the type rather than truthiness.
@@ -760,6 +769,12 @@ async function applyEntity(entity: SyncEntity): Promise<void> {
         ...(deleted_at ? { deletedAt: deleted_at } : {}),
       };
       await db.habits.put(row);
+      // Archived, or no longer a timer, on another device: a clock running on
+      // it here stops (and saves its time), so it can't keep counting unseen.
+      // After the whole pull, not here: the habit's newer logs may come later
+      // in the same batch, and the time has to add to them, not to the stale
+      // count (whose fresh timestamp would then make the pull skip them).
+      if (row.archivedAt || !row.timer) clockStops?.add(id);
       break;
     }
 
