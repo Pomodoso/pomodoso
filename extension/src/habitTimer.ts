@@ -51,7 +51,14 @@ async function addHabitSeconds(habitId: string, day: string, seconds: number): P
   await saveHabitSeconds(habitId, day, seconds);
   // The time may finish a challenge. Recorded here, not left to the popup:
   // with it closed, a missed day before it next opened would hide the finish.
-  await recordChallengeCompletionIfFinished(habitId, day);
+  // Its failures are caught: the seconds are already saved, and a rejection
+  // here would leave the clock unmoved, so a retried Stop would save them
+  // twice. An unrecorded finish is picked up by the popup's reconciliation.
+  try {
+    await recordChallengeCompletionIfFinished(habitId, day);
+  } catch (err) {
+    console.warn('Could not check the challenge after saving clock time', err);
+  }
 }
 
 async function saveHabitSeconds(habitId: string, day: string, seconds: number): Promise<void> {

@@ -18,6 +18,17 @@ import { db, now } from './db';
 
 /** Records the run's finish if `today` completed it. True when something was written. */
 export async function recordChallengeCompletionIfFinished(id: string, today: string): Promise<boolean> {
+  try {
+    return await recordIfFinished(id, today);
+  } catch (err) {
+    // A read or write failing leaves the run complete and unrecorded; the
+    // next tick, clock save or popup open tries again.
+    console.warn('Could not record challenge completion; will retry', err);
+    return false;
+  }
+}
+
+async function recordIfFinished(id: string, today: string): Promise<boolean> {
   // Reads straight from Dexie rather than from challengeViews: the toggle
   // that triggered this hasn't reached the live query yet, so the rendered
   // view is one day stale — exactly the day that decides completion.
