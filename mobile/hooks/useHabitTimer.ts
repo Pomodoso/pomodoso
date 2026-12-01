@@ -108,9 +108,13 @@ export function stopHabitClock(habitId?: string): void {
   const fresh = readState();
   if (!fresh || (habitId && fresh.habitId !== habitId)) return;
   goalSeq++; // a notification still being scheduled for it cancels itself
-  writeState(null);
+  // The time and the cleared clock commit together, or neither does: a
+  // failed save leaves the clock there to stop again.
+  db.transaction(() => {
+    addSeconds(fresh.habitId, fresh.day, commitHabitTimer(fresh, Date.now()).seconds);
+    writeState(null);
+  });
   void cancelScheduledNotification(fresh.notificationId);
-  addSeconds(fresh.habitId, fresh.day, commitHabitTimer(fresh, Date.now()).seconds);
   triggerSync();
 }
 
@@ -125,14 +129,18 @@ export function rebaseHabitClock(habitId: string): void {
   if (!fresh || fresh.habitId !== habitId) return;
   void cancelScheduledNotification(fresh.notificationId);
   const { seconds, next } = commitHabitTimer(fresh, Date.now());
-  addSeconds(fresh.habitId, fresh.day, seconds);
   const habit = db.select().from(habits).where(eq(habits.id, habitId)).all()[0];
-  const rebased: Stored = {
-    ...next,
-    goalAt: habitTimerGoalAt(next.startedAt, todayCount(habitId, fresh.day), habit?.goal),
-    notificationId: null,
-  };
-  writeState(rebased);
+  let rebased: Stored = next;
+  // Saved time and moved clock commit together (see stopHabitClock).
+  db.transaction(() => {
+    addSeconds(fresh.habitId, fresh.day, seconds);
+    rebased = {
+      ...next,
+      goalAt: habitTimerGoalAt(next.startedAt, todayCount(habitId, fresh.day), habit?.goal),
+      notificationId: null,
+    };
+    writeState(rebased);
+  });
   if (habit) scheduleGoal(rebased, habit.name, habit.goal);
 }
 
@@ -196,8 +204,11 @@ export function useHabitTimer(day: string): HabitTimerView {
       return;
     }
     const { seconds, next } = commitHabitTimer(fresh, Date.now());
-    writeState({ ...next, notificationId: null });
-    addSeconds(fresh.habitId, fresh.day, seconds);
+    // Saved time and moved clock commit together (see stopHabitClock).
+    db.transaction(() => {
+      addSeconds(fresh.habitId, fresh.day, seconds);
+      writeState({ ...next, notificationId: null });
+    });
     playSound('task-done', appSettings.soundSettings);
     triggerSync();
   }, [appSettings.soundSettings]);

@@ -22,6 +22,7 @@ import { TodaySectionHeader } from './TodaySectionHeader';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { useHabitTimer } from './useHabitTimer';
+import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
 import { marked } from 'marked';
@@ -498,78 +499,7 @@ export function HomeState({
   // rather than on render: a render-time write fires again on every re-render
   // and races itself, and this is the one moment the run actually changes.
   const recordCompletionIfFinished = useCallback(async (id: string) => {
-    // Reads straight from Dexie rather than from challengeViews: the toggle
-    // that triggered this hasn't reached the live query yet, so the rendered
-    // view is one day stale — exactly the day that decides completion.
-    const habit = await db.habits.get(id);
-    if (!habit?.challengeLengthDays || habit.challengeCompletedAt) return;
-    const state: ChallengeState = {
-      lengthDays: habit.challengeLengthDays,
-      startedAt: habit.challengeStartedAt ?? today,
-      completedAt: null,
-      skippedDays: habit.challengeSkippedDays ?? [],
-    };
-    const rows = await db.habitHistory.filter(r => r.habitId === id).toArray();
-    const byDate = new Map(rows.map(r => [r.date, r]));
-    const isDone = (date: string): boolean => {
-      const row = byDate.get(date);
-      if (!row) return false;
-      return habit.kind === 'counter' ? (row.count ?? 0) >= (habit.goal ?? 1) : (row.done ?? false);
-    };
-    const isScheduled = (date: string): boolean =>
-      habit.days.length === 0 || habit.days.includes((new Date(date + 'T12:00:00').getDay() + 6) % 7);
-    const days = challengeDaysOf(state.startedAt, today, isScheduled, isDone);
-    // `complete`, not `daysDone >= lengthDays`: the rule also requires every
-    // miss to have been answered. Checking the raw count here would let a run
-    // that broke on day 8 and kept being logged record a finish, skip the
-    // decision, and stay badge-eligible with skippedDays still empty — which
-    // is the whole thing the rule was tightened to prevent.
-    if (!challengeProgress(state, days, today).complete) return;
-
-    // One transaction. The completion marker is what makes later attempts
-    // return early, so committing it before the award means a failed or
-    // interrupted insert leaves the run permanently medal-less — not a medal
-    // lost once, but every retry turned into a no-op.
-    const next = challengeRecordCompletion(state, today);
-    const ts = now();
-    // Caught here rather than at each call site: the reconciling effect
-    // discards its promise, and the toggle handlers await it before
-    // triggerSync, so an IndexedDB failure would either surface as an
-    // unhandled rejection or swallow the sync that follows. Nothing is lost by
-    // returning — the run is still complete and unrecorded, so the next render
-    // or popup open reconciles it again.
-    try {
-      await db.transaction('rw', [db.habits, db.achievements], async () => {
-        await db.habits.update(id, {
-          challengeStartedAt: next.startedAt,
-          challengeSkippedDays: next.skippedDays,
-          challengeCompletedAt: next.completedAt ?? undefined,
-          updatedAt: ts,
-        });
-        // The award is a separate, append-only row rather than a count derived
-        // from completed runs: "Go again" clears this run's completion so the
-        // habit can start another, which would quietly decrement a badge already
-        // earned.
-        if (!challengeEarnsBadge(state)) return;
-        await db.achievements.put({
-          // Derived from the run, not random: this whole function is
-          // read-then-write and two quick taps can both see "not completed yet"
-          // before either write lands. With a random id that races into two
-          // medals for one challenge; with this one the second write is an
-          // idempotent upsert.
-          id: challengeAwardId(id, state.startedAt),
-          kind: CHALLENGE_BADGE_KIND,
-          earnedOn: today,
-          habitId: id,
-          createdAt: ts,
-          updatedAt: ts,
-        });
-        });
-    } catch (err) {
-      console.warn('Could not record challenge completion; will retry', err);
-      return;
-    }
-    triggerSync();
+    if (await recordChallengeCompletionIfFinished(id, today)) triggerSync();
   }, [today]);
 
   // A run can reach its length without any toggle happening here — the
@@ -4506,6 +4436,9 @@ function HabitHistoryView({ habits, timezone, weekStart }: {
       if (habit.days.length > 0 && !habit.days.includes(dow)) continue;
       const record = allRecords.find(r => r.habitId === habit.id && r.date === date);
       if (record) { entries.push(record); continue; }
+      // Nor after it was archived: it wasn't due then. Its real records above
+      // still show.
+      if (habit.archivedAt && date > new Date(habit.archivedAt).toLocaleDateString('en-CA', { timeZone: timezone })) continue;
       // Don't fabricate "missed" days before the habit existed. createdAt is a UTC
       // instant; compare its local calendar date (in the user's tz) against the
       // local `date`, otherwise late-evening creations in UTC− zones skip a day.
