@@ -25,6 +25,7 @@ import {
   type SyncChoice,
 } from '@/utils/syncChoice';
 import { creditedStart } from '@/utils/time';
+import { rebaseHabitClock, runningHabitClockId } from '@/hooks/useHabitTimer';
 import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED, unrecoveredIds } from '@/utils/recovery';
 
 // Ports extension's syncEngine.ts (push/pull/LWW) for the tables mobile
@@ -194,6 +195,7 @@ function habitExtra(h: typeof habits.$inferSelect): Record<string, unknown> {
   // As the extension sends them: present when on or set, null when not (the
   // extension reads a falsy value as off).
   writeExtra(extra, 'timeUnit', h.timeUnit ? true : null);
+  writeExtra(extra, 'timer', h.timer ? true : null);
   writeExtra(extra, 'endDate', h.endDate);
   // Explicitly null when disabled so the clear travels — writeExtra now gives
   // every field that property, which is what this used to special-case.
@@ -620,6 +622,16 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   for (const entity of ordered) {
     applyEntity(entity);
   }
+  // A running habit clock follows what the pull changed: when its habit (a
+  // new goal) or one of its logs (time added elsewhere) came in, its goal
+  // moment is worked out again, or a goal raised on another device would
+  // still be announced, and saved as done, at the old moment.
+  const clockHabit = runningHabitClockId();
+  if (clockHabit && ordered.some(e =>
+    (e.table === 'habit' && e.id === clockHabit)
+    || (e.table === 'habit_log' && String(e.data.habit_id ?? '') === clockHabit))) {
+    rebaseHabitClock(clockHabit);
+  }
 
   // A device that had nothing but demo fixtures and just received an
   // account's real content doesn't need to be asked anything — the
@@ -917,6 +929,7 @@ function applyEntity(entity: SyncEntity): void {
         // Absent means off: the extension leaves both out when they're unset,
         // and reads them back the same way.
         timeUnit: Boolean(hExtra.timeUnit),
+        timer: Boolean(hExtra.timer),
         endDate: typeof hExtra.endDate === 'string' && hExtra.endDate ? hExtra.endDate : null,
         challengeLengthDays,
         days: JSON.stringify(days),

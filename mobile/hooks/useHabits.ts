@@ -23,6 +23,7 @@ import { achievements, habitHistory, habits } from '@/db/schema';
 import { isScheduledToday, parseDays, toMondayFirstDow } from '@/constants/habitDays';
 import { habitLogId, uid } from '@/utils/id';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, markFieldsChosen } from '@/utils/recovery';
+import { dropHabitClock, rebaseHabitClock, stopHabitClock } from '@/hooks/useHabitTimer';
 import { triggerSync } from '@/utils/sync';
 import { useTodayDate } from './useTodayDate';
 
@@ -36,6 +37,8 @@ export interface HabitWithProgress {
   unitAmount: number | null;
   /** Count, goal and unitAmount are seconds. */
   timeUnit: boolean;
+  /** A time habit with a clock (useHabitTimer). */
+  timer: boolean;
   endDate: string | null;
   /** Past its end date: off Today and the active list, read-only. */
   closed: boolean;
@@ -177,6 +180,7 @@ export interface HabitInput {
   unit: string | null;
   unitAmount: number | null;
   timeUnit: boolean;
+  timer: boolean;
   endDate: string | null;
   days: number[];
   challengeLengthDays: number | null;
@@ -264,6 +268,9 @@ export function useHabits() {
 
   function incrementHabit(id: string, delta: number): void {
     if (pausedOn(id, todayStr())) return;
+    // A clock running on it saves its seconds first, so − takes away from
+    // the time shown (saved plus running), not just from what was saved.
+    rebaseHabitClock(id);
     // No upper clamp — going over goal is fine (13 glasses when the target is
     // 12 still means the habit is done), only floor at 0. `done` isn't
     // written here: for counter habits it's derived from count/goal (isDone
@@ -278,6 +285,8 @@ export function useHabits() {
       })
       .run();
     recordCompletionIfFinished(id);
+    // A clock running on it worked out its goal moment from the old count.
+    rebaseHabitClock(id);
     triggerSync();
   }
 
@@ -294,6 +303,7 @@ export function useHabits() {
         unit: input.unit,
         unitAmount: input.unitAmount,
         timeUnit: input.timeUnit,
+        timer: input.timer,
         endDate: input.endDate,
         days: JSON.stringify(input.days.length === 7 ? [] : input.days),
         challengeLengthDays: input.challengeLengthDays,
@@ -332,6 +342,7 @@ export function useHabits() {
         unit: input.unit,
         unitAmount: input.unitAmount,
         timeUnit: input.timeUnit,
+        timer: input.timer,
         endDate: input.endDate,
         days: JSON.stringify(nextDays),
         challengeLengthDays: input.challengeLengthDays,
@@ -346,6 +357,10 @@ export function useHabits() {
       })
       .where(eq(habits.id, id))
       .run();
+    // A running clock follows the edit: stopped (time kept) when the habit
+    // stops being a timer, else its goal moment is worked out from the new goal.
+    if (input.timeUnit && input.timer) rebaseHabitClock(id);
+    else stopHabitClock(id);
     triggerSync();
   }
 
@@ -528,6 +543,8 @@ export function useHabits() {
   }
 
   function removeHabit(id: string): void {
+    // A clock running on it is forgotten: no time or goal alert for a deleted habit.
+    dropHabitClock(id);
     // Soft delete (CLAUDE.md rule 4), wrapped in a transaction so both
     // tombstones commit together — an interruption between them would
     // otherwise leave habit_history gone-looking but the habit itself still

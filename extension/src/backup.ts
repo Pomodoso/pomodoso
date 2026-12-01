@@ -1,4 +1,5 @@
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
+import { dropHabitTimer } from './habitTimer';
 import type { HabitRow, HabitHistoryRow, ProjectRow, WorkspaceRow } from './db';
 
 // auth_session contains JWT tokens — never export.
@@ -157,6 +158,12 @@ export async function importDb(json: string): Promise<void> {
       ),
     ]);
   });
+
+  // A habit clock that was running would add its time to the history just
+  // replaced, so it's forgotten rather than stopped (habitTimer.ts). Only
+  // now, after the restore committed: a restore that fails keeps the clock
+  // and its unsaved seconds.
+  await dropHabitTimer();
 
   // Backups can carry duplicate same-named workspaces from older versions —
   // converge them right away (sync repeats this against the server later).

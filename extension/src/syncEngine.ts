@@ -2,6 +2,7 @@ import { TokenApiClient, pushEntities, pullEntities } from '@pomodoso/api';
 import type { SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
+import { readHabitTimer, rebaseHabitTimer } from './habitTimer';
 import { ensureFreshSession } from './supabaseClient';
 import {
   clearPendingSyncChoice, discardLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
@@ -486,6 +487,7 @@ function habitExtra(h: HabitRow): Record<string, unknown> {
   writeExtra(extra, 'unit', h.unit);
   writeExtra(extra, 'unitAmount', h.unitAmount);
   writeExtra(extra, 'timeUnit', h.timeUnit);
+  writeExtra(extra, 'timer', h.timer ? true : undefined);
   writeExtra(extra, 'endDate', h.endDate);
   // Explicitly null rather than omitted when disabled, so the clear travels.
   // This used to be the one field written that way — writeExtra now gives
@@ -518,6 +520,21 @@ function detectBrowser(): string {
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
+/**
+ * A running habit clock follows what a pull changed: when its habit (a new
+ * goal) or one of its logs (time added elsewhere) came in, its goal moment is
+ * worked out again. Left alone, a goal raised on another device would still
+ * be announced, and saved as done, at the old moment.
+ */
+async function followRunningClock(entities: SyncEntity[]): Promise<void> {
+  const clock = await readHabitTimer();
+  if (!clock) return;
+  const touched = entities.some(e =>
+    (e.table === 'habit' && e.id === clock.habitId)
+    || (e.table === 'habit_log' && String(e.data['habit_id'] ?? '') === clock.habitId));
+  if (touched) await rebaseHabitTimer(clock.habitId);
+}
+
 async function pull(client: TokenApiClient, scope: string): Promise<void> {
   const sinceRow = await db.settings.get(SYNC_LAST_PULL_KEY);
   const since = readPullCursor(sinceRow?.value as string | undefined, scope);
@@ -532,6 +549,7 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   } finally {
     setApplyingRemote(false);
   }
+  await followRunningClock(response.entities);
 
   await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
   await mergeDuplicatePluginInstalls();
@@ -731,6 +749,7 @@ async function applyEntity(entity: SyncEntity): Promise<void> {
         ...(hExtra['unit'] !== undefined ? { unit: hExtra['unit'] as string } : {}),
         ...(hExtra['unitAmount'] !== undefined ? { unitAmount: hExtra['unitAmount'] as number } : {}),
         ...(hExtra['timeUnit'] ? { timeUnit: true } : {}),
+        ...(hExtra['timer'] ? { timer: true } : {}),
         ...(hExtra['endDate'] ? { endDate: hExtra['endDate'] as string } : {}),
         ...(hExtra['challengeLengthDays'] ? { challengeLengthDays: hExtra['challengeLengthDays'] as number } : {}),
         // 0 is a legitimate order, so this tests the type rather than truthiness.
