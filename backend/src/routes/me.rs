@@ -61,7 +61,7 @@ pub async fn get_me(
     if is_new {
         crate::email::send_welcome(&state, &user.email, &user.name);
     }
-    let entitlements = Entitlements::from_subscription(&sub);
+    let entitlements = Entitlements::from_subscription(&sub, state.config.agents_enabled);
     let billing = BillingInfo::from_subscription(&sub);
 
     Ok(Json(MeResponse {
@@ -79,7 +79,10 @@ pub async fn get_entitlements(
         return Err(AppError::Unauthorized);
     }
     let (sub, _) = get_or_create_subscription(&state, auth.id).await?;
-    Ok(Json(Entitlements::from_subscription(&sub)))
+    Ok(Json(Entitlements::from_subscription(
+        &sub,
+        state.config.agents_enabled,
+    )))
 }
 
 #[derive(Serialize)]

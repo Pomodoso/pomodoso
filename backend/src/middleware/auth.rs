@@ -13,6 +13,7 @@ use crate::{error::AppError, AppState};
 struct SupabaseClaims {
     sub: String,
     email: Option<String>,
+    client_id: Option<String>,
     #[serde(default)]
     user_metadata: UserMetadata,
 }
@@ -69,6 +70,13 @@ pub async fn require_auth(
     } else {
         return Err(AppError::Unauthorized);
     };
+
+    // A Supabase OAuth client can receive a token with the same subject and
+    // audience as a first-party session. It must not reach account, sync or
+    // billing routes; the agent API will apply its own client/scope checks.
+    if claims.client_id.is_some() {
+        return Err(AppError::Unauthorized);
+    }
 
     let id = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
     let email = claims.email.unwrap_or_default();
