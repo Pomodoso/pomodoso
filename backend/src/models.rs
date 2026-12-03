@@ -60,6 +60,8 @@ pub struct EntitlementFeatures {
     pub history_unlimited: bool,
     pub api_integrations: bool,
     pub agents: bool,
+    /// Effective limited sync grant, derived from account state, not overrides.
+    pub agent_sync: bool,
     /// None means unlimited. Reads do not consume this budget.
     pub agent_uses_per_day: Option<i32>,
     /// Publishing a plugin to the directory as private (only its owner sees it).
@@ -80,6 +82,7 @@ impl EntitlementFeatures {
             history_unlimited: false,
             api_integrations: false,
             agents: true,
+            agent_sync: false,
             agent_uses_per_day: Some(10),
             private_plugins: false,
             max_devices: 1,
@@ -98,6 +101,7 @@ impl EntitlementFeatures {
             history_unlimited: true,
             api_integrations: false,
             agents: true,
+            agent_sync: false,
             agent_uses_per_day: None,
             private_plugins: true,
             max_devices: 10,

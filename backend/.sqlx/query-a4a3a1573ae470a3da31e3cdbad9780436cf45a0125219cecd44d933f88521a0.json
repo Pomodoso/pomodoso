@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_sync (user_id) VALUES ($1)\n         ON CONFLICT (user_id) DO UPDATE\n         SET drain_until = NULL, drained_at = NULL, drain_receipt = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a4a3a1573ae470a3da31e3cdbad9780436cf45a0125219cecd44d933f88521a0"
+}

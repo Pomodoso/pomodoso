@@ -1,11 +1,17 @@
 use axum::{
     extract::{Query, State},
+    http::{header::CACHE_CONTROL, HeaderMap},
+    response::{IntoResponse, Response},
     Extension, Json,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::{Acquire, PgConnection};
 use std::collections::{BTreeMap, HashSet};
+use uuid::Uuid;
+
+use super::agent_sync::{self, Phase};
 
 use crate::{
     error::{AppError, Result},
@@ -47,6 +53,8 @@ pub struct SyncEntity {
 pub struct PullResponse {
     pub entities: Vec<SyncEntity>,
     pub server_time: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drain_receipt: Option<Uuid>,
 }
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
@@ -54,38 +62,80 @@ pub struct PullResponse {
 pub async fn push(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PushBody>,
 ) -> Result<Json<Value>> {
-    let features = require_sync_entitlement(&state, auth.id).await?;
+    let mut conn = state.pool.acquire().await?;
+    let features = agent_sync::sync_features(&mut conn, auth.id).await?;
+    if features.sync {
+        return push_inner(&mut conn, auth, body, &features, false).await;
+    }
+    let device = limited_device(&state, &headers)?;
+    let mut tx = conn.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
+    let features = agent_sync::sync_features(&mut tx, auth.id).await?;
+    if !features.sync {
+        if !features.agents {
+            return Err(AppError::Forbidden);
+        }
+        agent_sync::authorize_device(&mut tx, auth.id, device, false).await?;
+    }
+    let response = push_inner(&mut tx, auth, body, &features, true).await?;
+    tx.commit().await?;
+    Ok(response)
+}
 
+async fn push_inner(
+    conn: &mut PgConnection,
+    auth: AuthUser,
+    body: PushBody,
+    features: &crate::models::EntitlementFeatures,
+    savepoints: bool,
+) -> Result<Json<Value>> {
+    // Legacy pushes skip a bad entity and keep processing. In a limited
+    // transaction a failed SQL statement would otherwise poison the entire
+    // batch, so isolate that same per-entity behavior with a savepoint.
+    macro_rules! attempt {
+        ($writer:ident, $($arg:expr),+ $(,)?) => {{
+            if savepoints {
+                let mut sp = conn.begin().await?;
+                match $writer(&mut sp, $($arg),+).await {
+                    Ok(()) => { sp.commit().await?; true }
+                    Err(_) => { sp.rollback().await?; false }
+                }
+            } else {
+                $writer(conn, $($arg),+).await.is_ok()
+            }
+        }};
+    }
     let mut accepted = 0usize;
 
     // Pass 1: workspaces first — bootstraps membership so later access checks work
     for entity in body.entities.iter().filter(|e| e.table == "workspace") {
-        push_workspace(&state, auth.id, entity, &features).await?;
+        push_workspace(conn, auth.id, entity, features).await?;
         accepted += 1;
     }
 
     // User-scoped entities (settings, devices) — not tied to a workspace
     for entity in body.entities.iter().filter(|e| e.table == "user_setting") {
-        if push_user_setting(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_user_setting, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "device") {
-        if push_device(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_device, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "detection_rule") {
-        if push_detection_rule(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_detection_rule, auth.id, entity) {
             accepted += 1;
         }
     }
     // Habits are user-global (not workspace-scoped) — handled here, never in the
     // workspace loop below.
     for entity in body.entities.iter().filter(|e| e.table == "habit") {
-        if push_habit(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_habit, auth.id, entity) {
             accepted += 1;
         }
     }
@@ -93,24 +143,24 @@ pub async fn push(
     // it, so a first sync carrying a new habit and its award together would hit
     // the foreign key and drop the award silently if this ran first.
     for entity in body.entities.iter().filter(|e| e.table == "achievement") {
-        if push_achievement(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_achievement, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "habit_log") {
-        if push_habit_log(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_habit_log, auth.id, entity) {
             accepted += 1;
         }
     }
     // Plugins before their records: a record references its plugin, so a
     // first sync carrying both would otherwise hit the foreign key.
     for entity in body.entities.iter().filter(|e| e.table == "plugin") {
-        if push_plugin(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_plugin, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "plugin_record") {
-        if push_plugin_record(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_plugin_record, auth.id, entity) {
             accepted += 1;
         }
     }
@@ -118,7 +168,7 @@ pub async fn push(
     // Pass 2: workspace-scoped entities. Each entity syncs into the workspace it
     // carries in data.workspace_id (falling back to the legacy body field); the
     // user must be a member of that workspace.
-    let allowed = user_workspace_ids(&state, auth.id).await?;
+    let allowed = user_workspace_ids(conn, auth.id).await?;
     // Passed to each upsert so a `DO UPDATE` can only ever touch a row that
     // already lives in one of the user's workspaces (ids are global PKs, so a
     // known foreign id would otherwise let an attacker re-home another user's
@@ -145,12 +195,10 @@ pub async fn push(
             _ => continue, // unknown or foreign workspace — skip entity
         };
         let ok = match entity.table.as_str() {
-            "project" => push_project(&state, ws, &allowed_vec, entity).await.is_ok(),
-            "task" => push_task(&state, ws, &allowed_vec, entity).await.is_ok(),
-            "pomodoro_session" => push_pomodoro_session(&state, ws, &allowed_vec, entity)
-                .await
-                .is_ok(),
-            "task_order" => push_task_order(&state, ws, entity).await.is_ok(),
+            "project" => attempt!(push_project, ws, &allowed_vec, entity),
+            "task" => attempt!(push_task, ws, &allowed_vec, entity),
+            "pomodoro_session" => attempt!(push_pomodoro_session, ws, &allowed_vec, entity),
+            "task_order" => attempt!(push_task_order, ws, entity),
             // Deliberately NOT gated on features.calendar (nor is pull's
             // meeting query — see the "Meetings" block in pull() for the
             // full reasoning, a structural cursor problem on the read side
@@ -161,7 +209,7 @@ pub async fn push(
             // reached the server, silently and permanently losing that
             // update/deletion with no retry path (Greptile P1, first version
             // of this change).
-            "meeting" => push_meeting(&state, ws, &allowed_vec, entity).await.is_ok(),
+            "meeting" => attempt!(push_meeting, ws, &allowed_vec, entity),
             _ => false,
         };
         if ok {
@@ -209,18 +257,21 @@ fn entity_workspace_id(e: &SyncEntity, fallback: Option<uuid::Uuid>) -> Option<u
     parse_uuid_field(&e.data, "workspace_id").or(fallback)
 }
 
-async fn user_workspace_ids(state: &AppState, user_id: uuid::Uuid) -> Result<HashSet<uuid::Uuid>> {
+async fn user_workspace_ids(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+) -> Result<HashSet<uuid::Uuid>> {
     let rows = sqlx::query_scalar!(
         "SELECT workspace_id FROM workspace_member WHERE user_id = $1",
         user_id,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows.into_iter().collect())
 }
 
 async fn push_workspace(
-    state: &AppState,
+    conn: &mut PgConnection,
     user_id: uuid::Uuid,
     e: &SyncEntity,
     features: &crate::models::EntitlementFeatures,
@@ -232,7 +283,7 @@ async fn push_workspace(
     let name = e.data["name"].as_str().unwrap_or("Workspace").to_owned();
     let color = e.data["color"].as_str().unwrap_or("#6366f1").to_owned();
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = conn.begin().await?;
 
     // Serializes the whole check-then-write section below across concurrent
     // pushes for the same user (e.g. two devices creating a workspace at
@@ -326,7 +377,7 @@ async fn push_workspace(
 }
 
 async fn push_project(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -363,13 +414,13 @@ async fn push_project(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_task(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -462,14 +513,14 @@ async fn push_task(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 // Habits are user-global. workspace_id is kept nullable for back-compat but is
 // no longer used for scoping; the owner guard is `habit.user_id = $user`.
-async fn push_habit(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_habit(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -521,12 +572,16 @@ async fn push_habit(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Re
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_habit_log(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_habit_log(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -566,13 +621,13 @@ async fn push_habit_log(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -
         completed_at,
         e.updated_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_pomodoro_session(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -643,12 +698,16 @@ async fn push_pomodoro_session(
         e.updated_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_task_order(state: &AppState, workspace_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_task_order(
+    conn: &mut PgConnection,
+    workspace_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let priority_ids = if e.data["priority_ids"].is_array() {
         e.data["priority_ids"].clone()
     } else {
@@ -683,13 +742,13 @@ async fn push_task_order(state: &AppState, workspace_id: uuid::Uuid, e: &SyncEnt
         backlog_ids,
         e.updated_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_meeting(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -753,12 +812,12 @@ async fn push_meeting(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_device(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -794,7 +853,7 @@ async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
         version,
         synced,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -802,7 +861,11 @@ async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
 /// Achievements are append-only history: an award happened, and nothing later
 /// un-happens it. The upsert exists only so the same row arriving from two
 /// devices converges instead of duplicating.
-async fn push_achievement(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_achievement(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -846,7 +909,7 @@ async fn push_achievement(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity)
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -882,7 +945,7 @@ fn bounded_object(v: &Value, max: usize) -> Option<Value> {
 
 /// An installed plugin. The manifest is stored as the client validated it;
 /// the server only bounds its size and never interprets it.
-async fn push_plugin(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_plugin(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -950,14 +1013,18 @@ async fn push_plugin(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 /// One record of a plugin's collection. The (user_id, plugin_id) foreign key
 /// rejects a record whose plugin isn't this user's.
-async fn push_plugin_record(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_plugin_record(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -1009,12 +1076,16 @@ async fn push_plugin_record(state: &AppState, user_id: uuid::Uuid, e: &SyncEntit
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_detection_rule(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     // Detection-rule ids are stable string keys (e.g. "r-linear"), not UUIDs, so
     // identical presets seeded on every install converge to one row.
     if e.id.is_empty() {
@@ -1058,12 +1129,16 @@ async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEnti
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_user_setting(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let key = e.data["key"].as_str().unwrap_or("").to_owned();
     if key.is_empty() {
         return Ok(());
@@ -1085,7 +1160,7 @@ async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -1095,13 +1170,41 @@ async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity
 pub async fn pull(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    headers: HeaderMap,
     Query(q): Query<PullQuery>,
-) -> Result<Json<PullResponse>> {
-    // Sync-gate only — the resolved features aren't otherwise used on the
-    // pull path (see the "Meetings" block below for why calendar isn't
-    // gated here).
-    require_sync_entitlement(&state, auth.id).await?;
+) -> Result<Response> {
+    let mut conn = state.pool.acquire().await?;
+    let features = agent_sync::sync_features(&mut conn, auth.id).await?;
+    if features.sync {
+        return Ok(pull_inner(&mut conn, auth, q).await?.into_response());
+    }
+    let device = limited_device(&state, &headers)?;
+    let mut tx = conn.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
+    let features = agent_sync::sync_features(&mut tx, auth.id).await?;
+    let draining = if features.sync {
+        false
+    } else {
+        let phase = agent_sync::authorize_device(&mut tx, auth.id, device, true).await?;
+        if phase != Phase::Draining && !features.agents {
+            return Err(AppError::Forbidden);
+        }
+        phase == Phase::Draining
+    };
+    let user = auth.id;
+    let mut response = pull_inner(&mut tx, auth, q).await?;
+    if draining {
+        response.drain_receipt = Some(agent_sync::drain_receipt(&mut tx, user).await?);
+    }
+    tx.commit().await?;
+    Ok(([(CACHE_CONTROL, "no-store")], response).into_response())
+}
 
+async fn pull_inner(
+    conn: &mut PgConnection,
+    auth: AuthUser,
+    q: PullQuery,
+) -> Result<Json<PullResponse>> {
     let mut entities: Vec<SyncEntity> = Vec::new();
     // The cursor comes from the database's clock, not this process's: the
     // rows it's compared against are stamped by the database (NOW() in the
@@ -1109,7 +1212,7 @@ pub async fn pull(
     // of the database would otherwise hand out a cursor past rows written a
     // moment earlier, and the next pull would skip them.
     let server_time: DateTime<Utc> = sqlx::query_scalar!(r#"SELECT NOW() AS "now!""#)
-        .fetch_one(&state.pool)
+        .fetch_one(&mut *conn)
         .await?;
 
     // Workspaces — everything the user is a member of (changed since `since`)
@@ -1124,7 +1227,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     for row in workspaces {
@@ -1154,7 +1257,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         let fake_id = uuid::Uuid::new_v5(
@@ -1178,7 +1281,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1201,7 +1304,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1226,7 +1329,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1254,7 +1357,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1282,7 +1385,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1308,7 +1411,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1324,7 +1427,7 @@ pub async fn pull(
     }
 
     // Workspace-scoped entities across ALL of the user's workspaces
-    let ws_ids: Vec<uuid::Uuid> = user_workspace_ids(&state, auth.id)
+    let ws_ids: Vec<uuid::Uuid> = user_workspace_ids(conn, auth.id)
         .await?
         .into_iter()
         .collect();
@@ -1332,6 +1435,7 @@ pub async fn pull(
         return Ok(Json(PullResponse {
             entities,
             server_time,
+            drain_receipt: None,
         }));
     }
 
@@ -1342,7 +1446,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1367,7 +1471,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1409,7 +1513,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1438,7 +1542,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1464,7 +1568,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1501,32 +1605,27 @@ pub async fn pull(
     Ok(Json(PullResponse {
         entities,
         server_time,
+        drain_receipt: None,
     }))
 }
 
 // ─── Guards ───────────────────────────────────────────────────────────────────
 
-// Returns the resolved features alongside the pass/fail check so callers
-// (push/pull) don't need a second query to gate other per-feature behavior
-// (max_workspaces, calendar) within the same request.
-async fn require_sync_entitlement(
-    state: &AppState,
-    user_id: uuid::Uuid,
-) -> Result<crate::models::EntitlementFeatures> {
-    let sub = sqlx::query!(
-        "SELECT plan, feature_overrides FROM subscription WHERE user_id = $1",
-        user_id
-    )
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(AppError::Forbidden)?;
-
-    let features =
-        crate::models::EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref());
-    if !features.sync {
+fn limited_device(state: &AppState, headers: &HeaderMap) -> Result<Uuid> {
+    if !state.config.agents_enabled {
         return Err(AppError::Forbidden);
     }
-    Ok(features)
+    let mut values = headers.get_all("x-pomodoso-device").iter();
+    let device = values
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok());
+    if values.next().is_some() {
+        return Err(AppError::ForbiddenBecause("device_required".into()));
+    }
+    device
+        .filter(|id| !id.is_nil())
+        .ok_or_else(|| AppError::ForbiddenBecause("device_required".into()))
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
