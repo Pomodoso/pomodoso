@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
@@ -25,6 +25,8 @@ interface ReorderableSectionProps<T> {
   };
   /** Extra controls for the header row, shown when not reordering. */
   headerRight?: ReactNode;
+  /** Shown between the header and the rows (Home's habit week). */
+  subheader?: ReactNode;
   /** Rows only move within their group: a task's workspace, under "All
    *  workspaces", whose lists each keep their own order. */
   groupOf?: (item: T) => string;
@@ -52,6 +54,7 @@ export function ReorderableSection<T>({
   renderItem,
   promote,
   headerRight,
+  subheader,
   groupOf,
 }: ReorderableSectionProps<T>) {
   const [editing, setEditing] = useState(false);
@@ -59,6 +62,14 @@ export function ReorderableSection<T>({
   // which one the arrows are about to move.
   const [picked, setPicked] = useState<string | null>(null);
   const canReorder = items.length > 1;
+  // A list can shrink while moving (a habit met moves to Done): with nothing
+  // left to move, leave move mode, or no button would be there to leave it.
+  useEffect(() => {
+    if (!canReorder) {
+      setEditing(false);
+      setPicked(null);
+    }
+  }, [canReorder]);
   const startReorder = (key: string) => {
     if (!canReorder) return;
     setEditing(true);
@@ -105,6 +116,7 @@ export function ReorderableSection<T>({
           )}
         </View>
       </View>
+      {subheader}
 
       {items.map((item, index) => (
         <View key={keyOf(item)} style={editing ? [styles.editingRow, picked === keyOf(item) && styles.pickedRow] : undefined}>

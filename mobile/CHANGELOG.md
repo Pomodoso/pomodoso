@@ -2,6 +2,11 @@
 
 ## v1.0.1 (In progress)
 
+### Habits
+
+- **Your day at a glance** — Habits opens with a Today card: how many are done, your streak of days with every habit done, and the week as circles that fill a slice per habit and turn into a green check when the day is complete.
+- **Done moves down** — A habit you finish shows its tick for a moment, then moves under **Done (n)**, so what's left is on top. On Home, the habit section shows the week's circles and the streak, and folds Done away.
+
 ### Getting started
 
 - **Welcome screen** — On first launch, choose to start with a few sample tasks and habits or a clean slate, or sign in / restore a backup if you already use Pomodoso. Choosing a clean slate keeps it clean: the samples don't come back.

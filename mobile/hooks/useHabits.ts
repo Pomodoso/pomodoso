@@ -14,9 +14,10 @@ import {
   habitClosed,
   habitStreakLabel,
 } from '@pomodoso/types';
-import type { ChallengeProgress, ChallengeState } from '@pomodoso/types';
+import { archivedHabitRules, perfectDayStreakBefore } from '@pomodoso/types';
+import type { ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { db } from '@/db/client';
 import { achievements, habitHistory, habits } from '@/db/schema';
@@ -101,6 +102,11 @@ function challengeOn(
     date => isDone(h.kind, h.goal, byDate.get(date)),
   );
   return { state, progress: challengeProgress(state, runDays, day) };
+}
+
+/** A timestamp's local day, or null when it can't be read (it would sort after every day). */
+function localDayOfIso(iso: string | null): string | null {
+  return iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('en-CA') : null;
 }
 
 function todayStr(): string {
@@ -192,10 +198,10 @@ export interface HabitInput {
 export function useHabits() {
   const today = useTodayDate();
 
-  const { data: habitRows } = useLiveQuery(
+  const { data: habitRows, updatedAt: habitsLoadedAt } = useLiveQuery(
     db.select().from(habits).where(isNull(habits.deletedAt)).orderBy(habits.sortOrder),
   );
-  const { data: historyRows } = useLiveQuery(db.select().from(habitHistory).where(isNull(habitHistory.deletedAt)));
+  const { data: historyRows, updatedAt: historyLoadedAt } = useLiveQuery(db.select().from(habitHistory).where(isNull(habitHistory.deletedAt)));
 
   const rowsByHabit = new Map<string, Map<string, { count: number; done: boolean }>>();
   for (const row of historyRows ?? []) {
@@ -568,8 +574,30 @@ export function useHabits() {
     triggerSync();
   }
 
+  // The day card and week circles (components/HabitDay): every habit, ended
+  // and archived ones included (they count on the days they were active), and
+  // any day's stored log. Screens put today's live clock on top.
+  const dayRules: HabitDayRules[] = useMemo(() => (habitRows ?? []).map(h => archivedHabitRules({
+    id: h.id,
+    kind: h.kind,
+    goal: h.goal,
+    days: parseDays(h.days),
+    createdOn: localDayOfIso(h.createdAt),
+    endDate: h.endDate,
+  }, localDayOfIso(h.archivedAt))), [habitRows]);
+  const logOf: HabitLogOf = (id, date) => rowsByHabit.get(id)?.get(date);
+  // Walks back through history: kept while only today changes (a running
+  // clock re-renders every second); screens add today on top.
+  const pastPerfectStreak = useMemo(
+    () => perfectDayStreakBefore(dayRules, (id, date) => rowsByHabit.get(id)?.get(date), today),
+    // rowsByHabit is rebuilt from historyRows each render: historyRows is the key.
+    [dayRules, historyRows, today],
+  );
+  // Both queries answered: before that, nothing was "just" ticked.
+  const ready = habitsLoadedAt !== undefined && historyLoadedAt !== undefined;
+
   return {
-    habits: merged, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
+    habits: merged, dayRules, logOf, pastPerfectStreak, ready, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   };
 }
