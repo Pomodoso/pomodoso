@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id\n         WHERE w.id = $1 AND w.owner_id = $2 AND m.user_id = $2\n           AND w.deleted_at IS NULL AND w.archived_at IS NULL FOR SHARE OF w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7667b173391270ab1395bb5953b2fba592ea6ac0650a449e6a393921cb6db75b"
+}

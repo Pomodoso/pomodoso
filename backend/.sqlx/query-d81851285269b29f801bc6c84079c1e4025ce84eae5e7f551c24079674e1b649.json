@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_daily_usage (user_id, day, used)\n         VALUES ($1, (clock_timestamp() AT TIME ZONE 'UTC')::date, 1)\n         ON CONFLICT (user_id) DO UPDATE SET\n            day = EXCLUDED.day,\n            used = CASE WHEN agent_daily_usage.day < EXCLUDED.day THEN 1 ELSE agent_daily_usage.used + 1 END\n         WHERE agent_daily_usage.day < EXCLUDED.day OR\n               (agent_daily_usage.day = EXCLUDED.day AND agent_daily_usage.used < $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d81851285269b29f801bc6c84079c1e4025ce84eae5e7f551c24079674e1b649"
+}
