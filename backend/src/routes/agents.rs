@@ -256,9 +256,11 @@ async fn redeem_pairing(
     if redeemed {
         return Ok(private_json(StatusCode::OK, Redeemed { token }));
     }
+    // Approval may commit between the consume and this check. A valid grant
+    // that still exists should be polled again, even if it just got approved.
     let pending = sqlx::query!(
         "SELECT id FROM agent_pairing
-         WHERE id = $1 AND secret_hash = $2 AND user_id IS NULL AND expires_at > now()",
+         WHERE id = $1 AND secret_hash = $2 AND expires_at > now()",
         id,
         &secret_hash,
     )

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM agent_pairing\n         WHERE id = $1 AND secret_hash = $2 AND user_id IS NULL AND expires_at > now()",
+  "query": "SELECT id FROM agent_pairing\n         WHERE id = $1 AND secret_hash = $2 AND expires_at > now()",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       false
     ]
   },
-  "hash": "156aace76c00246c8a12c16a435dc5a78405b2031fdba28e56870af9c223d682"
+  "hash": "f9dc6543e3d979ee71a60ed1d6f608b5d95f351f274650f485a0209da8c21ceb"
 }
