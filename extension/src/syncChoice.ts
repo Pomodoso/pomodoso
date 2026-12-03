@@ -1,4 +1,4 @@
-import { IDLE_TIMER_STATE, readSyncChoice, writeSyncChoice, type SyncChoice } from '@pomodoso/types';
+import { IDLE_TIMER_STATE, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
 
 import { db } from './db';
 import { dropHabitTimer } from './habitTimer';
@@ -109,14 +109,14 @@ export async function discardLocalData(): Promise<void> {
 // rather than context: syncAll() also runs in the background service worker,
 // where no React tree exists at all.
 
-type Listener = (scope: string | null) => void;
+type Listener = (choice: PendingSyncChoice | null) => void;
 
-let _pending: string | null = null;
+let _pending: PendingSyncChoice | null = null;
 const _listeners = new Set<Listener>();
 
-export function requestSyncChoice(scope: string): void {
-  if (_pending === scope) return;
-  _pending = scope;
+export function requestSyncChoice(scope: string, canReplace: boolean): void {
+  if (_pending?.scope === scope && _pending.canReplace === canReplace) return;
+  _pending = { scope, canReplace };
   for (const listener of _listeners) listener(_pending);
 }
 
@@ -126,7 +126,7 @@ export function clearPendingSyncChoice(): void {
   for (const listener of _listeners) listener(null);
 }
 
-export function getPendingSyncChoice(): string | null {
+export function getPendingSyncChoice(): PendingSyncChoice | null {
   return _pending;
 }
 

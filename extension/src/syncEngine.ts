@@ -1,9 +1,9 @@
-import { TokenApiClient, pushEntities, pullEntities } from '@pomodoso/api';
-import type { SyncEntity } from '@pomodoso/api';
+import { ApiError, TokenApiClient, admitAgentSync, pushEntities, pullEntities, switchAgentSyncDevice } from '@pomodoso/api';
+import type { PullResponse, SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
 import { readHabitTimer, rebaseHabitTimer, stopHabitTimer } from './habitTimer';
-import { ensureFreshSession } from './supabaseClient';
+import { ensureFreshSession, getExtensionSupabase } from './supabaseClient';
 import {
   clearPendingSyncChoice, discardLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
   type SyncChoice,
@@ -13,7 +13,7 @@ import type {
   HabitRow, HabitHistoryRow, TaskOrderRow, TimeLogEntry, DetectionRuleRow, MeetingRow,
 } from './db';
 import { challengeStartedAtForPush, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, readExtra, writePullCursor, SYNCED_SETTING_KEYS } from '@pomodoso/types';
-import type { TimerMode } from '@pomodoso/types';
+import { syncModeFor, type SyncMode, type TimerMode } from '@pomodoso/types';
 
 // ─── Settings keys synced to server ───────────────────────────────────────────
 // The list itself lives in @pomodoso/types so mobile derives from the same one;
@@ -22,10 +22,10 @@ const SYNCED_SETTINGS = SYNCED_SETTING_KEYS;
 
 const SYNC_LAST_PULL_KEY = 'sync_last_pull';
 
-export type SyncStatus = 'disconnected' | 'connected' | 'syncing' | 'offline' | 'error';
+export type SyncStatus = 'disconnected' | 'connected' | 'syncing' | 'offline' | 'error' | 'device_limit' | 'agent_sync_draining';
 
 // ─── Module-level sync config (set by initSync) ────────────────────────────────
-let _config: { token: string; apiUrl: string; userId: string } | null = null;
+let _config: { token: string; apiUrl: string; userId: string; mode: SyncMode } | null = null;
 let _onStatus: ((s: SyncStatus) => void) | null = null;
 let _debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -33,9 +33,10 @@ export function initSync(
   token: string,
   apiUrl: string,
   userId: string,
+  mode: SyncMode,
   onStatus: (s: SyncStatus) => void,
 ) {
-  _config = { token, apiUrl, userId };
+  _config = { token, apiUrl, userId, mode };
   _onStatus = onStatus;
 }
 
@@ -76,6 +77,9 @@ export function syncNow() {
  *  should worry about — data stays local and sync retries later. */
 function classifyError(err: unknown): SyncStatus {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
+  if (err instanceof ApiError && err.status === 403) {
+    if (err.message === 'device_limit' || err.message === 'agent_sync_draining') return err.message;
+  }
   if (err instanceof TypeError) return 'offline'; // fetch network failure
   const msg = err instanceof Error ? err.message : String(err);
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return 'offline';
@@ -83,14 +87,17 @@ function classifyError(err: unknown): SyncStatus {
 }
 
 function runSync() {
-  if (!_config || !_onStatus) return;
-  const { token, apiUrl, userId } = _config;
-  _onStatus('syncing');
-  void syncAll(token, apiUrl, userId)
-    .then(() => _onStatus?.('connected'))
+  const config = _config;
+  const onStatus = _onStatus;
+  if (!config || !onStatus) return;
+  const { token, apiUrl, userId, mode } = config;
+  onStatus('syncing');
+  void syncAll(token, apiUrl, userId, mode)
+    .then(() => { if (_config === config) onStatus('connected'); })
     .catch((err) => {
-      console.warn('[sync]', err);
-      _onStatus?.(classifyError(err));
+      const status = classifyError(err);
+      if (status === 'error') console.warn('[sync]', err);
+      if (_config === config) onStatus(status);
     });
 }
 
@@ -100,11 +107,15 @@ export async function syncAll(
   accessToken: string,
   apiUrl: string,
   userId: string,
+  mode: SyncMode,
 ): Promise<void> {
+  if (mode === 'off') return;
   const client = new TokenApiClient(apiUrl, accessToken);
   // Scoped so the cursor can't outlive the account or the backend it was
   // issued by — switching either invalidates it into a full pull.
   const scope = pullScope(userId, apiUrl);
+  const deviceId = mode === 'agent' ? await getDeviceId() : undefined;
+  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, { deviceId, apiUrl, full: true }))) return;
 
   // A profile with local data signing into an account for the first time has
   // to say whether to combine the two or take the account's copy. Gating
@@ -117,18 +128,18 @@ export async function syncAll(
     // cancelled (clearSync: signed out, or fresh entitlements without sync)
     // while this await runs, and a question opened after that has no sync to
     // answer it. The service worker has no dialog and never sets _config.
-    if (_config) requestSyncChoice(scope);
+    if (_config && pullScope(_config.userId, _config.apiUrl) === scope) requestSyncChoice(scope, mode === 'full');
     return;
   }
 
-  await push(client);
-  await pull(client, scope);
+  await push(client, deviceId);
+  await pull(client, scope, deviceId ? { deviceId, apiUrl } : undefined);
   // Same-named workspaces/habits from other installs / imports converge into
   // one canonical id; if either moved anything, push the result right away.
   const workspacesChanged = await normalizeWorkspaces();
   const habitsChanged = await normalizeHabits();
   if (workspacesChanged || habitsChanged) {
-    await push(client);
+    await push(client, deviceId);
   }
 }
 
@@ -145,12 +156,15 @@ export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice
   // _config on every session change. A token captured when the dialog opened
   // could have expired by the time they answer.
   if (!_config) throw new Error('Sync is not configured');
-  const { token, apiUrl, userId } = _config;
-
-  if (choice === 'cloud') await discardLocalData();
+  const { token, apiUrl, userId, mode } = _config;
+  if (mode === 'off' || pullScope(userId, apiUrl) !== scope) throw new Error('The active sync account changed.');
+  if (choice === 'cloud') {
+    if (mode !== 'full') throw new Error('Limited sync cannot replace the local copy.');
+    await discardLocalData();
+  }
   await recordSyncChoice(scope, choice);
   clearPendingSyncChoice();
-  await syncAll(token, apiUrl, userId);
+  await syncAll(token, apiUrl, userId, mode);
 }
 
 /** Self-configuring sync for the background service worker. Refreshes the
@@ -166,15 +180,24 @@ export async function performBackgroundSync(): Promise<boolean> {
   if (!session?.access_token) return false;
 
   const ent = (await db.settings.get('entitlements'))?.value as
-    | { features?: { sync?: boolean } }
+    | { features?: { sync: boolean; agent_sync?: boolean } }
     | undefined;
-  if (!ent?.features?.sync) return false;
+  const mode = ent?.features ? syncModeFor(ent.features) : 'off';
+  if (mode === 'off') return false;
 
-  await syncAll(session.access_token, apiUrl, session.user.id);
+  await syncAll(session.access_token, apiUrl, session.user.id, mode);
   return true;
 }
 
-/** Push active timer beacon immediately (no debounce). */
+export async function useThisDeviceForAgentSync(): Promise<void> {
+  const config = _config;
+  if (config?.mode !== 'agent') return;
+  const client = new TokenApiClient(config.apiUrl, config.token);
+  await switchAgentSyncDevice(client, await getDeviceId());
+  if (_config === config) syncNow();
+}
+
+/** Push the existing Pro timer beacon immediately (no debounce). */
 export async function pushActiveTimer(
   startedAt: string,
   mode: string,
@@ -182,7 +205,7 @@ export async function pushActiveTimer(
   timezone: string,
   durationSeconds: number | null,
 ) {
-  if (!_config) return;
+  if (_config?.mode !== 'full') return;
   const client = new TokenApiClient(_config.apiUrl, _config.token);
   const deviceId = await getDeviceId();
   const entity: SyncEntity = {
@@ -200,7 +223,7 @@ export async function pushActiveTimer(
 
 /** Clear active timer beacon on stop. */
 export async function clearActiveTimer() {
-  if (!_config) return;
+  if (_config?.mode !== 'full') return;
   const client = new TokenApiClient(_config.apiUrl, _config.token);
   const entity: SyncEntity = {
     table: 'user_setting',
@@ -216,7 +239,7 @@ export async function clearActiveTimer() {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function push(client: TokenApiClient): Promise<void> {
+async function push(client: TokenApiClient, syncDeviceId?: string): Promise<void> {
   const entities: SyncEntity[] = [];
 
   // Tasks/habits with no workspace get pushed under a deterministic fallback:
@@ -238,7 +261,7 @@ async function push(client: TokenApiClient): Promise<void> {
   if (!fallbackWsId) {
     // No valid workspace yet (first run before the default-ws UUID migration) —
     // push nothing workspace-scoped; next sync picks it up.
-    if (entities.length) await pushEntities(client, { entities });
+    if (entities.length) await pushEntities(client, { entities }, syncDeviceId);
     return;
   }
 
@@ -414,7 +437,7 @@ async function push(client: TokenApiClient): Promise<void> {
     synced: true,
   }));
 
-  await pushEntities(client, { entities });
+  await pushEntities(client, { entities }, syncDeviceId);
 
   // Mark all as synced
   const ts = now();
@@ -537,11 +560,16 @@ async function followRunningClock(entities: SyncEntity[]): Promise<void> {
   if (touched) await rebaseHabitTimer(clock.habitId);
 }
 
-async function pull(client: TokenApiClient, scope: string): Promise<void> {
+async function pull(
+  client: TokenApiClient, scope: string, limited?: { deviceId: string; apiUrl: string; full?: boolean },
+): Promise<PullResponse> {
   const sinceRow = await db.settings.get(SYNC_LAST_PULL_KEY);
-  const since = readPullCursor(sinceRow?.value as string | undefined, scope);
-
-  const response = await pullEntities(client, since);
+  const since = limited?.full ? undefined : readPullCursor(sinceRow?.value as string | undefined, scope);
+  const response = await pullEntities(client, since, limited?.deviceId);
+  if (limited) {
+    const { data: { session } } = await getExtensionSupabase().auth.getSession();
+    if (!session || pullScope(session.user.id, limited.apiUrl) !== scope) throw new Error('The active sync account changed.');
+  }
 
   // Habits whose clock this pull found it must stop, stopped once it has all
   // landed. Local to the pull: the popup and the background can each be in
@@ -560,6 +588,7 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
 
   await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
   await mergeDuplicatePluginInstalls();
+  return response;
 }
 
 /**
