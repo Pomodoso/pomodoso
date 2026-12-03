@@ -666,7 +666,30 @@ mod tests {
             .await;
         push.assert_status_ok();
         push.assert_json(&json!({"accepted": 1}));
+        let before_tasks = server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        before_tasks.assert_status_ok();
+        let before = before_tasks.json::<serde_json::Value>();
         check_task_tools(&server, &pool, *owner_id, *other_id, &agent_bearer).await;
+        let since = before["server_time"].as_str().unwrap().replace('+', "%2B");
+        let delta = server
+            .get(&format!("/sync/pull?since={since}"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        delta.assert_status_ok();
+        assert_eq!(
+            delta.json::<serde_json::Value>()["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entity| entity["table"] == "task")
+                .count(),
+            2
+        );
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -736,6 +759,15 @@ mod tests {
             .unwrap()
             .iter()
             .any(|e| e["table"] == "user_setting" && e["data"]["value"] == "retained"));
+        assert_eq!(
+            pulled["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entity| entity["table"] == "task")
+                .count(),
+            2
+        );
         let receipt = pulled["drain_receipt"].as_str().unwrap();
         server
             .post("/agents/sync/drain")
