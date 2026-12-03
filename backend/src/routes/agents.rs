@@ -690,6 +690,29 @@ mod tests {
                 .count(),
             2
         );
+        let since = delta.json::<serde_json::Value>()["server_time"]
+            .as_str()
+            .unwrap()
+            .replace('+', "%2B");
+        check_task_edits(&server, &pool, *owner_id, *other_id, &agent_bearer).await;
+        let edits = server
+            .get(&format!("/sync/pull?since={since}"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        edits.assert_status_ok();
+        let edits = edits.json::<serde_json::Value>();
+        let task = edits["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entity| entity["table"] == "task")
+            .unwrap();
+        assert_eq!(task["data"]["title"], "Edited");
+        assert_eq!(
+            task["data"]["extra"],
+            json!({"links":["https://example.com/"]})
+        );
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -812,6 +835,89 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_edits(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let id: Uuid = sqlx::query_scalar(
+            "UPDATE task SET extra = '{\"description\":\"Before\",\"links\":[\"https://example.com/\"]}'
+             WHERE title = 'First task' AND workspace_id IN (SELECT id FROM workspace WHERE owner_id = $1) RETURNING id",
+        ).bind(user).fetch_one(pool).await.unwrap();
+        let hidden: Uuid = sqlx::query_scalar(
+            "INSERT INTO task (id, workspace_id, title) SELECT gen_random_uuid(), id, 'Private' FROM workspace WHERE owner_id = $1 RETURNING id",
+        ).bind(other).fetch_one(pool).await.unwrap();
+        let foreign = format!("/agent/v1/tasks/{hidden}");
+        server
+            .get(&foreign)
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        server
+            .patch(&foreign)
+            .add_header("authorization", token)
+            .json(&json!({"title":"Edit", "expected_updated_at":Utc::now()}))
+            .await
+            .assert_status_not_found();
+        let path = format!("/agent/v1/tasks/{id}");
+        let original = server.get(&path).add_header("authorization", token).await;
+        original.assert_status_ok();
+        let original = original.json::<serde_json::Value>();
+        let request = json!({"title":"Edited", "description":"", "expected_updated_at":original["updated_at"]});
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&request)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 2}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let (first, retry) = tokio::join!(
+            server
+                .patch(&path)
+                .add_header("authorization", token)
+                .json(&request),
+            server
+                .patch(&path)
+                .add_header("authorization", token)
+                .json(&request),
+        );
+        first.assert_status_ok();
+        retry.assert_status_ok();
+        let edited = first.json::<serde_json::Value>();
+        retry.assert_json(&edited);
+        assert_eq!(edited["title"], "Edited");
+        assert_eq!(edited["extra"], json!({"links":["https://example.com/"]}));
+        let old_rev = original["updated_at"]
+            .as_str()
+            .unwrap()
+            .parse::<DateTime<Utc>>()
+            .unwrap();
+        let new_rev = edited["updated_at"]
+            .as_str()
+            .unwrap()
+            .parse::<DateTime<Utc>>()
+            .unwrap();
+        assert!(new_rev > old_rev);
+        let stale = json!({"title":"Stale", "expected_updated_at":original["updated_at"]});
+        let response = server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&stale)
+            .await;
+        response.assert_status(StatusCode::CONFLICT);
+        response.assert_json(&json!({"error":"task_changed"}));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 2);
     }
 
     async fn check_task_tools(

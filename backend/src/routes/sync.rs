@@ -1176,12 +1176,20 @@ pub async fn pull(
     Query(q): Query<PullQuery>,
 ) -> Result<Response> {
     let mut conn = state.pool.acquire().await?;
-    let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
-    if features.sync {
+    if !state.config.agents_enabled {
+        let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
+        if !features.sync {
+            return Err(AppError::Forbidden);
+        }
         require_current_epoch(&headers, epoch)?;
-        return Ok(pull_inner(&mut conn, auth, q).await?.into_response());
+        return Ok((
+            [(CACHE_CONTROL, "no-store")],
+            pull_inner(&mut conn, auth, q).await?,
+        )
+            .into_response());
     }
-    let device = limited_device(&state, &headers)?;
+    // Serialize Pro pulls with agent writes too. Otherwise a mutation can
+    // receive a timestamp before the cursor but commit after the task SELECT.
     let mut tx = conn.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
     let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
@@ -1189,6 +1197,7 @@ pub async fn pull(
     let draining = if features.sync {
         false
     } else {
+        let device = limited_device(&state, &headers)?;
         let phase = agent_sync::authorize_device(&mut tx, auth.id, device, true).await?;
         if phase != Phase::Draining && !features.agents {
             return Err(AppError::Forbidden);
