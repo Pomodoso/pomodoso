@@ -127,7 +127,10 @@ function PublishPanel({ mine, seed, onSeedUsed, onPublished }: { mine: Directory
 
   const loadFile = (file: File | undefined) => {
     if (!file) return;
-    void file.text().then(setText);
+    void file.text().then((t) => {
+      setText(t);
+      setFromLink(false);
+    });
   };
 
   const blocked =
@@ -175,13 +178,16 @@ function PublishPanel({ mine, seed, onSeedUsed, onPublished }: { mine: Directory
       </p>
       {fromLink ? (
         <div style={{ fontSize: 12, color: 'var(--text-sec)', background: 'var(--bg-darker)', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>
-          Loaded from a link (your extension's <b>Publish</b>). Check it's your app before publishing.
+          Loaded from a link. Check it's your app before publishing.
         </div>
       ) : null}
       <textarea
         className="pomo-input"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setFromLink(false);
+        }}
         placeholder="schema_version: 1&#10;id: my-app&#10;…"
         spellCheck={false}
         rows={8}
