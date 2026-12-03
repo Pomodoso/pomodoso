@@ -42,14 +42,15 @@ export default defineConfig({
         warn(warning)
       },
       output: {
-        // Libraries in their own chunks: the app chunk stays small, and a
-        // release that only touches our code leaves these cached.
+        // React and Supabase, which every page loads, in their own chunks:
+        // the app chunk stays small, and a release that only touches our code
+        // leaves these cached. Anything else is left to Rollup, so libraries
+        // only lazy routes use (zod, yaml) stay with those routes. Matched on
+        // the package's own node_modules folder, the same under pnpm.
         manualChunks(id) {
-          if (!id.includes('/node_modules/')) return undefined
-          if (/\/node_modules\/\.pnpm\/(react|react-dom|react-router|react-router-dom|scheduler|@remix-run)@/.test(id)) return 'react'
-          if (id.includes('@supabase')) return 'supabase'
-          if (id.includes('@sentry')) return 'sentry'
-          return 'vendor'
+          if (/\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(id)) return 'react'
+          if (/\/node_modules\/@supabase\//.test(id)) return 'supabase'
+          return undefined
         },
       },
     },
