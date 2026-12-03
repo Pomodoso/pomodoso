@@ -274,7 +274,15 @@ function AppRow({ app, synced, onTakenDown }: { app: DirectoryListing; synced: I
   const [local, setLocal] = useState<{ installed: boolean; version?: string } | null>(null);
   useEffect(() => {
     let live = true;
-    const ask = () => void appStatusInExtension(app.slug).then((r) => live && setLocal(r));
+    // Replies can arrive out of order (one may time out after a later one
+    // answered): only the latest counts, and no answer never unsays one.
+    let latest = 0;
+    const ask = () => {
+      const n = ++latest;
+      void appStatusInExtension(app.slug).then((r) => {
+        if (live && n === latest && r !== null) setLocal(r);
+      });
+    };
     ask();
     window.addEventListener('focus', ask);
     return () => {
@@ -287,6 +295,11 @@ function AppRow({ app, synced, onTakenDown }: { app: DirectoryListing; synced: I
     ? { ...(synced?.id ? { id: synced.id } : {}), version: local.version }
     : local?.installed === false ? null : synced ?? null;
   const outdated = installed !== null && compareVersions(installed.version, app.latest_version) < 0;
+  const upToDate = installed !== null && !outdated;
+  // Installed now: the "confirm it in the popup" hint is done.
+  useEffect(() => {
+    if (upToDate) setInstall(null);
+  }, [upToDate]);
 
   const installApp = () => {
     void installInExtension(app.slug).then((r) => setInstall(!r?.ok ? 'no-extension' : r.opened ? 'opened' : 'waiting'));
@@ -385,6 +398,14 @@ export default function AppsPage() {
   };
 
   useEffect(refresh, []);
+
+  // An install or update finishes in the extension's popup, outside this page:
+  // read the synced installs again when the tab gets focus back.
+  const reloadInstalled = installedApps.reload;
+  useEffect(() => {
+    window.addEventListener('focus', reloadInstalled);
+    return () => window.removeEventListener('focus', reloadInstalled);
+  }, [reloadInstalled]);
 
   return (
     <>

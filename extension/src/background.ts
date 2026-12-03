@@ -59,6 +59,15 @@ chrome.runtime.onStartup.addListener(() => { void setUninstallSurvey(); });
 // shows the install preview; `web.apps.status` says whether one app (by its
 // id) is installed and at which version, nothing else about it.
 
+function isDashboardUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).pathname.startsWith('/dashboard/');
+  } catch {
+    return false;
+  }
+}
+
 function handleWebMessage(
   msg: { type?: unknown; slug?: unknown },
   sender: chrome.runtime.MessageSender,
@@ -72,7 +81,9 @@ function handleWebMessage(
     sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
     return false;
   }
-  if (msg.type === 'web.apps.status' && isPluginSlug(msg.slug)) {
+  // Only the dashboard asks (Published by you), so only it gets an answer:
+  // the site's other pages, and scripts they load, can't probe what's installed.
+  if (msg.type === 'web.apps.status' && isPluginSlug(msg.slug) && isDashboardUrl(sender.url)) {
     void db.plugins
       .where('slug')
       .equals(msg.slug)
