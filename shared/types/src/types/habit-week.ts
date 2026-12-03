@@ -24,7 +24,7 @@ export interface HabitDayLog {
 export type HabitLogOf = (habitId: string, date: string) => HabitDayLog | undefined;
 
 /** YYYY-MM-DD plus `n` days, on the calendar (no time zones involved). */
-export function addDays(date: string, n: number): string {
+export function shiftDay(date: string, n: number): string {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -70,7 +70,7 @@ export function habitDayProgress(habits: readonly HabitDayRules[], logOf: HabitL
 /** The seven days of `today`'s week, starting on `weekStart` (0=Mon … 6=Sun). */
 export function weekOf(today: string, weekStart: number): string[] {
   const back = (mondayFirstDow(today) - weekStart + 7) % 7;
-  return Array.from({ length: 7 }, (_, i) => addDays(today, i - back));
+  return Array.from({ length: 7 }, (_, i) => shiftDay(today, i - back));
 }
 
 export type HabitDayState =
@@ -93,21 +93,19 @@ export function habitDayState(p: HabitDayProgress, today: string): HabitDayState
 }
 
 /**
- * Days in a row where every habit due was met, back from today. Today counts
- * once it's complete; until then the streak is the one up to yesterday, so it
- * doesn't read as broken all morning. Days with nothing due neither break it
- * nor add to it, like a Mon/Wed/Fri habit's Tuesday.
+ * Days in a row where every habit due was met, up to yesterday. Days with
+ * nothing due neither break it nor add to it, like a Mon/Wed/Fri habit's
+ * Tuesday. Only reads past days, so a client can keep it while today changes
+ * (a running clock re-renders every second) and add today on top.
  */
-export function perfectDayStreak(habits: readonly HabitDayRules[], logOf: HabitLogOf, today: string, maxDays = 3650): number {
+export function perfectDayStreakBefore(habits: readonly HabitDayRules[], logOf: HabitLogOf, today: string, maxDays = 3650): number {
   if (habits.length === 0) return 0;
   // Nothing is due before the first habit existed: stop there instead of walking ten years.
   const known = habits.map((h) => h.createdOn).filter((d): d is string => Boolean(d));
   const earliest = known.length === habits.length ? known.reduce((a, b) => (a < b ? a : b)) : null;
   let streak = 0;
-  const first = habitDayProgress(habits, logOf, today);
-  if (first.due > 0 && first.met >= first.due) streak++;
   for (let i = 1; i < maxDays; i++) {
-    const date = addDays(today, -i);
+    const date = shiftDay(today, -i);
     if (earliest && date < earliest) break;
     const p = habitDayProgress(habits, logOf, date);
     if (p.due === 0) continue;
@@ -115,4 +113,29 @@ export function perfectDayStreak(habits: readonly HabitDayRules[], logOf: HabitL
     streak++;
   }
   return streak;
+}
+
+/** Whether every habit due today is met (and something was). */
+export function dayComplete(p: HabitDayProgress): boolean {
+  return p.due > 0 && p.met >= p.due;
+}
+
+/**
+ * Days in a row where every habit due was met, back from today. Today counts
+ * once it's complete; until then the streak is the one up to yesterday, so it
+ * doesn't read as broken all morning.
+ */
+export function perfectDayStreak(habits: readonly HabitDayRules[], logOf: HabitLogOf, today: string, maxDays = 3650): number {
+  return perfectDayStreakBefore(habits, logOf, today, maxDays) + (dayComplete(habitDayProgress(habits, logOf, today)) ? 1 : 0);
+}
+
+/**
+ * The rules of an archived habit: archiving ends it the day before, so past
+ * days keep counting it (archiving a habit you missed doesn't turn those days
+ * green) and the day it was put away doesn't ask for it.
+ */
+export function archivedHabitRules(h: HabitDayRules, archivedOn: string | null | undefined): HabitDayRules {
+  if (!archivedOn) return h;
+  const last = shiftDay(archivedOn, -1);
+  return { ...h, endDate: h.endDate && h.endDate < last ? h.endDate : last };
 }

@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays,
+  shiftDay,
   habitDayProgress,
   habitDayState,
+  archivedHabitRules,
   habitDueOn,
   perfectDayStreak,
+  perfectDayStreakBefore,
   weekOf,
   type HabitDayLog,
   type HabitDayRules,
@@ -24,7 +26,7 @@ test('a week starts on the chosen day', () => {
   // 2026-11-25 is a Wednesday.
   assert.deepEqual(weekOf('2026-11-25', 0), ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']);
   assert.equal(weekOf('2026-11-25', 6)[0], '2026-11-22');
-  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(shiftDay('2026-12-31', 1), '2027-01-01');
 });
 
 test('due follows the schedule, the creation day and the end date', () => {
@@ -63,4 +65,19 @@ test('the streak counts perfect days, today once complete, and skips days with n
 
 test('no habits, no streak', () => {
   assert.equal(perfectDayStreak([], () => undefined, '2026-11-25'), 0);
+});
+
+test('the streak up to yesterday ignores today', () => {
+  const of = logs({ 'r@2026-11-24': { done: true }, 'r@2026-11-25': { done: true } });
+  assert.equal(perfectDayStreakBefore([read], of, '2026-11-25'), 1);
+  assert.equal(perfectDayStreak([read], of, '2026-11-25'), 2);
+});
+
+test('an archived habit ends the day before it was archived', () => {
+  assert.equal(archivedHabitRules(read, '2026-11-25').endDate, '2026-11-24');
+  assert.equal(archivedHabitRules({ ...read, endDate: '2026-11-10' }, '2026-11-25').endDate, '2026-11-10');
+  assert.equal(archivedHabitRules(read, null), read);
+  // Missed while active: still a missed day after archiving.
+  const of = logs({ 'w@2026-11-24': { count: 8 } });
+  assert.equal(perfectDayStreakBefore([water, archivedHabitRules(read, '2026-11-25')], of, '2026-11-25'), 0);
 });

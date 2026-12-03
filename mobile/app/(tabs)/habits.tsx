@@ -10,7 +10,7 @@ import { DoneToggle, HabitDayCard, useSettlingDone } from '@/components/HabitDay
 import { HabitFormModal } from '@/components/HabitFormModal';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { HabitRow } from '@/components/HabitRow';
-import { reorderSubset, type HabitLogOf } from '@pomodoso/types';
+import { dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@pomodoso/types';
 
 import { toMondayFirstDow } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
@@ -23,7 +23,7 @@ import { useSettings } from '@/hooks/useSettings';
 
 export default function HabitsScreen() {
   const {
-    habits, dayRules, logOf, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
+    habits, dayRules, logOf, pastPerfectStreak, ready, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   } = useHabits();
   const { counts: achievementCounts } = useAchievements();
@@ -51,9 +51,12 @@ export default function HabitsScreen() {
     return h ? liveOf(h) : undefined;
   };
   // Met today goes under Done, after a moment where the tick shows in place.
-  const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done).map(h => h.id));
-  const pendingHabits = activeHabits.filter(h => !liveOf(h).done || settling.has(h.id));
-  const doneHabits = activeHabits.filter(h => liveOf(h).done && !settling.has(h.id));
+  const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done).map(h => h.id), ready);
+  // A running clock stays in the list too: its stop button is on its row.
+  const stays = (h: HabitWithProgress) => !liveOf(h).done || settling.has(h.id) || Boolean(liveOf(h).clock?.running);
+  const pendingHabits = activeHabits.filter(stays);
+  const doneHabits = activeHabits.filter(h => !stays(h));
+  const streak = pastPerfectStreak + (dayComplete(habitDayProgress(dayRules, dayLogOf, today)) ? 1 : 0);
   const [showDone, setShowDone] = useState(true);
 
   function openCreate(): void {
@@ -76,7 +79,7 @@ export default function HabitsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        <HabitDayCard habits={dayRules} logOf={dayLogOf} today={today} weekStart={settings.weekStart} />
+        <HabitDayCard habits={dayRules} logOf={dayLogOf} today={today} weekStart={settings.weekStart} streak={streak} />
 
         <AchievementsSection counts={achievementCounts} />
 

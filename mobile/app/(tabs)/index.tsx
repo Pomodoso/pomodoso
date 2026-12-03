@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { reorderSubset, perfectDayStreak, type HabitLogOf } from '@pomodoso/types';
+import { dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@pomodoso/types';
 
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
@@ -50,7 +50,7 @@ export default function HomeScreen() {
   // intoToday: a task added from this screen belongs on this screen.
   const addTaskSheet = useAddTask({ intoToday: true });
   const {
-    habits, dayRules, logOf, toggleHabit, incrementHabit, reorderHabits,
+    habits, dayRules, logOf, pastPerfectStreak, ready: habitsReady, toggleHabit, incrementHabit, reorderHabits,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   } = useHabits();
   const { meetings } = useMeetings();
@@ -104,9 +104,12 @@ export default function HomeScreen() {
     const h = habits.find(x => x.id === id);
     return h ? liveOf(h) : undefined;
   };
-  const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done).map(h => h.id));
-  const pendingHabits = todaysHabits.filter(h => !liveOf(h).done || habitSettling.has(h.id));
-  const doneHabits = todaysHabits.filter(h => liveOf(h).done && !habitSettling.has(h.id));
+  const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done).map(h => h.id), habitsReady);
+  // A running clock stays in the list too: its stop button is on its row.
+  const habitStays = (h: (typeof habits)[number]) => !liveOf(h).done || habitSettling.has(h.id) || Boolean(liveOf(h).clock?.running);
+  const pendingHabits = todaysHabits.filter(habitStays);
+  const doneHabits = todaysHabits.filter(h => !habitStays(h));
+  const habitStreak = pastPerfectStreak + (dayComplete(habitDayProgress(dayRules, dayLogOf, today)) ? 1 : 0);
   const [showDoneHabits, setShowDoneHabits] = useState(false);
   // isPriority/isToday tasks stay in Today for the rest of the day they were
   // resolved on (matches extension's HomeState.tsx completedToday rule) —
@@ -379,7 +382,7 @@ export default function HomeScreen() {
               // entirely. Habits are user-global, so this order is the same in
               // every workspace and under "All".
               onReorder={ids => reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
-              headerRight={<HabitStreak days={perfectDayStreak(dayRules, dayLogOf, today)} compact />}
+              headerRight={<HabitStreak days={habitStreak} compact />}
               subheader={
                 <View style={styles.habitWeek}>
                   <HabitWeek habits={dayRules} logOf={dayLogOf} today={today} weekStart={settings.weekStart} size={28} />

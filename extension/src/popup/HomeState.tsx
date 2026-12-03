@@ -39,7 +39,7 @@ import {
   fmtHabitTime, habitStreakLabel, parseHabitTime, reorderSubset, resolveTaskStatus, taskScheduleLabel, taskStatusOptions,
 } from '@pomodoso/types';
 import type { AchievementTier, ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
-import { perfectDayStreak } from '@pomodoso/types';
+import { dayComplete, habitDayProgress, perfectDayStreakBefore } from '@pomodoso/types';
 import type { SelectedTask, TodayTask, TaskStatus, Project, TimerSettings, TimeLogEntry, Workspace } from './App';
 import {
   db, now, localDate,
@@ -135,6 +135,8 @@ interface HomeStateProps {
 }
 
 const WEEK_DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+/** Stable while habits load, so memos keyed on them don't rerun every render. */
+const NO_HABITS: HabitDef[] = [];
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'Todo',
@@ -290,7 +292,7 @@ export function HomeState({
   const detectionPatterns = detectionPatternsForUrl(currentUrl);
   // Manual order first (see HabitRow.sortOrder), then creation date for habits
   // that predate it or arrived from a device that hasn't ordered them yet.
-  const habits = useLiveQuery(async () => {
+  const habitsLive = useLiveQuery(async () => {
     const rows = await db.habits.filter(h => !h.deletedAt).toArray();
     return rows.sort((a, b) => {
       const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
@@ -298,7 +300,8 @@ export function HomeState({
       if (ao !== bo) return ao - bo;
       return (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
     });
-  }) ?? [];
+  });
+  const habits = habitsLive ?? NO_HABITS;
 
   // Habits are user-global, so their order is too — one sequence, shown the
   // same in every workspace and in "all".
@@ -366,10 +369,13 @@ export function HomeState({
   const remoteTimerRow = useLiveQuery(() => db.settings.get('active_timer_remote'));
   const remoteBeacon = remoteTimerRow?.value as RemoteBeacon | undefined;
   const today = localDate(timezone);
-  const todayHabitRecords: HabitHistoryRow[] = useLiveQuery(
+  const todayHabitRecordsLive = useLiveQuery(
     () => db.habitHistory.where('date').equals(today).toArray(),
     [today],
-  ) ?? [];
+  );
+  const todayHabitRecords: HabitHistoryRow[] = todayHabitRecordsLive ?? [];
+  // Habits and today's log loaded: before that, nothing was "just" ticked.
+  const habitDataReady = habitsLive !== undefined && todayHabitRecordsLive !== undefined;
   const completedToday = useLiveQuery(
     () => db.tasks
       .filter(t => !t.deletedAt && (t.status === 'done' || t.status === 'cancelled') && t.updatedAt.slice(0, 10) === today)
@@ -631,9 +637,16 @@ export function HomeState({
   // The day card and the week circles: every live habit (ended ones still
   // count on the days they were active), today's values live, past days from
   // the history.
-  const habitRules: HabitDayRules[] = visibleHabits.map(h => habitDayRules(h, timezone));
+  const habitRules: HabitDayRules[] = useMemo(() => habits.map(h => habitDayRules(h, timezone)), [habits, timezone]);
   const habitLogOf: HabitLogOf = (id, date) =>
     date === today ? { count: habitCounters[id] ?? 0, done: habitDone[id] ?? false } : habitHistoryByHabit.get(id)?.get(date);
+  // The streak walks back through history: kept while only today changes (a
+  // running clock re-renders every second), with today added on top.
+  const pastHabitStreak = useMemo(
+    () => perfectDayStreakBefore(habitRules, (id, date) => habitHistoryByHabit.get(id)?.get(date), today),
+    [habitRules, habitHistoryByHabit, today],
+  );
+  const habitStreak = pastHabitStreak + (dayComplete(habitDayProgress(habitRules, habitLogOf, today)) ? 1 : 0);
 
   // A run waiting on a missed day is locked until it's answered: logging today
   // on top of an unanswered miss would let the run keep advancing as if the
@@ -1579,6 +1592,9 @@ export function HomeState({
                 dayRules={habitRules}
                 logOf={habitLogOf}
                 today={today}
+                streak={habitStreak}
+                ready={habitDataReady}
+                runningHabitId={habitTimer.habitId}
                 open={habitsOpenInToday}
                 onToggleOpen={() => setHabitsOpenInToday(o => !o)}
                 // The row carries the buttons only when the Challenges section
@@ -1696,6 +1712,9 @@ export function HomeState({
                   dayRules={habitRules}
                   logOf={habitLogOf}
                   today={today}
+                  streak={habitStreak}
+                  ready={habitDataReady}
+                  runningHabitId={habitTimer.habitId}
                   challengeViews={challengeViews}
                   achievements={achievements}
                   challengeActions={challengeActions}
@@ -2159,12 +2178,17 @@ function TodayMeetingRow({ meeting, timezone, onStart, onSelect }: {
 
 function TodayHabits({
   habits, habitCounters, habitDone, weekStart, timezone, onCounterChange, onToggle, onReorder,
-  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today,
+  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today, streak, ready, runningHabitId,
 }: {
-  /** The week row's inputs: every live habit's rules and the log of any day. */
+  /** The week row's inputs: every habit's rules and the log of any day. */
   dayRules: HabitDayRules[];
   logOf: HabitLogOf;
   today: string;
+  streak: number;
+  /** The day's data has loaded (useSettlingDone). */
+  ready: boolean;
+  /** A habit whose clock runs stays in the list: its stop button is on its row. */
+  runningHabitId: string | null;
   /** Folded, the section is its header and a "2 / 5 done" summary. */
   open: boolean;
   onToggleOpen: () => void;
@@ -2187,11 +2211,11 @@ function TodayHabits({
   const isMet = (h: HabitDef) => (h.kind === 'boolean' ? habitDone[h.id] ?? false : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1));
   const doneCount = habits.filter(isMet).length;
   // Met habits go under Done, after a moment where they were ticked.
-  const settling = useSettlingDone(habits.filter(isMet).map(h => h.id));
-  const pending = habits.filter(h => !isMet(h) || settling.has(h.id));
-  const done = habits.filter(h => isMet(h) && !settling.has(h.id));
+  const settling = useSettlingDone(habits.filter(isMet).map(h => h.id), ready);
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  const pending = habits.filter(stays);
+  const done = habits.filter(h => !stays(h));
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
-  const streak = perfectDayStreak(dayRules, logOf, today);
   const badge = (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <HabitStreak days={streak} compact />
@@ -5037,13 +5061,18 @@ interface HabitsContentProps {
   achievements: AchievementRow[];
   /** Per-habit streak/challenge progress, computed once in HomeState. */
   streaks: Map<string, { pastStreak: number; doneToday: boolean; daysDone: number }>;
-  /** The day card's inputs: every live habit's rules and the log of any day. */
+  /** The day card's inputs: every habit's rules and the log of any day. */
   dayRules: HabitDayRules[];
   logOf: HabitLogOf;
   today: string;
+  streak: number;
+  /** The day's data has loaded (useSettlingDone). */
+  ready: boolean;
+  /** A habit whose clock runs stays in the list: its stop button is on its row. */
+  runningHabitId: string | null;
 }
 
-function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today }: HabitsContentProps) {
+function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today, streak, ready, runningHabitId }: HabitsContentProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_habits_done_open', true);
@@ -5069,13 +5098,14 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
     h.kind === 'boolean' ? (habitDone[h.id] ?? false) : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1);
   // Met today goes under Done; a habit just met stays put a moment first, so
   // the tick shows where it was pressed.
-  const settling = useSettlingDone(activeHabits.filter(isMet).map(h => h.id));
-  const pendingHabits = activeHabits.filter(h => !isMet(h) || settling.has(h.id));
-  const doneHabits = activeHabits.filter(h => isMet(h) && !settling.has(h.id));
+  const settling = useSettlingDone(activeHabits.filter(isMet).map(h => h.id), ready);
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  const pendingHabits = activeHabits.filter(stays);
+  const doneHabits = activeHabits.filter(h => !stays(h));
 
   return (
     <div style={{ padding: '14px 14px 12px' }}>
-      <HabitDayCard habits={dayRules} logOf={logOf} today={today} weekStart={weekStart} />
+      <HabitDayCard habits={dayRules} logOf={logOf} today={today} weekStart={weekStart} streak={streak} />
 
       <AchievementsSection achievements={achievements} />
 

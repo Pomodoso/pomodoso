@@ -8,7 +8,6 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   habitDayProgress,
   habitDayState,
-  perfectDayStreak,
   weekOf,
   type HabitDayRules,
   type HabitDayState,
@@ -24,30 +23,43 @@ const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
 /**
  * Ids just met keep their place for a moment, so the tick shows where it was
- * tapped before the row moves down to Done.
+ * tapped before the row moves down to Done. Each id has its own timer, so
+ * ticking down a list quickly moves every one of them in turn. Until `ready`
+ * (the day's data has loaded) nothing counts as just met: what's already done
+ * when the screen opens is simply under Done.
  */
-export function useSettlingDone(doneIds: readonly string[], ms = 650): Set<string> {
+export function useSettlingDone(doneIds: readonly string[], ready: boolean, ms = 650): Set<string> {
   const prev = useRef<Set<string> | null>(null);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const [settling, setSettling] = useState<Set<string>>(() => new Set());
   // doneIds' contents: a new array of the same ids is no change.
   const key = [...doneIds].sort().join(',');
   useEffect(() => {
+    if (!ready) return;
     const now = new Set(key ? key.split(',') : []);
     const before = prev.current;
     prev.current = now;
     if (!before) return;
-    const fresh = [...now].filter(id => !before.has(id));
-    if (fresh.length === 0) return;
-    setSettling(s => new Set([...s, ...fresh]));
-    const t = setTimeout(() => {
-      setSettling(s => {
-        const next = new Set(s);
-        for (const id of fresh) next.delete(id);
-        return next;
-      });
-    }, ms);
-    return () => clearTimeout(t);
-  }, [key, ms]);
+    for (const id of now) {
+      if (before.has(id) || timers.current.has(id)) continue;
+      setSettling(s => new Set(s).add(id));
+      timers.current.set(id, setTimeout(() => {
+        timers.current.delete(id);
+        setSettling(s => {
+          const next = new Set(s);
+          next.delete(id);
+          return next;
+        });
+      }, ms));
+    }
+  }, [key, ready, ms]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const t of pending.values()) clearTimeout(t);
+      pending.clear();
+    };
+  }, []);
   return settling;
 }
 
@@ -123,9 +135,8 @@ export function HabitStreak({ days, compact = false }: { days: number; compact?:
 }
 
 /** Habits tab: the day card. */
-export function HabitDayCard({ habits, logOf, today, weekStart }: { habits: readonly HabitDayRules[]; logOf: HabitLogOf; today: string; weekStart: number }): React.JSX.Element {
+export function HabitDayCard({ habits, logOf, today, weekStart, streak }: { habits: readonly HabitDayRules[]; logOf: HabitLogOf; today: string; weekStart: number; /** perfectDayStreak, worked out (and kept) by the screen. */ streak: number }): React.JSX.Element {
   const p = habitDayProgress(habits, logOf, today);
-  const streak = perfectDayStreak(habits, logOf, today);
   const dateLabel = new Date(`${today}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return (
     <View style={styles.card}>
