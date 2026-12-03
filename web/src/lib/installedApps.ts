@@ -90,6 +90,8 @@ export function useInstalledApps(canWrite: boolean) {
 
   /** Shows `next` right away, pushes it, and goes back to the server's copy if the push fails. */
   const commit = useCallback((app: InstalledApp, next: PluginRecord, deletedAt: string | null = null) => {
+    // A load already on its way read the server before this edit: drop it.
+    latestLoad.current++;
     setWriteError(null);
     setApps((list) =>
       list?.map((a) => {
