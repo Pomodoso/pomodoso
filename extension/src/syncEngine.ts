@@ -1,11 +1,11 @@
-import { ApiError, TokenApiClient, admitAgentSync, pushEntities, pullEntities, switchAgentSyncDevice } from '@pomodoso/api';
+import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities, switchAgentSyncDevice } from '@pomodoso/api';
 import type { PullResponse, SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
 import { readHabitTimer, rebaseHabitTimer, stopHabitTimer } from './habitTimer';
 import { ensureFreshSession, getExtensionSupabase } from './supabaseClient';
 import {
-  clearPendingSyncChoice, discardLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
+  clearPendingSyncChoice, getPendingSyncChoice, replaceLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
   type SyncChoice,
 } from './syncChoice';
 import type {
@@ -128,7 +128,11 @@ export async function syncAll(
     // cancelled (clearSync: signed out, or fresh entitlements without sync)
     // while this await runs, and a question opened after that has no sync to
     // answer it. The service worker has no dialog and never sets _config.
-    if (_config && pullScope(_config.userId, _config.apiUrl) === scope) requestSyncChoice(scope, mode === 'full');
+    const config = _config;
+    if (config && pullScope(config.userId, config.apiUrl) === scope && getPendingSyncChoice()?.scope !== scope) {
+      const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
+      if (await needsSyncChoice(scope) && _config === config) requestSyncChoice(scope, available);
+    }
     return;
   }
 
@@ -143,26 +147,35 @@ export async function syncAll(
   }
 }
 
-/** Records the user's answer to the first-sign-in question and syncs.
- *
- *  'cloud' erases local rows *before* the first push, which is the whole
- *  point — pushing first would put them in the account and make the choice
- *  meaningless. The pull cursor is left alone: it is already scoped to this
- *  account and backend, so a first sign-in has none to reuse and the pull
- *  that follows is a full one. */
+/** Records the first-sign-in choice. Replacement never starts with a wipe:
+ *  fetch and recheck the complete snapshot, then install it atomically. */
 export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice): Promise<void> {
   // Credentials come from _config rather than the caller: the dialog can sit
   // open for as long as the user wants to think, and initSync refreshes
   // _config on every session change. A token captured when the dialog opened
   // could have expired by the time they answer.
-  if (!_config) throw new Error('Sync is not configured');
-  const { token, apiUrl, userId, mode } = _config;
+  const config = _config;
+  if (!config) throw new Error('Sync is not configured');
+  const { token, apiUrl, userId, mode } = config;
   if (mode === 'off' || pullScope(userId, apiUrl) !== scope) throw new Error('The active sync account changed.');
   if (choice === 'cloud') {
-    if (mode !== 'full') throw new Error('Limited sync cannot replace the local copy.');
-    await discardLocalData();
+    const client = new TokenApiClient(apiUrl, token);
+    const device = mode === 'agent' ? await getDeviceId() : undefined;
+    const snapshot = await pullEntities(client, undefined, device);
+    const { data: { session } } = await getExtensionSupabase().auth.getSession();
+    if (_config !== config || session?.user.id !== userId) throw new Error('The active sync account changed.');
+    if (!hasReplaceableSyncContent(snapshot)) {
+      requestSyncChoice(scope, false);
+      throw new Error('There is no account data to replace this browser’s copy. Nothing was deleted.');
+    }
+    await replaceLocalData(async () => {
+      await applyPullRows(snapshot, new Set<string>());
+      await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, snapshot.server_time) });
+      await recordSyncChoice(scope, choice);
+    });
+  } else {
+    await recordSyncChoice(scope, choice);
   }
-  await recordSyncChoice(scope, choice);
   clearPendingSyncChoice();
   await syncAll(token, apiUrl, userId, mode);
 }
@@ -575,20 +588,22 @@ async function pull(
   // landed. Local to the pull: the popup and the background can each be in
   // the middle of one, and a shared list could be cleared under the other.
   const clockStops = new Set<string>();
-  setApplyingRemote(true);
-  try {
-    for (const entity of response.entities) {
-      await applyEntity(entity, clockStops);
-    }
-  } finally {
-    setApplyingRemote(false);
-  }
+  await applyPullRows(response, clockStops);
   for (const habitId of clockStops) await stopHabitTimer(habitId);
   await followRunningClock(response.entities);
 
   await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
   await mergeDuplicatePluginInstalls();
   return response;
+}
+
+async function applyPullRows(response: PullResponse, clockStops: Set<string>): Promise<void> {
+  setApplyingRemote(true);
+  try {
+    for (const entity of response.entities) await applyEntity(entity, clockStops);
+  } finally {
+    setApplyingRemote(false);
+  }
 }
 
 /**

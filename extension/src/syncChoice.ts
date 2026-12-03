@@ -60,33 +60,20 @@ export async function needsSyncChoice(scope: string): Promise<boolean> {
   return (await getSyncChoice(scope)) === undefined && (await hasLocalData());
 }
 
-/** Erases every local row so the account can be pulled fresh.
- *
- *  Dexie `clear()`, not the usual `deletedAt` tombstones. A tombstone means
- *  "this record was deleted, propagate that" and would push the deletions up
- *  into the account — destroying exactly the data the user just chose to
- *  keep. The rows are being abandoned, not deleted. */
-export async function discardLocalData(): Promise<void> {
-  await db.transaction('rw', CONTENT_TABLES.map(t => db.table(t)), async () => {
+/** Atomically replace the local copy with a snapshot that is already in
+ *  memory. A failure during import rolls back the clears too. The old rows
+ *  are abandoned, not tombstoned (which would delete them on the server). */
+export async function replaceLocalData(applySnapshot: () => Promise<void>): Promise<void> {
+  await db.transaction('rw', [...CONTENT_TABLES.map(t => db.table(t)), db.settings], async () => {
     for (const name of CONTENT_TABLES) await db.table(name).clear();
-  });
 
-  // Config goes with the content: keeping timer durations, sounds, week
-  // start and a Google Calendar connection from whatever was here before is
-  // a half-wipe, and reads as a bug when the answer given was "use my
-  // account only".
-  //
-  // Three keys survive, and each one would break something if it didn't:
-  //   auth_session   the popup reads the Supabase session from here
-  //                  (popup/useAuth.ts) — clearing it signs the user out
-  //                  midway through answering the question.
-  //   entitlements   gates whether sync may run at all; losing it strands
-  //                  the device as Free until the next /me round-trip.
-  //   device_id      identifies this install, not any content. Regenerating
-  //                  it registers a second device server-side for one browser.
-  const keep = new Set(['auth_session', 'entitlements', 'device_id']);
-  const settingKeys = (await db.settings.toCollection().primaryKeys()) as string[];
-  await db.settings.bulkDelete(settingKeys.filter(k => !keep.has(k)));
+    // Account preferences go with the content. The login, entitlement cache
+    // and device identity describe this browser and must survive the swap.
+    const keep = new Set(['auth_session', 'entitlements', 'device_id']);
+    const settingKeys = (await db.settings.toCollection().primaryKeys()) as string[];
+    await db.settings.bulkDelete(settingKeys.filter(k => !keep.has(k)));
+    await applySnapshot();
+  });
 
   // The running timer lives in chrome.storage.local, not Dexie, so clearing
   // the tables would leave it pointing at a task that no longer exists —

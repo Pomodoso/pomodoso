@@ -1,6 +1,6 @@
 import type { PullResponse, SyncEntity } from '@pomodoso/api';
 import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, writePullCursor } from '@pomodoso/types';
-import { admitAgentSync, getAgentSyncState, pullEntities, pushEntities, switchAgentSyncDevice, TokenApiClient } from '@pomodoso/api';
+import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities, pushEntities, switchAgentSyncDevice, TokenApiClient } from '@pomodoso/api';
 import { and, asc, eq, inArray, isNull, not, or, lt, isNotNull } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
@@ -16,8 +16,9 @@ import {
   WIRE_KEYS, acceptRemoteSetting, isSettingDirty, markSettingSynced, readWireSetting, settingUpdatedAt,
 } from '@/utils/syncedSettings';
 import {
-  discardLocalData,
+  getPendingSyncChoice,
   getSyncMode,
+  replaceLocalData,
   needsSyncChoice,
   recordSyncChoice,
   requestSyncChoice,
@@ -618,18 +619,9 @@ async function pull(client: TokenApiClient, scope: string, deviceId?: string, fu
     if (!session || !API_URL || pullScope(session.user.id, API_URL) !== scope) throw new Error('The active sync account changed.');
   }
 
-  // task_order names task ids, so it has to land after the tasks it names —
-  // otherwise a first sync (where both arrive in the same batch, in whatever
-  // order the server listed them) would apply an order against rows that
-  // don't exist yet and silently drop Today membership.
-  const ordered = [...response.entities].sort(
-    (a, b) => Number(a.table === 'task_order') - Number(b.table === 'task_order'),
-  );
   // Habits whose clock this pull found it must stop, stopped once it has all landed.
   const clockStops = new Set<string>();
-  for (const entity of ordered) {
-    applyEntity(entity, clockStops);
-  }
+  const ordered = applyPullRows(response, clockStops);
   for (const habitId of clockStops) stopHabitClock(habitId);
   // A running habit clock follows what the pull changed: when its habit (a
   // new goal) or one of its logs (time added elsewhere) came in, its goal
@@ -651,6 +643,15 @@ async function pull(client: TokenApiClient, scope: string, deviceId?: string, fu
   putSetting(APPS_FULL_PULL_KEY, scope);
   mergeDuplicatePluginInstalls();
   return response;
+}
+
+function applyPullRows(response: PullResponse, clockStops: Set<string>): SyncEntity[] {
+  // task_order names tasks and has to land after every task in the snapshot.
+  const ordered = [...response.entities].sort(
+    (a, b) => Number(a.table === 'task_order') - Number(b.table === 'task_order'),
+  );
+  for (const entity of ordered) applyEntity(entity, clockStops);
+  return ordered;
 }
 
 /** `clockStops` collects habits whose running clock must stop after the pull. */
@@ -1164,7 +1165,11 @@ export async function syncNow(): Promise<void> {
   // funnels through this one function, and any of them merging while the
   // dialog is still open would decide the question for the user.
   if (needsSyncChoice(scope)) {
-    requestSyncChoice(scope, mode === 'full');
+    if (getPendingSyncChoice()?.scope !== scope) {
+      const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
+      const current = (await supabase.auth.getSession()).data.session;
+      if (current?.user.id === session.user.id && needsSyncChoice(scope)) requestSyncChoice(scope, available);
+    }
     return;
   }
 
@@ -1181,13 +1186,8 @@ export async function syncNow(): Promise<void> {
   }
 }
 
-/** Records the user's answer to the first-sign-in question and syncs.
- *
- *  'cloud' erases local rows *before* the first push, which is the whole
- *  point — pushing first would put them in the account and make the choice
- *  meaningless. The pull cursor is left alone: it is already scoped to this
- *  account and backend, so a first sign-in has none to reuse and the pull
- *  that follows is a full one. */
+/** Fetch and verify a full snapshot before offering it to the local
+ *  replacement transaction. Never erase first and depend on another pull. */
 export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice): Promise<void> {
   const { data: { session } } = await getMobileSupabase().auth.getSession();
   const mode = getSyncMode();
@@ -1195,10 +1195,23 @@ export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice
     throw new Error('The active sync account changed.');
   }
   if (choice === 'cloud') {
-    if (mode !== 'full') throw new Error('Limited sync cannot replace the local copy.');
-    discardLocalData();
+    const client = new TokenApiClient(API_URL, session.access_token);
+    const snapshot = await pullEntities(client, undefined, mode === 'agent' ? getDeviceId() : undefined);
+    const current = (await getMobileSupabase().auth.getSession()).data.session;
+    if (current?.user.id !== session.user.id || getSyncMode() !== mode) throw new Error('The active sync account changed.');
+    if (!hasReplaceableSyncContent(snapshot)) {
+      requestSyncChoice(scope, false);
+      throw new Error('There is no account data to replace this device’s copy. Nothing was deleted.');
+    }
+    replaceLocalData(() => {
+      applyPullRows(snapshot, new Set<string>());
+      putSetting(SYNC_LAST_PULL_KEY, writePullCursor(scope, snapshot.server_time));
+      putSetting(APPS_FULL_PULL_KEY, scope);
+      recordSyncChoice(scope, choice);
+    });
+  } else {
+    recordSyncChoice(scope, choice);
   }
-  recordSyncChoice(scope, choice);
   resolveSyncChoice();
   await syncNow();
 }

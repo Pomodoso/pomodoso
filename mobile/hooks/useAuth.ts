@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { API_URL, getMobileSupabase, isAuthConfigured } from '@/lib/supabase';
 import { syncNow } from '@/utils/sync';
-import { recordSyncEntitlement } from '@/utils/syncChoice';
+import { recordSyncEntitlement, resolveSyncChoice } from '@/utils/syncChoice';
 
 // Matches @pomodoso/types' FREE_ENTITLEMENTS exactly (kept as a literal here
 // rather than importing the value — same Metro-can't-resolve-a-value-import-
@@ -231,6 +231,8 @@ export function useAuth(): AuthState {
         void fetchEntitlements(newSession.access_token);
       } else {
         resetEntitlements();
+        recordSyncEntitlement('off');
+        resolveSyncChoice();
       }
     });
 
