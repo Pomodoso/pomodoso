@@ -152,12 +152,13 @@ export function HabitDayCard({ habits, logOf, today, weekStart, streak }: { habi
   );
 }
 
-/** "▾ Done (3)": the habits already met today, folded or not. */
-export function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }): React.JSX.Element {
+/** "▾ Done (3)": a folding group inside the habit list (Done, Challenges). */
+export function DoneToggle({ count, open, onToggle, label = 'Done', note }: { count: number; open: boolean; onToggle: () => void; label?: string; note?: string | undefined }): React.JSX.Element {
   return (
     <Pressable style={styles.doneToggle} onPress={onToggle} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: open }}>
       <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
-      <Text style={styles.doneToggleText}>Done ({count})</Text>
+      <Text style={styles.doneToggleText}>{label} ({count})</Text>
+      {note ? <Text style={styles.doneToggleNote}>· {note}</Text> : null}
     </Pressable>
   );
 }
@@ -183,5 +184,6 @@ const styles = StyleSheet.create({
   streakLabel: { fontSize: 12, color: colors.textSecondary },
   streakCompact: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   doneToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, marginTop: 4 },
+  doneToggleNote: { fontSize: 11, fontWeight: '700', color: colors.warning },
   doneToggleText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', color: colors.textTertiary },
 });

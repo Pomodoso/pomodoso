@@ -169,8 +169,8 @@ export function HabitDayCard({ habits, logOf, today, weekStart, streak }: { habi
   );
 }
 
-/** "▾ Done (3)": the habits already met today, folded or not. */
-export function DoneToggle({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }) {
+/** "▾ Done (3)": a folding group inside the habit list (Done, Challenges). */
+export function DoneToggle({ count, open, onToggle, label = 'Done', note }: { count: number; open: boolean; onToggle: () => void; label?: string; note?: string | undefined }) {
   return (
     <button
       type="button"
@@ -179,7 +179,8 @@ export function DoneToggle({ count, open, onToggle }: { count: number; open: boo
       style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', padding: '6px 2px 2px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 11, fontWeight: 600, color: 'var(--color-text-muted)' }}
     >
       <span style={{ fontSize: 9, display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms' }}>▶</span>
-      Done ({count})
+      {label} ({count})
+      {note ? <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>· {note}</span> : null}
     </button>
   );
 }

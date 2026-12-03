@@ -318,7 +318,8 @@ export function HomeState({
   // Memoized, unlike most derived values in this component: HomeState re-renders
   // every second while a timer runs, and this walks every habit log row there
   // is. The rest of the derived data here is O(today).
-  const allHabitHistory: HabitHistoryRow[] = useLiveQuery(() => db.habitHistory.toArray(), []) ?? [];
+  const allHabitHistoryLive = useLiveQuery(() => db.habitHistory.toArray(), []);
+  const allHabitHistory: HabitHistoryRow[] = allHabitHistoryLive ?? [];
   const habitHistoryByHabit = useMemo(() => {
     const byHabit = new Map<string, Map<string, HabitHistoryRow>>();
     for (const r of allHabitHistory) {
@@ -375,6 +376,9 @@ export function HomeState({
   const todayHabitRecords: HabitHistoryRow[] = todayHabitRecordsLive ?? [];
   // Habits and today's log loaded: before that, nothing was "just" ticked.
   const habitDataReady = habitsLive !== undefined && todayHabitRecordsLive !== undefined;
+  // Challenge runs read the whole history: until it's here, every run looks
+  // like it missed its past days.
+  const habitHistoryReady = habitDataReady && allHabitHistoryLive !== undefined;
   const completedToday = useLiveQuery(
     () => db.tasks
       .filter(t => !t.deletedAt && (t.status === 'done' || t.status === 'cancelled') && t.updatedAt.slice(0, 10) === today)
@@ -1596,13 +1600,14 @@ export function HomeState({
                 runningHabitId={habitTimer.habitId}
                 open={habitsOpenInToday}
                 onToggleOpen={() => setHabitsOpenInToday(o => !o)}
-                // The row carries the buttons only when the Challenges section
-                // is not open below it; otherwise the same decision would be
-                // offered twice on one screen (and folded, nowhere).
-                {...(showChallengesInToday && challengesOpenInToday && challengeHabits.length > 0 ? {} : { challengeActions })}
+                challengeActions={challengeActions}
+                historyReady={habitHistoryReady}
+                // Challenges sit inside the habit section, folded like Done.
+                {...(showChallengesInToday ? { challenges: challengeHabits } : {})}
               />
             )}
-            {showChallengesInToday && challengeHabits.length > 0 && (
+            {/* Habits off Today: challenges keep their own section. */}
+            {!showHabitsInToday && showChallengesInToday && challengeHabits.length > 0 && (
               <div style={{ padding: '12px 14px 0' }}>
                 <ChallengesSection
                   habits={challengeHabits}
@@ -2177,8 +2182,11 @@ function TodayMeetingRow({ meeting, timezone, onStart, onSelect }: {
 
 function TodayHabits({
   habits, habitCounters, habitDone, weekStart, timezone, onCounterChange, onToggle, onReorder,
-  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today, streak, ready, runningHabitId,
+  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today, streak, ready, runningHabitId, challenges, historyReady,
 }: {
+  /** The challenge runs, shown as a folding group under the habits (like
+   *  Done). Folded unless a run waits on a decision. */
+  challenges?: HabitDef[];
   /** The week row's inputs: every habit's rules and the log of any day. */
   dayRules: HabitDayRules[];
   logOf: HabitLogOf;
@@ -2200,10 +2208,12 @@ function TodayHabits({
   onToggle: (id: string) => void;
   onReorder: (orderedIds: string[]) => void;
   challengeViews: Map<string, ChallengeView>;
-  /** Only passed when the Challenges section isn't also in Today. With both on
-   *  screen the same two buttons would sit twice within a hundred pixels, so
-   *  the row flags the run and the card below holds the decision. */
+  /** Keep going / Start over on a paused habit's row. Shown only while the
+   *  challenge cards below are folded (`rowActions`): with both on screen the
+   *  same two buttons would sit twice within a hundred pixels. */
   challengeActions?: ChallengeActions;
+  /** The whole habit history has loaded: challenge runs can be judged. */
+  historyReady: boolean;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
@@ -2217,6 +2227,22 @@ function TodayHabits({
   const pending = habits.filter(stays);
   const done = habits.filter(h => !stays(h));
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
+  // Challenges start folded, and open by themselves when a run needs an answer
+  // (keep going or start over): that's the one thing on them that can't wait.
+  const needsYou = !historyReady ? 0 : (challenges ?? []).filter(h => {
+    const v = challengeViews.get(h.id);
+    return v ? challengeNeedsDecision(v.progress) : false;
+  }).length;
+  const [challengesOpen, setChallengesOpen] = useState(needsYou > 0);
+  useEffect(() => {
+    if (needsYou > 0) setChallengesOpen(true);
+  }, [needsYou > 0]);
+  // A paused habit's row carries Keep going / Start over only while the
+  // challenge cards aren't open below: the same decision twice on one screen
+  // is noise, and folded, the row is the only place it shows.
+  // And never before the history loads: a run would look paused, and Keep going
+  // would spend skips on days that were actually done.
+  const rowActions = !historyReady || (challenges && challenges.length > 0 && challengesOpen) ? undefined : challengeActions;
   const badge = (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <HabitStreak days={streak} compact />
@@ -2227,7 +2253,14 @@ function TodayHabits({
   );
   return (
     <div style={{ padding: '12px 14px 0' }}>
-      <TodaySectionHeader label="Habits" open={open} onToggle={onToggleOpen} summary={`${doneCount} / ${habits.length} done`} right={badge} />
+      <TodaySectionHeader
+        label="Habits"
+        open={open}
+        onToggle={onToggleOpen}
+        // Folded, a run waiting on a decision still says so: it's inside.
+        summary={<>{doneCount} / {habits.length} done{needsYou > 0 ? <span style={{ color: 'var(--color-warning)' }}> · {needsYou} challenge{needsYou === 1 ? '' : 's'} need{needsYou === 1 ? 's' : ''} you</span> : null}</>}
+        right={badge}
+      />
       {open && (
       <div style={{
         background: 'var(--color-surface)',
@@ -2263,6 +2296,25 @@ function TodayHabits({
           </div>
         )}
         {doneOpen && done.map((habit, idx) => renderHabit(habit, idx, false))}
+        {challenges && challenges.length > 0 && (
+          <div style={{ padding: '2px 10px 4px', borderTop: '1px solid var(--color-border)' }}>
+            <DoneToggle
+              label="Challenges"
+              count={challenges.length}
+              open={challengesOpen}
+              onToggle={() => setChallengesOpen(o => !o)}
+              note={needsYou > 0 ? `${needsYou} need${needsYou === 1 ? 's' : ''} you` : undefined}
+            />
+            {challengesOpen && (
+              <div style={{ paddingTop: 6 }}>
+                {challenges.map(h => {
+                  const view = challengeViews.get(h.id);
+                  return view ? <ChallengeCard key={h.id} habit={h} view={view} compact {...(challengeActions ? { actions: challengeActions } : {})} /> : null;
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       )}
     </div>
@@ -2277,7 +2329,7 @@ function TodayHabits({
     // from Today, the habit row can't. The tick is locked until the miss
     // is answered (HomeState's handlers enforce it; this just shows it).
     const run = challengeViews.get(habit.id);
-    const paused = run ? challengeNeedsDecision(run.progress) : false;
+    const paused = run && historyReady ? challengeNeedsDecision(run.progress) : false;
     const skipsLeft = run ? challengeSkipsLeft(run.state) : 0;
     const canKeepGoing = run ? challengeCanKeepGoing(run.state, run.progress.missedDays) : false;
     // Done rows don't drag: the order is the pending list's.
@@ -2313,7 +2365,7 @@ function TodayHabits({
               ⚠ Challenge paused
             </div>
           )}
-          {paused && challengeActions && (
+          {paused && rowActions && (
             <>
               <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                 {canKeepGoing ? (
@@ -2321,7 +2373,7 @@ function TodayHabits({
                     tone="primary"
                     label="Keep going"
                     compact
-                    onClick={() => challengeActions.onKeepGoing(habit.id)}
+                    onClick={() => rowActions.onKeepGoing(habit.id)}
                   />
                 ) : (
                   <div style={{ flex: 1, fontSize: 10, color: 'var(--color-text-faint)', alignSelf: 'center', lineHeight: 1.4 }}>
@@ -2332,7 +2384,7 @@ function TodayHabits({
                   tone={canKeepGoing ? 'quiet' : 'primary'}
                   label="Start over"
                   compact
-                  onClick={() => challengeActions.onStartOver(habit.id)}
+                  onClick={() => rowActions.onStartOver(habit.id)}
                 />
               </div>
               {canKeepGoing && (

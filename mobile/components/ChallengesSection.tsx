@@ -81,6 +81,8 @@ interface ChallengesSectionProps {
    *  the Habits tab (same arrangement as the habits and meetings sections). */
   showInToday?: boolean;
   onToggleShowInToday?: () => void;
+  /** Only the cards: Home shows them inside the habit section, under its own toggle. */
+  headless?: boolean;
 }
 
 /**
@@ -91,13 +93,13 @@ interface ChallengesSectionProps {
  * a finished 21-day run is a result, and hiding it the day after it completes
  * is exactly when you least want it gone.
  */
-export function ChallengesSection({ habits, actions, compact = false, showInToday, onToggleShowInToday }: ChallengesSectionProps) {
+export function ChallengesSection({ habits, actions, compact = false, showInToday, onToggleShowInToday, headless = false }: ChallengesSectionProps) {
   if (habits.length === 0) return null;
   const completed = habits.filter(h => h.challenge?.progress.complete).length;
 
   return (
     <>
-      <View style={styles.headerRow}>
+      {!headless && <View style={styles.headerRow}>
         <Text style={styles.sectionTitle}>
           Challenges{completed > 0 ? <Text style={styles.doneCount}> · {completed} done</Text> : null}
         </Text>
@@ -113,7 +115,7 @@ export function ChallengesSection({ habits, actions, compact = false, showInToda
             </Text>
           </Pressable>
         )}
-      </View>
+      </View>}
 
       {habits.map(habit => {
         const run = habit.challenge;

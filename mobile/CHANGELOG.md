@@ -6,6 +6,7 @@
 
 - **Your day at a glance** — Habits opens with a Today card: how many are done, your streak of days with every habit done, and the week as circles that fill a slice per habit and turn into a green check when the day is complete.
 - **Done moves down** — A habit you finish shows its tick for a moment, then moves under **Done (n)**, so what's left is on top. On Home, the habit section shows the week's circles and the streak, and folds Done away.
+- **Challenges inside Habits** — On Home, challenges are a folding group under the habits, like Done. They start folded, and open by themselves when a run needs you to keep going or start over.
 
 ### Getting started
 
