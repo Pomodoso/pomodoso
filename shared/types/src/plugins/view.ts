@@ -157,22 +157,25 @@ export function sortRecords(c: PluginCollection, rows: readonly PluginRecord[], 
   });
 }
 
+/** Same `where`, whatever the key order. */
+function sameWhere(a: Where | undefined, b: Where | undefined): boolean {
+  const norm = (w: Where | undefined): string => JSON.stringify(Object.keys(w ?? {}).sort().map((k) => [k, (w as Record<string, unknown>)[k]]));
+  return norm(a) === norm(b);
+}
+
 /**
  * The order a Today `list` widget shows its records in: the one the app's own
  * list of that collection uses, so a board dragged to the top in the app is on
- * top on Today too. When several lists show the collection, a manual one wins
- * (its order is the one the user chose); otherwise the first. None, null.
+ * top on Today too. The list showing the same records (its `filter` is the
+ * widget's `where`) wins; else a manual one (its order is the one the user
+ * chose); else the first. No list of the collection: newest first, a list's
+ * default, so every client shows the same rows in the same order.
  */
-export function todayListSort(manifest: PluginManifest, collection: string): RecordSort | null {
-  let found: RecordSort | null = null;
-  for (const view of manifest.views) {
-    for (const b of view.blocks) {
-      if (b.type !== 'list' || b.collection !== collection) continue;
-      if (found === null) found = b.sort;
-      if (b.sort === 'manual') return 'manual';
-    }
-  }
-  return found;
+export function todayListSort(manifest: PluginManifest, collection: string, where?: Where): RecordSort {
+  const lists = manifest.views.flatMap((v) => v.blocks).flatMap((b) => (b.type === 'list' && b.collection === collection ? [b] : []));
+  const same = lists.find((b) => sameWhere(b.filter, where));
+  if (same) return same.sort;
+  return lists.find((b) => b.sort === 'manual')?.sort ?? lists[0]?.sort;
 }
 
 /**

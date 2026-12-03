@@ -79,16 +79,20 @@ test('not_in keeps what is none of the values', () => {
 
 test("Today's list shows boards in the order the app's list does", () => {
   const m = kanban();
-  assert.equal(todayListSort(m, 'board'), 'manual');
-  // No list shows cards (only a board block does): Today keeps the found order.
-  assert.equal(todayListSort(m, 'card'), null);
+  // The widget's `where` is the Open list's filter: its manual order.
+  assert.equal(todayListSort(m, 'board', { state: 'open' }), 'manual');
+  // Closed boards: the Closed list's order (none given, newest first), not the Open one's.
+  assert.equal(todayListSort(m, 'board', { state: 'closed' }), undefined);
+  // No list shows cards (only a board block does): newest first.
+  assert.equal(todayListSort(m, 'card'), undefined);
   const board = m.collections.find((c) => c.key === 'board')!;
   const row = (id: string, created_at: string, position?: number): PluginRecord => ({
     id, collection: 'board', created_at, updated_at: created_at,
     data: position === undefined ? { title: id } : { title: id, _position: position },
   });
-  const rows = [row('a', '2026-01-01T00:00:00Z', 1), row('b', '2026-01-02T00:00:00Z', 0), row('c', '2026-01-03T00:00:00Z')];
-  assert.deepEqual(sortRecords(board, rows, 'manual').map((r) => r.id), ['c', 'b', 'a']);
+  // Positions against creation order, so manual and newest-first differ.
+  const rows = [row('a', '2026-01-01T00:00:00Z', 0), row('b', '2026-01-02T00:00:00Z', 1), row('c', '2026-01-03T00:00:00Z')];
+  assert.deepEqual(sortRecords(board, rows, 'manual').map((r) => r.id), ['c', 'a', 'b']);
   assert.deepEqual(sortRecords(board, rows, undefined).map((r) => r.id), ['c', 'b', 'a']);
   assert.deepEqual(sortRecords(board, rows, { field: 'created_at' }).map((r) => r.id), ['a', 'b', 'c']);
 });
