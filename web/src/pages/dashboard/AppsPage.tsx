@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, getDirectoryPage, getMyPlugin, myPlugins, publishPlugin, takeDownPlugin, type DirectoryListing, type DirectoryVisibility } from '@pomodoso/api';
 import {
   STARTER_PROMPT,
   checkUpdate,
   compareVersions,
+  manifestToYaml,
   parsePluginFile,
   requiredAppsVersion,
   validatePluginData,
@@ -16,6 +17,7 @@ import {
 import { api } from '../../lib/api.ts';
 import { CHROME_STORE_URL, appStatusInExtension, installInExtension } from '../../lib/extension.ts';
 import { useInstalledApps } from '../../lib/installedApps.ts';
+import { takePublishDraft } from '../../lib/publishDraft.ts';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { InstalledApps } from './InstalledApps.tsx';
 
@@ -36,10 +38,28 @@ type Checked =
   | { ok: false; issues: PluginIssue[] }
   | { ok: true; manifest: PluginManifest; current: DirectoryListing | null; update: UpdateReport | null; error: string | null };
 
-function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPublished: () => void }) {
+/** A file handed to the form from elsewhere: a link (the extension's Publish) or an installed app's Publish here. */
+export interface PublishSeed {
+  text: string;
+  from: 'link' | 'installed';
+}
+
+function PublishPanel({ mine, seed, onSeedUsed, onPublished }: { mine: DirectoryListing[]; seed: PublishSeed | null; onSeedUsed: () => void; onPublished: () => void }) {
   const { entitlements } = useAuth();
   const canPrivate = entitlements.features.private_plugins;
   const [text, setText] = useState('');
+  const panel = useRef<HTMLDivElement>(null);
+
+  // A seeded file replaces what's in the box, once, and the form comes into view.
+  // A file from a link says so: the user checks it's theirs before publishing.
+  const [fromLink, setFromLink] = useState(false);
+  useEffect(() => {
+    if (!seed) return;
+    setText(seed.text);
+    setFromLink(seed.from === 'link');
+    onSeedUsed();
+    panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [seed, onSeedUsed]);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [visibility, setVisibility] = useState<DirectoryVisibility>('public');
   const [changelog, setChangelog] = useState('');
@@ -107,7 +127,10 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
 
   const loadFile = (file: File | undefined) => {
     if (!file) return;
-    void file.text().then(setText);
+    void file.text().then((t) => {
+      setText(t);
+      setFromLink(false);
+    });
   };
 
   const blocked =
@@ -128,6 +151,7 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
       });
       setText('');
       setChangelog('');
+      setFromLink(false);
       onPublished();
     } catch (e) {
       setError(message(e, "Couldn't publish. Try again."));
@@ -144,7 +168,7 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
   };
 
   return (
-    <div className="pomo-card" style={{ maxWidth: 720 }}>
+    <div ref={panel} className="pomo-card" style={{ maxWidth: 720, scrollMarginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
         <h2 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Publish an app</h2>
         <button className="pomo-link-btn" onClick={copyPrompt}>{copied ? 'Copied' : 'Copy a prompt for your AI assistant'}</button>
@@ -152,10 +176,18 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
       <p style={{ fontSize: 12.5, color: 'var(--text-sec)', lineHeight: 1.6, marginBottom: 10 }}>
         Paste the app's file or pick it from your computer. Its <code>id</code> names the app for good: keep it the same and raise <code>version</code> to update one of your apps, and everyone who installed it gets the new version. A different <code>id</code> is a new app, and the people using the old one won't get it.
       </p>
+      {fromLink ? (
+        <div style={{ fontSize: 12, color: 'var(--text-sec)', background: 'var(--bg-darker)', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>
+          Loaded from a link. Check it's your app before publishing.
+        </div>
+      ) : null}
       <textarea
         className="pomo-input"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setFromLink(false);
+        }}
         placeholder="schema_version: 1&#10;id: my-app&#10;…"
         spellCheck={false}
         rows={8}
@@ -387,6 +419,14 @@ export default function AppsPage() {
   const [params] = useSearchParams();
   const { entitlements } = useAuth();
   const installedApps = useInstalledApps(entitlements.features.sync);
+  // The extension's "Publish this app" (captured from the URL at boot), else an installed app's Publish below.
+  const [seed, setSeed] = useState<PublishSeed | null>(null);
+  // Taken once by the form: coming back to the list doesn't refill it.
+  const clearSeed = useCallback(() => setSeed(null), []);
+  useEffect(() => {
+    const text = takePublishDraft();
+    if (text !== null) setSeed({ text, from: 'link' });
+  }, []);
   const [mine, setMine] = useState<DirectoryListing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -421,7 +461,7 @@ export default function AppsPage() {
         <Link to="/apps" className="pomo-link-btn" style={{ fontSize: 13 }}>Browse the directory →</Link>
       </div>
 
-      <InstalledApps state={installedApps} />
+      <InstalledApps state={installedApps} onPublish={(a) => setSeed({ text: manifestToYaml(a.manifest), from: 'installed' })} />
 
       {/* An open app takes the page; publishing is for the list. */}
       {params.get('open') ? null : (
@@ -447,7 +487,7 @@ export default function AppsPage() {
         )}
       </div>
 
-      <PublishPanel mine={mine ?? []} onPublished={refresh} />
+      <PublishPanel mine={mine ?? []} seed={seed} onSeedUsed={clearSeed} onPublished={refresh} />
       </>
       )}
     </>

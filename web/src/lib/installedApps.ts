@@ -24,6 +24,8 @@ import { api } from './api.ts';
 export interface InstalledApp {
   id: string;
   slug: string;
+  /** Installed from a file (the user's own, maybe not in the directory) or from the directory. */
+  source: 'file' | 'directory';
   manifest: PluginManifest;
   settings: Record<string, unknown>;
   installedOn: string;
@@ -48,6 +50,7 @@ function fromApi(p: InstalledPlugin): InstalledApp | null {
   return {
     id: p.id,
     slug: p.slug,
+    source: p.source,
     manifest: r.manifest,
     settings: p.settings ?? {},
     installedOn: p.installed_on,

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import {
+  encodePublishDraft,
   formatStat,
+  manifestToYaml,
   recordTitle,
   parsePluginExport,
   parsePluginFile,
@@ -34,6 +36,7 @@ import { describeStep, updateFor, useDirectoryUpdates, type AvailableUpdate } fr
 import { appPageUrl, pluginActions, usePluginTasks } from './appEnv';
 import { toEngineRecord } from '@pomodoso/types/plugins';
 import { usePluginData } from './usePluginData';
+import { WEB_URL } from '../../webUrl';
 
 // The Apps tab: installed plugins, each one's views, its settings, and
 // installing a new one from a file. Signed out, everything stays visible but
@@ -869,6 +872,7 @@ function AppSettings({ plugin, update, gone, readOnly, onBack }: { plugin: Plugi
           Show on Today
         </label>
       ) : null}
+      {plugin.source === 'file' ? <PublishSection manifest={m} /> : null}
 
       <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={sectionTitle}>Data</div>
@@ -893,6 +897,24 @@ function AppSettings({ plugin, update, gone, readOnly, onBack }: { plugin: Plugi
         {m.id} · v{m.version}{m.author ? ` · ${m.author}` : ''}{m.license ? ` · ${m.license}` : ''}
       </div>
     </>
+  );
+}
+
+/**
+ * An app installed from a file can go to the directory: the web dashboard's
+ * publish form opens with its file, where it's checked, given a visibility and
+ * published. Only the file goes along (in the URL fragment), never its data.
+ */
+function PublishSection({ manifest }: { manifest: PluginManifest }) {
+  const publish = () => void chrome.tabs.create({ url: `${WEB_URL}/dashboard/apps#${encodePublishDraft(manifestToYaml(manifest))}` });
+  return (
+    <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={sectionTitle}>Publish</div>
+      <div style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+        Share {manifest.name} in the app directory so others can install it, or keep it to yourself as a private app (Pro). Opens your dashboard with the app's file; your entries stay here.
+      </div>
+      <button type="button" onClick={publish} style={btn('secondary')}>Publish this app ↗</button>
+    </div>
   );
 }
 
