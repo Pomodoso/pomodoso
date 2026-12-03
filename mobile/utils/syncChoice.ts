@@ -1,4 +1,4 @@
-import { pullScope, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice, type SyncMode } from '@pomodoso/types';
+import { pullScope, readSyncChoice, SYNC_EPOCH_KEY, writeSyncChoice, type PendingSyncChoice, type SyncChoice, type SyncMode } from '@pomodoso/types';
 import { eq, inArray, not } from 'drizzle-orm';
 
 import { db } from '@/db/client';
@@ -155,7 +155,7 @@ export function replaceLocalData(applySnapshot: () => void): void {
     // Sync capability and seed registry describe this install, not the data
     // being abandoned. Keep them so sync resumes without re-seeding demos.
     tx.delete(settings)
-      .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY])))
+      .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY, SYNC_EPOCH_KEY])))
       .run();
     applySnapshot();
     return notification;

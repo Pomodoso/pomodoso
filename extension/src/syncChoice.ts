@@ -1,4 +1,4 @@
-import { IDLE_TIMER_STATE, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
+import { IDLE_TIMER_STATE, SYNC_EPOCH_KEY, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
 
 import { db } from './db';
 import { dropHabitTimer } from './habitTimer';
@@ -26,7 +26,7 @@ const SYNC_CHOICE_KEY = 'sync_choice';
 /** Content tables — everything a user creates that belongs to the account.
  *  `settings` is deliberately absent: it holds device preferences (theme,
  *  timer config, the auth session itself) rather than account content. */
-const CONTENT_TABLES = [
+export const CONTENT_TABLES = [
   'tasks', 'taskOrders', 'projects', 'workspaces',
   'habits', 'habitHistory', 'meetings', 'detectionRules',
   'achievements', 'plugins', 'pluginRecords',
@@ -69,7 +69,7 @@ export async function replaceLocalData(applySnapshot: () => Promise<void>): Prom
 
     // Account preferences go with the content. The login, entitlement cache
     // and device identity describe this browser and must survive the swap.
-    const keep = new Set(['auth_session', 'entitlements', 'device_id']);
+    const keep = new Set(['auth_session', 'entitlements', 'device_id', SYNC_EPOCH_KEY]);
     const settingKeys = (await db.settings.toCollection().primaryKeys()) as string[];
     await db.settings.bulkDelete(settingKeys.filter(k => !keep.has(k)));
     await applySnapshot();

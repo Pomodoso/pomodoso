@@ -66,14 +66,16 @@ pub async fn push(
     Json(body): Json<PushBody>,
 ) -> Result<Json<Value>> {
     let mut conn = state.pool.acquire().await?;
-    let features = agent_sync::sync_features(&mut conn, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
     if features.sync {
+        require_current_epoch(&headers, epoch)?;
         return push_inner(&mut conn, auth, body, &features, false).await;
     }
     let device = limited_device(&state, &headers)?;
     let mut tx = conn.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
-    let features = agent_sync::sync_features(&mut tx, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
+    require_current_epoch(&headers, epoch)?;
     if !features.sync {
         if !features.agents {
             return Err(AppError::Forbidden);
@@ -1174,14 +1176,16 @@ pub async fn pull(
     Query(q): Query<PullQuery>,
 ) -> Result<Response> {
     let mut conn = state.pool.acquire().await?;
-    let features = agent_sync::sync_features(&mut conn, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
     if features.sync {
+        require_current_epoch(&headers, epoch)?;
         return Ok(pull_inner(&mut conn, auth, q).await?.into_response());
     }
     let device = limited_device(&state, &headers)?;
     let mut tx = conn.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
-    let features = agent_sync::sync_features(&mut tx, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
+    require_current_epoch(&headers, epoch)?;
     let draining = if features.sync {
         false
     } else {
@@ -1610,6 +1614,33 @@ async fn pull_inner(
 }
 
 // ─── Guards ───────────────────────────────────────────────────────────────────
+
+/// The default is the original mirror, so existing clients still work at
+/// epoch zero. Once the mirror changes, a stale device must rebaseline before
+/// any write or cursor-bearing pull; accepting an old cursor could skip data.
+fn require_current_epoch(headers: &HeaderMap, epoch: i32) -> Result<()> {
+    let mut values = headers.get_all("x-pomodoso-sync-epoch").iter();
+    let reported = match values.next() {
+        None => Some(0),
+        Some(value) => value.to_str().ok().and_then(|v| v.parse::<i32>().ok()),
+    };
+    if reported != Some(epoch) || values.next().is_some() {
+        return Err(AppError::Conflict("sync_epoch_mismatch".into()));
+    }
+    Ok(())
+}
+
+pub async fn get_epoch(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Response> {
+    let (_, epoch) = agent_sync::sync_features(&mut *state.pool.acquire().await?, auth.id).await?;
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"sync_epoch": epoch})),
+    )
+        .into_response())
+}
 
 fn limited_device(state: &AppState, headers: &HeaderMap) -> Result<Uuid> {
     if !state.config.agents_enabled {

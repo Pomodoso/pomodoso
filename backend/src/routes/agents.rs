@@ -298,7 +298,8 @@ async fn redeem_pairing(
             AppError::Forbidden => AppError::NotFound,
             other => other,
         })?;
-    if !agent_sync::sync_features(&mut tx, user).await?.agents {
+    let (features, _) = agent_sync::sync_features(&mut tx, user).await?;
+    if !features.agents {
         return Err(AppError::Forbidden);
     }
     let token = format!("pmd_{}", secret());
@@ -422,6 +423,10 @@ mod tests {
                     get(crate::routes::sync::pull).route_layer(user_auth.clone()),
                 )
                 .route(
+                    "/sync/epoch",
+                    get(crate::routes::sync::get_epoch).route_layer(user_auth.clone()),
+                )
+                .route(
                     "/sync/push",
                     post(crate::routes::sync::push).route_layer(user_auth),
                 )
@@ -449,7 +454,7 @@ mod tests {
             users.push((id, format!("Bearer {jwt}")));
         }
         let (owner_id, owner) = &users[0];
-        let (_, other) = &users[1];
+        let (other_id, other) = &users[1];
         let oauth_token = encode(
             &Header::default(),
             &json!({"sub": owner_id, "aud": "authenticated", "client_id": "third-party", "exp": Utc::now().timestamp() + 300}),
@@ -570,6 +575,35 @@ mod tests {
         server
             .get("/sync/pull")
             .add_header("authorization", other)
+            .await
+            .assert_status_ok();
+        sqlx::query("INSERT INTO agent_sync (user_id, sync_epoch) VALUES ($1, 1)")
+            .bind(other_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        server
+            .get("/sync/epoch")
+            .add_header("authorization", other)
+            .await
+            .assert_json(&json!({"sync_epoch": 1}));
+        let stale = server.post("/sync/push").add_header("authorization", other)
+            .json(&json!({"entities": [{"table": "user_setting", "id": Uuid::new_v4(), "data": {"key": "wrong_epoch", "value": true}}]}))
+            .await;
+        stale.assert_status(StatusCode::CONFLICT);
+        stale.assert_json(&json!({"error": "sync_epoch_mismatch"}));
+        let wrote: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM user_setting WHERE user_id = $1 AND key = 'wrong_epoch')",
+        )
+        .bind(other_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(!wrote);
+        server
+            .get("/sync/pull")
+            .add_header("authorization", other)
+            .add_header("x-pomodoso-sync-epoch", "1")
             .await
             .assert_status_ok();
         server

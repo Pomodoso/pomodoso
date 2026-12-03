@@ -173,7 +173,7 @@ pub(super) async fn switch_device(
     }
     let mut tx = app.pool.begin().await?;
     lock_account(&mut tx, auth.id).await?;
-    let features = sync_features(&mut tx, auth.id).await?;
+    let (features, _) = sync_features(&mut tx, auth.id).await?;
     let current = state(&mut tx, auth.id).await?;
     if features.sync || !features.agents || current.phase != Phase::Active {
         return Err(AppError::Forbidden);
@@ -226,17 +226,19 @@ pub(super) async fn acknowledge_drain(
 pub(super) async fn sync_features(
     conn: &mut PgConnection,
     user: Uuid,
-) -> Result<EntitlementFeatures> {
+) -> Result<(EntitlementFeatures, i32)> {
     let sub = sqlx::query!(
-        "SELECT plan, feature_overrides FROM subscription WHERE user_id = $1",
+        r#"SELECT s.plan, s.feature_overrides, COALESCE(a.sync_epoch, 0) AS "sync_epoch!"
+           FROM subscription s LEFT JOIN agent_sync a ON a.user_id = s.user_id
+           WHERE s.user_id = $1"#,
         user
     )
     .fetch_optional(conn)
     .await?
     .ok_or(AppError::Forbidden)?;
-    Ok(EntitlementFeatures::resolve(
-        &sub.plan,
-        sub.feature_overrides.as_ref(),
+    Ok((
+        EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref()),
+        sub.sync_epoch,
     ))
 }
 

@@ -1,6 +1,6 @@
-import type { PullResponse, SyncEntity } from '@pomodoso/api';
-import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, writePullCursor } from '@pomodoso/types';
-import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities, pushEntities, switchAgentSyncDevice, TokenApiClient } from '@pomodoso/api';
+import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
+import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, readSyncEpoch, settingId, SYNC_EPOCH_KEY, writeExtra, writePullCursor, writeSyncEpoch, type SyncMode } from '@pomodoso/types';
+import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities, pushEntities, switchAgentSyncDevice, syncWithEpochRecovery, TokenApiClient, withSyncEpoch } from '@pomodoso/api';
 import { and, asc, eq, inArray, isNull, not, or, lt, isNotNull } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
@@ -226,7 +226,7 @@ function meetingExtra(m: MeetingRow): Record<string, unknown> {
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
 
-async function push(client: TokenApiClient, syncDeviceId?: string): Promise<void> {
+async function push(client: IApiClient, scope: string, epoch: number, syncDeviceId?: string): Promise<void> {
   const entities: SyncEntity[] = [];
   const deviceId = getDeviceId();
 
@@ -489,78 +489,83 @@ async function push(client: TokenApiClient, syncDeviceId?: string): Promise<void
 
   if (entities.length === 0) return;
   await pushEntities(client, { entities }, syncDeviceId);
+  db.transaction(() => {
+    if (localSyncEpoch(scope) === epoch) markSynced();
+  });
 
-  // Stamp syncedAt only on rows whose updatedAt still matches what was read
-  // at the top of this function (per-row, not a bulk `id IN (...)`) — a row
-  // edited again while pushEntities' request was in flight now has a newer
-  // updatedAt than its own snapshot, so this condition correctly skips it,
-  // leaving it dirty for the next sync. Stamping unconditionally (matching
-  // extension's own syncEngine.ts, which has this same race) would mark it
-  // synced anyway, silently dropping that edit until the row changes again
-  // (Greptile P1).
-  const ts = nowIso();
-  for (const w of workspaces) {
-    db.update(workspace)
-      .set({ syncedAt: ts })
-      .where(and(eq(workspace.id, w.id), eq(workspace.updatedAt, w.updatedAt)))
-      .run();
-  }
-  for (const p of projects) {
-    db.update(project)
-      .set({ syncedAt: ts })
-      .where(and(eq(project.id, p.id), eq(project.updatedAt, p.updatedAt)))
-      .run();
-  }
-  for (const t of tasks) {
-    db.update(task)
-      .set({ syncedAt: ts })
-      .where(and(eq(task.id, t.id), eq(task.updatedAt, t.updatedAt)))
-      .run();
-  }
-  for (const s of sessions) {
-    db.update(pomodoroSession)
-      .set({ syncedAt: ts })
-      .where(and(eq(pomodoroSession.id, s.id), eq(pomodoroSession.updatedAt, s.updatedAt)))
-      .run();
-  }
-  for (const h of habitRows) {
-    db.update(habits)
-      .set({ syncedAt: ts })
-      .where(and(eq(habits.id, h.id), eq(habits.updatedAt, h.updatedAt)))
-      .run();
-  }
-  for (const r of historyRows) {
-    db.update(habitHistory)
-      .set({ syncedAt: ts })
-      .where(and(eq(habitHistory.id, r.id), eq(habitHistory.updatedAt, r.updatedAt)))
-      .run();
-  }
-  for (const m of meetings) {
-    db.update(meeting)
-      .set({ syncedAt: ts })
-      .where(and(eq(meeting.id, m.id), eq(meeting.updatedAt, m.updatedAt)))
-      .run();
-  }
-  for (const key of dirtySettings) {
-    markSettingSynced(key, settingUpdatedAt(key));
-  }
-  for (const o of dirtyOrders) {
-    db.update(taskOrder)
-      .set({ syncedAt: ts })
-      .where(and(eq(taskOrder.workspaceId, o.workspaceId), eq(taskOrder.updatedAt, o.updatedAt)))
-      .run();
-  }
-  for (const p of dirtyPlugins) {
-    db.update(plugin)
-      .set({ syncedAt: ts })
-      .where(and(eq(plugin.id, p.id), eq(plugin.updatedAt, p.updatedAt)))
-      .run();
-  }
-  for (const r of dirtyRecords) {
-    db.update(pluginRecord)
-      .set({ syncedAt: ts })
-      .where(and(eq(pluginRecord.id, r.id), eq(pluginRecord.updatedAt, r.updatedAt)))
-      .run();
+  function markSynced(): void {
+    // Stamp syncedAt only on rows whose updatedAt still matches what was read
+    // at the top of this function (per-row, not a bulk `id IN (...)`) — a row
+    // edited again while pushEntities' request was in flight now has a newer
+    // updatedAt than its own snapshot, so this condition correctly skips it,
+    // leaving it dirty for the next sync. Stamping unconditionally (matching
+    // extension's own syncEngine.ts, which has this same race) would mark it
+    // synced anyway, silently dropping that edit until the row changes again
+    // (Greptile P1).
+    const ts = nowIso();
+    for (const w of workspaces) {
+      db.update(workspace)
+        .set({ syncedAt: ts })
+        .where(and(eq(workspace.id, w.id), eq(workspace.updatedAt, w.updatedAt)))
+        .run();
+    }
+    for (const p of projects) {
+      db.update(project)
+        .set({ syncedAt: ts })
+        .where(and(eq(project.id, p.id), eq(project.updatedAt, p.updatedAt)))
+        .run();
+    }
+    for (const t of tasks) {
+      db.update(task)
+        .set({ syncedAt: ts })
+        .where(and(eq(task.id, t.id), eq(task.updatedAt, t.updatedAt)))
+        .run();
+    }
+    for (const s of sessions) {
+      db.update(pomodoroSession)
+        .set({ syncedAt: ts })
+        .where(and(eq(pomodoroSession.id, s.id), eq(pomodoroSession.updatedAt, s.updatedAt)))
+        .run();
+    }
+    for (const h of habitRows) {
+      db.update(habits)
+        .set({ syncedAt: ts })
+        .where(and(eq(habits.id, h.id), eq(habits.updatedAt, h.updatedAt)))
+        .run();
+    }
+    for (const r of historyRows) {
+      db.update(habitHistory)
+        .set({ syncedAt: ts })
+        .where(and(eq(habitHistory.id, r.id), eq(habitHistory.updatedAt, r.updatedAt)))
+        .run();
+    }
+    for (const m of meetings) {
+      db.update(meeting)
+        .set({ syncedAt: ts })
+        .where(and(eq(meeting.id, m.id), eq(meeting.updatedAt, m.updatedAt)))
+        .run();
+    }
+    for (const key of dirtySettings) {
+      markSettingSynced(key, settingUpdatedAt(key));
+    }
+    for (const o of dirtyOrders) {
+      db.update(taskOrder)
+        .set({ syncedAt: ts })
+        .where(and(eq(taskOrder.workspaceId, o.workspaceId), eq(taskOrder.updatedAt, o.updatedAt)))
+        .run();
+    }
+    for (const p of dirtyPlugins) {
+      db.update(plugin)
+        .set({ syncedAt: ts })
+        .where(and(eq(plugin.id, p.id), eq(plugin.updatedAt, p.updatedAt)))
+        .run();
+    }
+    for (const r of dirtyRecords) {
+      db.update(pluginRecord)
+        .set({ syncedAt: ts })
+        .where(and(eq(pluginRecord.id, r.id), eq(pluginRecord.updatedAt, r.updatedAt)))
+        .run();
+    }
   }
 }
 
@@ -573,12 +578,13 @@ async function push(client: TokenApiClient, syncDeviceId?: string): Promise<void
  * user has edited here since are no longer on the list. Runs before a push;
  * until it has succeeded, push() holds those rows back.
  */
-async function recoverDroppedFields(client: TokenApiClient, deviceId?: string): Promise<void> {
+async function recoverDroppedFields(client: IApiClient, scope: string, epoch: number, deviceId?: string): Promise<void> {
   const projectIds = unrecoveredIds(PROJECT_END_DATE_UNRECOVERED);
   const timeUnitIds = unrecoveredIds(HABIT_TIME_UNIT_UNRECOVERED);
   const habitEndDateIds = unrecoveredIds(HABIT_END_DATE_UNRECOVERED);
   if (projectIds.size === 0 && timeUnitIds.size === 0 && habitEndDateIds.size === 0) return;
   const response = await pullEntities(client, undefined, deviceId);
+  if (localSyncEpoch(scope) !== epoch) throw new Error('The sync mirror changed. Try again.');
   for (const e of response.entities) {
     if (e.table === 'project' && projectIds.has(e.id)) {
       const endDate = e.data.end_date;
@@ -607,7 +613,7 @@ async function recoverDroppedFields(client: TokenApiClient, deviceId?: string): 
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
-async function pull(client: TokenApiClient, scope: string, deviceId?: string, full = false): Promise<PullResponse> {
+async function pull(client: IApiClient, scope: string, epoch: number, deviceId?: string, full = false): Promise<PullResponse> {
   // One full pull the first time a build that stores apps syncs: older
   // builds ignored plugin rows but still advanced the cursor past them, so an
   // incremental pull would never bring back apps saved before the upgrade.
@@ -621,7 +627,13 @@ async function pull(client: TokenApiClient, scope: string, deviceId?: string, fu
 
   // Habits whose clock this pull found it must stop, stopped once it has all landed.
   const clockStops = new Set<string>();
-  const ordered = applyPullRows(response, clockStops);
+  const ordered = db.transaction(() => {
+    if (localSyncEpoch(scope) !== epoch) throw new Error('The sync mirror changed. Try again.');
+    const rows = applyPullRows(response, clockStops);
+    putSetting(SYNC_LAST_PULL_KEY, writePullCursor(scope, response.server_time));
+    putSetting(APPS_FULL_PULL_KEY, scope);
+    return rows;
+  });
   for (const habitId of clockStops) stopHabitClock(habitId);
   // A running habit clock follows what the pull changed: when its habit (a
   // new goal) or one of its logs (time added elsewhere) came in, its goal
@@ -639,8 +651,6 @@ async function pull(client: TokenApiClient, scope: string, deviceId?: string, fu
   // fixtures go. Only fires when the user made nothing themselves.
   dropSeedIfSupersededBy(response.entities.length);
 
-  putSetting(SYNC_LAST_PULL_KEY, writePullCursor(scope, response.server_time));
-  putSetting(APPS_FULL_PULL_KEY, scope);
   mergeDuplicatePluginInstalls();
   return response;
 }
@@ -1154,9 +1164,33 @@ export async function syncNow(): Promise<void> {
   // the question is worth asking at all.
   const mode = getSyncMode();
   if (mode === 'off') return;
+  await syncWithEpochRecovery(client, localSyncEpoch(scope), async next => {
+    const current = (await supabase.auth.getSession()).data.session;
+    if (current?.user.id !== session.user.id) throw new Error('The active sync account changed.');
+    resetSyncMetadata(scope, next);
+    if (getPendingSyncChoice()?.scope === scope) resolveSyncChoice();
+  }, (current, epoch) => syncCycle(current, scope, session.user.id, mode, epoch));
+}
 
+function localSyncEpoch(scope: string): number {
+  return readSyncEpoch(getSetting(SYNC_EPOCH_KEY), scope);
+}
+
+function resetSyncMetadata(scope: string, epoch: number): void {
+  db.transaction(tx => {
+    if (localSyncEpoch(scope) >= epoch) return;
+    const tables = [workspace, project, task, taskOrder, pomodoroSession, habits, habitHistory, achievements, meeting, plugin, pluginRecord];
+    for (const table of tables) tx.update(table).set({ syncedAt: null }).run();
+    const keys = tx.select({ key: settings.key }).from(settings).all().map(row => row.key);
+    const markers = keys.filter(key => key === SYNC_LAST_PULL_KEY || key === APPS_FULL_PULL_KEY || key.endsWith('_synced_at'));
+    if (markers.length) tx.delete(settings).where(inArray(settings.key, markers)).run();
+    putSetting(SYNC_EPOCH_KEY, writeSyncEpoch(scope, epoch));
+  });
+}
+
+async function syncCycle(client: IApiClient, scope: string, userId: string, mode: SyncMode, epoch: number): Promise<void> {
   const deviceId = mode === 'agent' ? getDeviceId() : undefined;
-  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, deviceId, true))) return;
+  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, epoch, deviceId, true))) return;
 
   // A device with local data signing into an account for the first time has
   // to say whether to combine the two or take the account's copy. Gating
@@ -1167,22 +1201,22 @@ export async function syncNow(): Promise<void> {
   if (needsSyncChoice(scope)) {
     if (getPendingSyncChoice()?.scope !== scope) {
       const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
-      const current = (await supabase.auth.getSession()).data.session;
-      if (current?.user.id === session.user.id && needsSyncChoice(scope)) requestSyncChoice(scope, available);
+      const current = (await getMobileSupabase().auth.getSession()).data.session;
+      if (current?.user.id === userId && needsSyncChoice(scope)) requestSyncChoice(scope, available);
     }
     return;
   }
 
   // Before anything is pushed: rows still holding migration defaults for the
   // fields older builds dropped get their real values (utils/recovery.ts).
-  await recoverDroppedFields(client, deviceId);
-  await push(client, deviceId);
-  await pull(client, scope, deviceId);
+  await recoverDroppedFields(client, scope, epoch, deviceId);
+  await push(client, scope, epoch, deviceId);
+  await pull(client, scope, epoch, deviceId);
   // Same-named workspaces from other installs/devices converge into one
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).
   if (normalizeWorkspaces()) {
-    await push(client, deviceId);
+    await push(client, scope, epoch, deviceId);
   }
 }
 
@@ -1195,7 +1229,8 @@ export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice
     throw new Error('The active sync account changed.');
   }
   if (choice === 'cloud') {
-    const client = new TokenApiClient(API_URL, session.access_token);
+    const epoch = localSyncEpoch(scope);
+    const client = withSyncEpoch(new TokenApiClient(API_URL, session.access_token), epoch);
     const snapshot = await pullEntities(client, undefined, mode === 'agent' ? getDeviceId() : undefined);
     const current = (await getMobileSupabase().auth.getSession()).data.session;
     if (current?.user.id !== session.user.id || getSyncMode() !== mode) throw new Error('The active sync account changed.');
@@ -1204,6 +1239,7 @@ export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice
       throw new Error('There is no account data to replace this device’s copy. Nothing was deleted.');
     }
     replaceLocalData(() => {
+      if (localSyncEpoch(scope) !== epoch) throw new Error('The sync mirror changed. Try again.');
       applyPullRows(snapshot, new Set<string>());
       putSetting(SYNC_LAST_PULL_KEY, writePullCursor(scope, snapshot.server_time));
       putSetting(APPS_FULL_PULL_KEY, scope);
@@ -1274,7 +1310,8 @@ async function sendBeacon(value: Record<string, unknown> | null): Promise<void> 
     } = await supabase.auth.getSession();
     if (!session?.access_token) return;
     const ts = nowIso();
-    await pushEntities(new TokenApiClient(API_URL, session.access_token), {
+    const client = withSyncEpoch(new TokenApiClient(API_URL, session.access_token), localSyncEpoch(pullScope(session.user.id, API_URL)));
+    await pushEntities(client, {
       entities: [
         {
           table: 'user_setting',

@@ -175,6 +175,22 @@ export function writePullCursor(scope: string, since: string): string {
   return JSON.stringify({ scope, since } satisfies PullCursor);
 }
 
+export const SYNC_EPOCH_KEY = 'sync_epoch';
+
+export function readSyncEpoch(raw: unknown, scope: string): number {
+  if (typeof raw !== 'string') return 0;
+  try {
+    const stored = JSON.parse(raw) as { scope?: string; epoch?: number } | null;
+    if (stored?.scope === scope && typeof stored.epoch === 'number'
+      && Number.isInteger(stored.epoch) && stored.epoch >= 0 && stored.epoch <= 0x7fff_ffff) return stored.epoch;
+  } catch { /* malformed or from another client */ }
+  return 0;
+}
+
+export function writeSyncEpoch(scope: string, epoch: number): string {
+  return JSON.stringify({ scope, epoch });
+}
+
 // ─── First-sign-in choice ─────────────────────────────────────────────────────
 
 /**
