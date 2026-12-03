@@ -1,4 +1,5 @@
 pub mod account;
+pub mod agents;
 pub mod billing;
 pub mod feedback;
 pub mod habits;

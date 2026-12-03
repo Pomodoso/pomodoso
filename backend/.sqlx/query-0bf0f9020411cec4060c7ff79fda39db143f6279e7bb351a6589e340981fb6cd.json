@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent SET revoked_at = COALESCE(revoked_at, now()), token_hash = NULL\n         WHERE id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0bf0f9020411cec4060c7ff79fda39db143f6279e7bb351a6589e340981fb6cd"
+}
