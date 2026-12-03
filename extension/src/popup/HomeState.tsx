@@ -2240,7 +2240,9 @@ function TodayHabits({
   // A paused habit's row carries Keep going / Start over only while the
   // challenge cards aren't open below: the same decision twice on one screen
   // is noise, and folded, the row is the only place it shows.
-  const rowActions = challenges && challenges.length > 0 && challengesOpen ? undefined : challengeActions;
+  // And never before the history loads: a run would look paused, and Keep going
+  // would spend skips on days that were actually done.
+  const rowActions = !historyReady || (challenges && challenges.length > 0 && challengesOpen) ? undefined : challengeActions;
   const badge = (
     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       <HabitStreak days={streak} compact />
@@ -2327,7 +2329,7 @@ function TodayHabits({
     // from Today, the habit row can't. The tick is locked until the miss
     // is answered (HomeState's handlers enforce it; this just shows it).
     const run = challengeViews.get(habit.id);
-    const paused = run ? challengeNeedsDecision(run.progress) : false;
+    const paused = run && historyReady ? challengeNeedsDecision(run.progress) : false;
     const skipsLeft = run ? challengeSkipsLeft(run.state) : 0;
     const canKeepGoing = run ? challengeCanKeepGoing(run.state, run.progress.missedDays) : false;
     // Done rows don't drag: the order is the pending list's.
