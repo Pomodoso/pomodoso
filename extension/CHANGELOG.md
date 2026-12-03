@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.5 (In progress)
+
+### Today
+
+- **Challenges inside Habits** — On Today, challenges are a folding group under the habits, like Done. They start folded, and open by themselves when a run needs you to keep going or start over.
+
 ## v1.4.4
 
 ### Apps

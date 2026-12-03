@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -113,6 +113,15 @@ export default function HomeScreen() {
   const doneHabits = todaysHabits.filter(h => !habitStays(h));
   const habitStreak = pastPerfectStreak + (dayComplete(habitDayProgress(dayRules, dayLogOf, today)) ? 1 : 0);
   const [showDoneHabits, setShowDoneHabits] = useState(false);
+  // Challenges sit inside the habit section like Done: folded, unless a run
+  // waits on an answer (keep going or start over), which opens them.
+  const challengeHabits = habits.filter(h => (h.challengeLengthDays ?? 0) > 0 && !h.archived);
+  const challengesNeedYou = challengeHabits.filter(h => h.paused).length;
+  const [showChallenges, setShowChallenges] = useState(challengesNeedYou > 0);
+  useEffect(() => {
+    if (challengesNeedYou > 0) setShowChallenges(true);
+  }, [challengesNeedYou > 0]);
+  const challengeActions = { onKeepGoing: keepChallengeGoing, onStartOver: startChallengeOver, onKeepAsHabit: keepChallengeAsHabit };
   // isPriority/isToday tasks stay in Today for the rest of the day they were
   // resolved on (matches extension's HomeState.tsx completedToday rule) —
   // marking one done/cancelled shouldn't make it vanish immediately.
@@ -401,21 +410,26 @@ export default function HomeScreen() {
             {showDoneHabits && doneHabits.map(habit => (
               <View key={habit.id} style={styles.habitDone}>{renderHomeHabit(habit)}</View>
             ))}
+            {settings.showChallengesInToday && challengeHabits.length > 0 && (
+              <>
+                <DoneToggle
+                  label="Challenges"
+                  count={challengeHabits.length}
+                  open={showChallenges}
+                  onToggle={() => setShowChallenges(v => !v)}
+                  note={challengesNeedYou > 0 ? `${challengesNeedYou} need${challengesNeedYou === 1 ? 's' : ''} you` : undefined}
+                />
+                {showChallenges && <ChallengesSection habits={challengeHabits} actions={challengeActions} compact headless />}
+              </>
+            )}
           </>
         )}
 
         <TodayApps />
 
-        {settings.showChallengesInToday && (
-          <ChallengesSection
-            habits={habits.filter(h => (h.challengeLengthDays ?? 0) > 0 && !h.archived)}
-            actions={{
-              onKeepGoing: keepChallengeGoing,
-              onStartOver: startChallengeOver,
-              onKeepAsHabit: keepChallengeAsHabit,
-            }}
-            compact
-          />
+        {/* Habits off Home: challenges keep their own section. */}
+        {!settings.showHabitsInToday && settings.showChallengesInToday && (
+          <ChallengesSection habits={challengeHabits} actions={challengeActions} compact />
         )}
 
         {settings.showMeetingsInToday && meetings.length > 0 && (
