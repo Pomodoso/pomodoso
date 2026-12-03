@@ -58,6 +58,9 @@ export default function HabitsScreen() {
   const stays = (h: HabitWithProgress) => !liveOf(h).done || settling.has(h.id) || Boolean(liveOf(h).clock?.running);
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
+  // Habits not scheduled today stay in the list (they can still be logged),
+  // so "all done" is about the ones due today.
+  const allDoneToday = activeHabits.some(h => h.scheduledToday) && !pendingHabits.some(h => h.scheduledToday);
   const streak = pastPerfectStreak + (dayComplete(habitDayProgress(dayRules, dayLogOf, today)) ? 1 : 0);
   const [showDone, setShowDone] = useState(true);
 
@@ -142,7 +145,7 @@ export default function HabitsScreen() {
           }}
         />
 
-        {pendingHabits.length === 0 && activeHabits.length > 0 && (
+        {allDoneToday && (
           <Text style={styles.allDone}>All done for today 🎉</Text>
         )}
 

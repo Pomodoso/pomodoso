@@ -35,10 +35,14 @@ export function mondayFirstDow(date: string): number {
   return (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
 }
 
+/** Whether the habit exists and hasn't ended on `date`, whatever its schedule. */
+export function habitActiveOn(h: HabitDayRules, date: string): boolean {
+  return !(h.createdOn && date < h.createdOn) && !(h.endDate && date > h.endDate);
+}
+
 /** Whether the habit asks for anything on `date`. */
 export function habitDueOn(h: HabitDayRules, date: string): boolean {
-  if (h.createdOn && date < h.createdOn) return false;
-  if (h.endDate && date > h.endDate) return false;
+  if (!habitActiveOn(h, date)) return false;
   return h.days.length === 0 || h.days.includes(mondayFirstDow(date));
 }
 
@@ -108,7 +112,12 @@ export function perfectDayStreakBefore(habits: readonly HabitDayRules[], logOf: 
     const date = shiftDay(today, -i);
     if (earliest && date < earliest) break;
     const p = habitDayProgress(habits, logOf, date);
-    if (p.due === 0) continue;
+    if (p.due === 0) {
+      // A schedule gap (a Mon/Wed/Fri habit's Tuesday) carries the streak; a
+      // stretch with no habit at all (between one that ended and a new one) ends it.
+      if (habits.some((h) => habitActiveOn(h, date))) continue;
+      break;
+    }
     if (p.met < p.due) break;
     streak++;
   }

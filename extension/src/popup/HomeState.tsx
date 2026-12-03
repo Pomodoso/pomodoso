@@ -39,7 +39,7 @@ import {
   fmtHabitTime, habitStreakLabel, parseHabitTime, reorderSubset, resolveTaskStatus, taskScheduleLabel, taskStatusOptions,
 } from '@pomodoso/types';
 import type { AchievementTier, ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
-import { dayComplete, habitDayProgress, perfectDayStreakBefore } from '@pomodoso/types';
+import { dayComplete, habitDayProgress, habitDueOn, perfectDayStreakBefore } from '@pomodoso/types';
 import type { SelectedTask, TodayTask, TaskStatus, Project, TimerSettings, TimeLogEntry, Workspace } from './App';
 import {
   db, now, localDate,
@@ -5106,6 +5106,10 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
+  // Habits not scheduled today stay in the list (they can still be logged),
+  // so "all done" is about the ones due today.
+  const dueToday = new Set(dayRules.filter(r => habitDueOn(r, today)).map(r => r.id));
+  const allDoneToday = activeHabits.some(h => dueToday.has(h.id)) && !pendingHabits.some(h => dueToday.has(h.id));
 
   return (
     <div style={{ padding: '14px 14px 12px' }}>
@@ -5163,7 +5167,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
         >
           <SortableContext items={pendingHabits.map(h => h.id)} strategy={verticalListSortingStrategy}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {pendingHabits.length === 0 && activeHabits.length > 0 && (
+              {allDoneToday && (
                 <div style={{ fontSize: 12, color: 'var(--color-success)', textAlign: 'center', padding: '6px 0' }}>All done for today 🎉</div>
               )}
               {pendingHabits.map(habit => {

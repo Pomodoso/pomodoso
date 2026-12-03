@@ -81,3 +81,14 @@ test('an archived habit ends the day before it was archived', () => {
   const of = logs({ 'w@2026-11-24': { count: 8 } });
   assert.equal(perfectDayStreakBefore([water, archivedHabitRules(read, '2026-11-25')], of, '2026-11-25'), 0);
 });
+
+test('a stretch with no habit at all ends the streak', () => {
+  // A ran Nov 1–10, all done; B starts Nov 20.
+  const a: HabitDayRules = { id: 'a', kind: 'boolean', days: [], createdOn: '2026-11-01', endDate: '2026-11-10' };
+  const b: HabitDayRules = { id: 'b', kind: 'boolean', days: [], createdOn: '2026-11-20' };
+  const entries: Record<string, HabitDayLog> = {};
+  for (let d = 1; d <= 10; d++) entries[`a@2026-11-${String(d).padStart(2, '0')}`] = { done: true };
+  entries['b@2026-11-20'] = { done: true };
+  assert.equal(perfectDayStreak([a, b], logs(entries), '2026-11-20'), 1);
+  assert.equal(perfectDayStreakBefore([a, b], logs(entries), '2026-11-20'), 0);
+});
