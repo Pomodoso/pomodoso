@@ -21,6 +21,7 @@ import { useLocalStorage } from './useStorage';
 import { TodaySectionHeader } from './TodaySectionHeader';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
+import { DoneToggle, HabitDayCard, HabitStreak, HabitWeek, habitDayRules, useSettlingDone } from './HabitDay';
 import { useHabitTimer } from './useHabitTimer';
 import { PRESET_UNIT_NAMES, UnitPicker } from './UnitPicker';
 import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
@@ -37,7 +38,8 @@ import {
   challengeRecordCompletion, challengeRestartEndDate, challengeSkipsLeft, challengeStartOver, challengeStreakLabel,
   fmtHabitTime, habitStreakLabel, parseHabitTime, reorderSubset, resolveTaskStatus, taskScheduleLabel, taskStatusOptions,
 } from '@pomodoso/types';
-import type { AchievementTier, ChallengeProgress, ChallengeState } from '@pomodoso/types';
+import type { AchievementTier, ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
+import { perfectDayStreak } from '@pomodoso/types';
 import type { SelectedTask, TodayTask, TaskStatus, Project, TimerSettings, TimeLogEntry, Workspace } from './App';
 import {
   db, now, localDate,
@@ -625,6 +627,13 @@ export function HomeState({
     habitCounters[habitTimer.habitId] = (habitCounters[habitTimer.habitId] ?? 0) + habitTimer.running;
   }
   const habitClock = useMemo(() => ({ ...habitTimer, today }), [habitTimer, today]);
+
+  // The day card and the week circles: every live habit (ended ones still
+  // count on the days they were active), today's values live, past days from
+  // the history.
+  const habitRules: HabitDayRules[] = visibleHabits.map(h => habitDayRules(h, timezone));
+  const habitLogOf: HabitLogOf = (id, date) =>
+    date === today ? { count: habitCounters[id] ?? 0, done: habitDone[id] ?? false } : habitHistoryByHabit.get(id)?.get(date);
 
   // A run waiting on a missed day is locked until it's answered: logging today
   // on top of an unanswered miss would let the run keep advancing as if the
@@ -1567,6 +1576,9 @@ export function HomeState({
                 onToggle={handleHabitToggle}
                 onReorder={(ids) => void reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
                 challengeViews={challengeViews}
+                dayRules={habitRules}
+                logOf={habitLogOf}
+                today={today}
                 open={habitsOpenInToday}
                 onToggleOpen={() => setHabitsOpenInToday(o => !o)}
                 // The row carries the buttons only when the Challenges section
@@ -1681,6 +1693,9 @@ export function HomeState({
                   }}
                   onReorder={(ids) => void reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
                   streaks={habitStreaks}
+                  dayRules={habitRules}
+                  logOf={habitLogOf}
+                  today={today}
                   challengeViews={challengeViews}
                   achievements={achievements}
                   challengeActions={challengeActions}
@@ -2144,8 +2159,12 @@ function TodayMeetingRow({ meeting, timezone, onStart, onSelect }: {
 
 function TodayHabits({
   habits, habitCounters, habitDone, weekStart, timezone, onCounterChange, onToggle, onReorder,
-  challengeViews, challengeActions, open, onToggleOpen,
+  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today,
 }: {
+  /** The week row's inputs: every live habit's rules and the log of any day. */
+  dayRules: HabitDayRules[];
+  logOf: HabitLogOf;
+  today: string;
   /** Folded, the section is its header and a "2 / 5 done" summary. */
   open: boolean;
   onToggleOpen: () => void;
@@ -2165,10 +2184,20 @@ function TodayHabits({
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
-  const doneCount = habits.filter(h => (h.kind === 'boolean' ? habitDone[h.id] ?? false : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1))).length;
+  const isMet = (h: HabitDef) => (h.kind === 'boolean' ? habitDone[h.id] ?? false : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1));
+  const doneCount = habits.filter(isMet).length;
+  // Met habits go under Done, after a moment where they were ticked.
+  const settling = useSettlingDone(habits.filter(isMet).map(h => h.id));
+  const pending = habits.filter(h => !isMet(h) || settling.has(h.id));
+  const done = habits.filter(h => isMet(h) && !settling.has(h.id));
+  const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
+  const streak = perfectDayStreak(dayRules, logOf, today);
   const badge = (
-    <span style={{ fontSize: 11, color: 'var(--color-text-muted)', border: '1px solid var(--color-border)', borderRadius: 20, padding: '1px 8px' }}>
-      {doneCount} / {habits.length}
+    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <HabitStreak days={streak} compact />
+      <span style={{ fontSize: 11, color: 'var(--color-text-muted)', border: '1px solid var(--color-border)', borderRadius: 20, padding: '1px 8px' }}>
+        {doneCount} / {habits.length}
+      </span>
     </span>
   );
   return (
@@ -2181,6 +2210,9 @@ function TodayHabits({
         borderRadius: 'var(--radius-md)',
         overflow: 'hidden',
       }}>
+        <div style={{ padding: '10px 12px 8px', borderBottom: habits.length > 0 ? '1px solid var(--color-border)' : 'none' }}>
+          <HabitWeek habits={dayRules} logOf={logOf} today={today} weekStart={weekStart} size={22} />
+        </div>
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -2189,141 +2221,155 @@ function TodayHabits({
           onDragCancel={dragGuard.onDragSettled}
           onDragEnd={(event) => {
             dragGuard.onDragSettled();
-            const next = reorderedIdsFromDrag(habits.map(h => h.id), event);
+            const next = reorderedIdsFromDrag(pending.map(h => h.id), event);
             if (next) onReorder(next);
           }}
         >
-        <SortableContext items={habits.map(h => h.id)} strategy={verticalListSortingStrategy}>
-        {habits.map((habit, idx) => {
-          const count = habitCounters[habit.id] ?? 0;
-          const checked = habitDone[habit.id] ?? false;
-          const isDone = habit.kind === 'boolean' ? checked : count >= (habit.goal ?? 1);
-          // A run waiting on a decision can't complete, so it is worth saying
-          // here and not only on the challenge card — the card can be unpinned
-          // from Today, the habit row can't. The tick is locked until the miss
-          // is answered (HomeState's handlers enforce it; this just shows it).
-          const run = challengeViews.get(habit.id);
-          const paused = run ? challengeNeedsDecision(run.progress) : false;
-          const skipsLeft = run ? challengeSkipsLeft(run.state) : 0;
-          const canKeepGoing = run ? challengeCanKeepGoing(run.state, run.progress.missedDays) : false;
-          return (
-            <SortableHabitRow
-              key={habit.id}
-              id={habit.id}
-              style={{
-                display: 'flex', alignItems: paused ? 'flex-start' : 'center', gap: 10,
-                // Wraps so a running clock gets its own line under the habit.
-                flexWrap: 'wrap',
-                padding: '8px 12px',
-                borderTop: idx === 0 ? 'none' : '1px solid var(--color-border)',
-                background: isDone
-                  ? 'var(--color-success-bg)'
-                  : paused ? 'var(--color-warning-bg)' : 'transparent',
-              }}
-            >
-              <HabitIcon kind={habit.icon} size={24} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <span style={{
-                  fontSize: 13, fontWeight: 500,
-                  color: isDone ? 'var(--color-success)' : 'var(--color-text)',
-                  textDecoration: isDone && habit.kind === 'boolean' ? 'line-through' : 'none',
-                  opacity: isDone && habit.kind === 'boolean' ? 0.7 : 1,
-                }}>
-                  {habit.name}
-                </span>
-                {paused && (
-                  <div style={{ fontSize: 10, color: 'var(--color-warning)', fontWeight: 600, marginTop: 2 }}>
-                    ⚠ Challenge paused
-                  </div>
-                )}
-                {paused && challengeActions && (
-                  <>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                      {canKeepGoing ? (
-                        <ChallengeAction
-                          tone="primary"
-                          label="Keep going"
-                          compact
-                          onClick={() => challengeActions.onKeepGoing(habit.id)}
-                        />
-                      ) : (
-                        <div style={{ flex: 1, fontSize: 10, color: 'var(--color-text-faint)', alignSelf: 'center', lineHeight: 1.4 }}>
-                          No skips left — this run has to start over.
-                        </div>
-                      )}
-                      <ChallengeAction
-                        tone={canKeepGoing ? 'quiet' : 'primary'}
-                        label="Start over"
-                        compact
-                        onClick={() => challengeActions.onStartOver(habit.id)}
-                      />
-                    </div>
-                    {canKeepGoing && (
-                      <div style={{ fontSize: 9, color: 'var(--color-text-faint)', marginTop: 4, lineHeight: 1.4 }}>
-                        {skipsLeft} skip{skipsLeft === 1 ? '' : 's'} left
-                        {run && challengeEarnsBadge(run.state) ? ' · gives up the badge' : ''}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-              {habit.kind === 'counter' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <button
-                      disabled={paused}
-                      onClick={() => onCounterChange(habit.id, -(habit.timeUnit ? (habit.unitAmount || 60) : 1))}
-                      style={{ width: 22, height: 22, borderRadius: 4, border: '1px solid var(--color-border)', background: 'var(--color-bg)', ...lockedStyle(paused), fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    >−</button>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 700, minWidth: habit.timeUnit ? 52 : 28, textAlign: 'center' }}>
-                      {habit.timeUnit
-                        ? <>{fmtHabitTime(count)}<span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>/{fmtHabitTime(habit.goal ?? 0)}</span></>
-                        : <>{count}<span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>/{habit.goal}</span></>}
-                    </span>
-                    <button
-                      disabled={paused}
-                      onClick={() => onCounterChange(habit.id, habit.timeUnit ? (habit.unitAmount || 60) : 1)}
-                      style={{ width: 22, height: 22, borderRadius: 4, border: '1px solid var(--color-border)', background: 'var(--color-bg)', ...lockedStyle(paused), fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    >+</button>
-                    <HabitClockButton habit={habit} disabled={paused} />
-                  </div>
-                  {!habit.timeUnit && habit.unit && habit.unitAmount && (
-                    <span style={{ fontSize: 10, color: isDone ? 'var(--color-success)' : 'var(--color-text-faint)', fontVariantNumeric: 'tabular-nums' }}>
-                      {count * habit.unitAmount}/{(habit.goal ?? 1) * habit.unitAmount}{habit.unit}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  {habit.unit && habit.unitAmount && (
-                    <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
-                      {habit.unitAmount}{habit.unit}
-                    </span>
-                  )}
-                  <button
-                    disabled={paused}
-                    title={paused ? 'Answer the challenge first' : undefined}
-                    onClick={() => onToggle(habit.id)}
-                    style={{
-                      width: 24, height: 24, borderRadius: 5, ...lockedStyle(paused),
-                      border: checked ? '1.5px solid var(--color-success)' : '1.5px solid var(--color-border-strong)',
-                      background: checked ? 'var(--color-success)' : 'var(--color-bg)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: 13, color: checked ? '#fff' : 'transparent',
-                    }}
-                  >✓</button>
-                </div>
-              )}
-              <HabitClockBar habit={habit} total={count} style={{ flexBasis: '100%', marginTop: 0, marginLeft: 34 }} />
-            </SortableHabitRow>
-          );
-        })}
+        <SortableContext items={pending.map(h => h.id)} strategy={verticalListSortingStrategy}>
+        {pending.length === 0 && habits.length > 0 && (
+          <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--color-success)' }}>All done for today 🎉</div>
+        )}
+        {pending.map((habit, idx) => renderHabit(habit, idx, true))}
         </SortableContext>
         </DndContext>
+        {done.length > 0 && (
+          <div style={{ padding: '2px 10px 4px', borderTop: '1px solid var(--color-border)' }}>
+            <DoneToggle count={done.length} open={doneOpen} onToggle={() => setDoneOpen(o => !o)} />
+          </div>
+        )}
+        {doneOpen && done.map((habit, idx) => renderHabit(habit, idx, false))}
       </div>
       )}
     </div>
   );
+
+  function renderHabit(habit: HabitDef, idx: number, sortable: boolean) {
+    const count = habitCounters[habit.id] ?? 0;
+    const checked = habitDone[habit.id] ?? false;
+    const isDone = habit.kind === 'boolean' ? checked : count >= (habit.goal ?? 1);
+    // A run waiting on a decision can't complete, so it is worth saying
+    // here and not only on the challenge card — the card can be unpinned
+    // from Today, the habit row can't. The tick is locked until the miss
+    // is answered (HomeState's handlers enforce it; this just shows it).
+    const run = challengeViews.get(habit.id);
+    const paused = run ? challengeNeedsDecision(run.progress) : false;
+    const skipsLeft = run ? challengeSkipsLeft(run.state) : 0;
+    const canKeepGoing = run ? challengeCanKeepGoing(run.state, run.progress.missedDays) : false;
+    // Done rows don't drag: the order is the pending list's.
+    const Row = sortable ? SortableHabitRow : PlainHabitRow;
+    return (
+      <Row
+        key={habit.id}
+        id={habit.id}
+        style={{
+          opacity: sortable ? 1 : 0.6,
+          display: 'flex', alignItems: paused ? 'flex-start' : 'center', gap: 10,
+          // Wraps so a running clock gets its own line under the habit.
+          flexWrap: 'wrap',
+          padding: '8px 12px',
+          borderTop: idx === 0 ? 'none' : '1px solid var(--color-border)',
+          background: isDone
+            ? 'var(--color-success-bg)'
+            : paused ? 'var(--color-warning-bg)' : 'transparent',
+        }}
+      >
+        <HabitIcon kind={habit.icon} size={24} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <span style={{
+            fontSize: 13, fontWeight: 500,
+            color: isDone ? 'var(--color-success)' : 'var(--color-text)',
+            textDecoration: isDone && habit.kind === 'boolean' ? 'line-through' : 'none',
+            opacity: isDone && habit.kind === 'boolean' ? 0.7 : 1,
+          }}>
+            {habit.name}
+          </span>
+          {paused && (
+            <div style={{ fontSize: 10, color: 'var(--color-warning)', fontWeight: 600, marginTop: 2 }}>
+              ⚠ Challenge paused
+            </div>
+          )}
+          {paused && challengeActions && (
+            <>
+              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                {canKeepGoing ? (
+                  <ChallengeAction
+                    tone="primary"
+                    label="Keep going"
+                    compact
+                    onClick={() => challengeActions.onKeepGoing(habit.id)}
+                  />
+                ) : (
+                  <div style={{ flex: 1, fontSize: 10, color: 'var(--color-text-faint)', alignSelf: 'center', lineHeight: 1.4 }}>
+                    No skips left — this run has to start over.
+                  </div>
+                )}
+                <ChallengeAction
+                  tone={canKeepGoing ? 'quiet' : 'primary'}
+                  label="Start over"
+                  compact
+                  onClick={() => challengeActions.onStartOver(habit.id)}
+                />
+              </div>
+              {canKeepGoing && (
+                <div style={{ fontSize: 9, color: 'var(--color-text-faint)', marginTop: 4, lineHeight: 1.4 }}>
+                  {skipsLeft} skip{skipsLeft === 1 ? '' : 's'} left
+                  {run && challengeEarnsBadge(run.state) ? ' · gives up the badge' : ''}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {habit.kind === 'counter' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <button
+                disabled={paused}
+                onClick={() => onCounterChange(habit.id, -(habit.timeUnit ? (habit.unitAmount || 60) : 1))}
+                style={{ width: 22, height: 22, borderRadius: 4, border: '1px solid var(--color-border)', background: 'var(--color-bg)', ...lockedStyle(paused), fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >−</button>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 700, minWidth: habit.timeUnit ? 52 : 28, textAlign: 'center' }}>
+                {habit.timeUnit
+                  ? <>{fmtHabitTime(count)}<span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>/{fmtHabitTime(habit.goal ?? 0)}</span></>
+                  : <>{count}<span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>/{habit.goal}</span></>}
+              </span>
+              <button
+                disabled={paused}
+                onClick={() => onCounterChange(habit.id, habit.timeUnit ? (habit.unitAmount || 60) : 1)}
+                style={{ width: 22, height: 22, borderRadius: 4, border: '1px solid var(--color-border)', background: 'var(--color-bg)', ...lockedStyle(paused), fontSize: 13, color: 'var(--color-text-muted)', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >+</button>
+              <HabitClockButton habit={habit} disabled={paused} />
+            </div>
+            {!habit.timeUnit && habit.unit && habit.unitAmount && (
+              <span style={{ fontSize: 10, color: isDone ? 'var(--color-success)' : 'var(--color-text-faint)', fontVariantNumeric: 'tabular-nums' }}>
+                {count * habit.unitAmount}/{(habit.goal ?? 1) * habit.unitAmount}{habit.unit}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {habit.unit && habit.unitAmount && (
+              <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>
+                {habit.unitAmount}{habit.unit}
+              </span>
+            )}
+            <button
+              disabled={paused}
+              title={paused ? 'Answer the challenge first' : undefined}
+              onClick={() => onToggle(habit.id)}
+              style={{
+                width: 24, height: 24, borderRadius: 5, ...lockedStyle(paused),
+                border: checked ? '1.5px solid var(--color-success)' : '1.5px solid var(--color-border-strong)',
+                background: checked ? 'var(--color-success)' : 'var(--color-bg)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontSize: 13, color: checked ? '#fff' : 'transparent',
+              }}
+            >✓</button>
+          </div>
+        )}
+        <HabitClockBar habit={habit} total={count} style={{ flexBasis: '100%', marginTop: 0, marginLeft: 34 }} />
+      </Row>
+    );
+  }
 }
 
 // Habit controls while a challenge run is paused: still visible, so the row
@@ -2335,6 +2381,10 @@ function lockedStyle(locked: boolean): React.CSSProperties {
 // Habit rows carry their own row chrome (separator border, done-state tint), so
 // unlike the task rows the sortable node *is* the row and the grip sits inside
 // it rather than in a gutter alongside.
+function PlainHabitRow({ style, children }: { id: string; style: React.CSSProperties; children: React.ReactNode }) {
+  return <div style={style}>{children}</div>;
+}
+
 function SortableHabitRow({ id, style, children }: {
   id: string;
   style: React.CSSProperties;
@@ -4987,14 +5037,16 @@ interface HabitsContentProps {
   achievements: AchievementRow[];
   /** Per-habit streak/challenge progress, computed once in HomeState. */
   streaks: Map<string, { pastStreak: number; doneToday: boolean; daysDone: number }>;
+  /** The day card's inputs: every live habit's rules and the log of any day. */
+  dayRules: HabitDayRules[];
+  logOf: HabitLogOf;
+  today: string;
 }
 
-function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements }: HabitsContentProps) {
+function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today }: HabitsContentProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
-  const today = new Date();
-  const dayName = today.toLocaleDateString('en-US', { weekday: 'long' });
-  const dateStr = today.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_habits_done_open', true);
 
   // Habits past their end date are "closed": hidden from the list (and progress)
   // by default, revealed behind a "Show closed" link. Same filter the Today tab uses.
@@ -5013,32 +5065,17 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   // is a result, and hiding it the day after it ends is what you least want.
   const challengeHabits = liveHabits.filter(h => (h.challengeLengthDays ?? 0) > 0);
 
-  const doneCount = activeHabits.filter(h =>
-    h.kind === 'boolean' ? (habitDone[h.id] ?? false) : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1)
-  ).length;
+  const isMet = (h: HabitDef) =>
+    h.kind === 'boolean' ? (habitDone[h.id] ?? false) : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1);
+  // Met today goes under Done; a habit just met stays put a moment first, so
+  // the tick shows where it was pressed.
+  const settling = useSettlingDone(activeHabits.filter(isMet).map(h => h.id));
+  const pendingHabits = activeHabits.filter(h => !isMet(h) || settling.has(h.id));
+  const doneHabits = activeHabits.filter(h => isMet(h) && !settling.has(h.id));
 
   return (
     <div style={{ padding: '14px 14px 12px' }}>
-      <div style={{ textAlign: 'center', marginBottom: 14 }}>
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: 2 }}>
-          Today · {dayName}
-        </div>
-        <div style={{ fontSize: 14, fontWeight: 600 }}>{dateStr}</div>
-      </div>
-
-      <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '12px 14px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: 4 }}>
-            Today's progress
-          </div>
-          <div style={{ fontSize: 13, fontWeight: 500 }}>
-            {doneCount} of {activeHabits.length} habits done
-          </div>
-        </div>
-        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, lineHeight: 1, color: 'var(--color-success)' }}>
-          {doneCount}<span style={{ fontSize: 14, fontWeight: 400, color: 'var(--color-text-muted)' }}>/{activeHabits.length}</span>
-        </div>
-      </div>
+      <HabitDayCard habits={dayRules} logOf={logOf} today={today} weekStart={weekStart} />
 
       <AchievementsSection achievements={achievements} />
 
@@ -5083,15 +5120,19 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
           onDragCancel={dragGuard.onDragSettled}
           onDragEnd={(event) => {
             dragGuard.onDragSettled();
-            const next = reorderedIdsFromDrag(activeHabits.map(h => h.id), event);
-            // Closed habits are rendered in their own section below and are not
-            // part of this context, so the drop only ever reorders active ones.
+            const next = reorderedIdsFromDrag(pendingHabits.map(h => h.id), event);
+            // Done and closed habits are rendered in their own groups below and
+            // are not part of this context, so the drop only ever reorders the
+            // pending ones (HomeState folds them back into the full order).
             if (next) onReorder(next);
           }}
         >
-          <SortableContext items={activeHabits.map(h => h.id)} strategy={verticalListSortingStrategy}>
+          <SortableContext items={pendingHabits.map(h => h.id)} strategy={verticalListSortingStrategy}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {activeHabits.map(habit => {
+              {pendingHabits.length === 0 && activeHabits.length > 0 && (
+                <div style={{ fontSize: 12, color: 'var(--color-success)', textAlign: 'center', padding: '6px 0' }}>All done for today 🎉</div>
+              )}
+              {pendingHabits.map(habit => {
                 const isDone = habit.kind === 'boolean'
                   ? (habitDone[habit.id] ?? false)
                   : (habitCounters[habit.id] ?? 0) >= (habit.goal ?? 1);
@@ -5117,6 +5158,30 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
             </div>
           </SortableContext>
         </DndContext>
+
+        {doneHabits.length > 0 && (
+          <DoneToggle count={doneHabits.length} open={doneOpen} onToggle={() => setDoneOpen(v => !v)} />
+        )}
+        {doneOpen && doneHabits.map(habit => {
+          const run = challengeViews.get(habit.id);
+          return (
+            <div key={habit.id} style={{ opacity: 0.6 }}>
+              <HabitRow
+                habit={habit}
+                paused={run ? challengeNeedsDecision(run.progress) : false}
+                count={habitCounters[habit.id] ?? 0}
+                checked={habitDone[habit.id] ?? false}
+                isDone
+                streakLabel={habitStreakLabel(streaksById.get(habit.id)?.pastStreak ?? 0)}
+                onCounterChange={(delta) => onCounterChange(habit.id, delta)}
+                onToggle={() => onToggle(habit.id)}
+                onEdit={() => onEditHabit(habit)}
+                onDelete={() => onDeleteHabit(habit.id)}
+                onArchive={() => onArchiveHabit(habit.id, true)}
+              />
+            </div>
+          );
+        })}
 
         {/* Habits that left the list: Ended (past their end date) and
             Archived (put away by hand). Each folds, closed by default. */}
@@ -5161,8 +5226,6 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
           />
         ))}
       </div>
-
-      <WeekStrip habits={activeHabits} weekStart={weekStart} timezone={timezone} />
     </div>
   );
 }
@@ -5446,97 +5509,6 @@ function HabitIcon({ kind, size = 32 }: { kind: HabitIconKind; size?: number }) 
     </div>
   );
 }
-
-function WeekStrip({ habits, weekStart, timezone }: { habits: HabitDef[]; weekStart: number; timezone: string }) {
-  const today = localDate(timezone);
-  const todayDow = (new Date(today + 'T12:00:00').getDay() + 6) % 7; // 0=Mon…6=Sun
-  const daysSinceStart = (todayDow - weekStart + 7) % 7;
-
-  // Build the 7 dates of this week starting from weekStart, only up to today
-  const weekDates: string[] = [];
-  for (let i = 0; i < 7; i++) {
-    weekDates.push(localDate(timezone, i - daysSinceStart));
-  }
-
-  const cutoff = weekDates[0]!;
-  const habitIds = new Set(habits.map(h => h.id));
-
-  const records = useLiveQuery(
-    () => db.habitHistory.where('date').between(cutoff, today, true, true).toArray(),
-    [cutoff, today],
-  ) ?? [];
-
-  const recordsByDate = new Map<string, typeof records>();
-  for (const r of records) {
-    if (!habitIds.has(r.habitId)) continue;
-    if (!recordsByDate.has(r.date)) recordsByDate.set(r.date, []);
-    recordsByDate.get(r.date)!.push(r);
-  }
-
-  const habitMap = new Map(habits.map(h => [h.id, h]));
-
-  const cells = weekDates.map(date => {
-    const isFuture = date > today;
-    const dayRecords = recordsByDate.get(date) ?? [];
-    let completed = 0;
-    for (const r of dayRecords) {
-      const h = habitMap.get(r.habitId);
-      if (!h) continue;
-      if (h.kind === 'boolean' && r.done) completed++;
-      else if (h.kind === 'counter' && (r.count ?? 0) >= (h.goal ?? 1)) completed++;
-    }
-    const total = habits.length;
-    // 0 = nothing done, 1 = every habit met. Drives the cell's color intensity.
-    const ratio = isFuture || total === 0 ? 0 : completed / total;
-    return { date, label: WEEK_DAYS[(weekDates.indexOf(date) + weekStart) % 7]!, completed, total, ratio, isToday: date === today, isFuture };
-  });
-
-  const totalCompletions = cells.reduce((s, c) => s + c.completed, 0);
-  const maxCompletions = cells.filter(c => !c.isFuture).length * habits.length;
-
-  return (
-    <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '10px 12px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--color-text-muted)' }}>This week</span>
-        <span style={{ fontSize: 11, color: 'var(--color-text-faint)' }}>{totalCompletions} / {maxCompletions} completions</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
-        {cells.map(({ date, label, completed, ratio, isToday, isFuture }) => {
-          // Empty cells stay neutral; the more habits met, the stronger the green.
-          // pct scales 20% → 100% so even a single completion reads as a light tint.
-          const pct = Math.round(20 + ratio * 80);
-          const fill = ratio <= 0
-            ? 'var(--color-bg)'
-            : `color-mix(in srgb, var(--color-success) ${pct}%, transparent)`;
-          const border = ratio <= 0 ? 'var(--color-border)' : fill;
-          const textColor = ratio <= 0
-            ? 'var(--color-text-muted)'
-            : ratio >= 0.5 ? '#fff' : 'var(--color-success)';
-          return (
-            <div key={date} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
-              <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.3px', textTransform: 'uppercase', color: 'var(--color-text-faint)' }}>
-                {label}
-              </span>
-              <div style={{
-                width: '100%', aspectRatio: '1', borderRadius: 4,
-                background: fill,
-                border: `1px solid ${border}`,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 11, fontWeight: 600,
-                color: textColor,
-                boxShadow: isToday ? '0 0 0 1.5px var(--color-accent)' : 'none',
-                opacity: isFuture ? 0.35 : 1,
-              }}>
-                {!isFuture && completed > 0 ? completed : ''}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 
 // ── Habit form ────────────────────────────────────────────────────────────────
 

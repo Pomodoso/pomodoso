@@ -6,10 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AchievementsSection } from '@/components/AchievementsSection';
 import { ChallengesSection } from '@/components/ChallengesSection';
+import { DoneToggle, HabitDayCard, useSettlingDone } from '@/components/HabitDay';
 import { HabitFormModal } from '@/components/HabitFormModal';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { HabitRow } from '@/components/HabitRow';
-import { reorderSubset } from '@pomodoso/types';
+import { reorderSubset, type HabitLogOf } from '@pomodoso/types';
 
 import { toMondayFirstDow } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
@@ -22,7 +23,7 @@ import { useSettings } from '@/hooks/useSettings';
 
 export default function HabitsScreen() {
   const {
-    habits, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
+    habits, dayRules, logOf, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   } = useHabits();
   const { counts: achievementCounts } = useAchievements();
@@ -42,6 +43,18 @@ export default function HabitsScreen() {
   const [showArchived, setShowArchived] = useState(false);
   const today = useTodayDate();
   const habitTimer = useHabitTimer(today);
+  // Today's values live (a running clock counts), other days as stored.
+  const liveOf = (h: HabitWithProgress) => habitClockProps(h, habitTimer, today);
+  const dayLogOf: HabitLogOf = (id, date) => {
+    if (date !== today) return logOf(id, date);
+    const h = habits.find(x => x.id === id);
+    return h ? liveOf(h) : undefined;
+  };
+  // Met today goes under Done, after a moment where the tick shows in place.
+  const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done).map(h => h.id));
+  const pendingHabits = activeHabits.filter(h => !liveOf(h).done || settling.has(h.id));
+  const doneHabits = activeHabits.filter(h => liveOf(h).done && !settling.has(h.id));
+  const [showDone, setShowDone] = useState(true);
 
   function openCreate(): void {
     setEditingHabit(null);
@@ -63,6 +76,8 @@ export default function HabitsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        <HabitDayCard habits={dayRules} logOf={dayLogOf} today={today} weekStart={settings.weekStart} />
+
         <AchievementsSection counts={achievementCounts} />
 
         <ChallengesSection
@@ -78,10 +93,10 @@ export default function HabitsScreen() {
 
         <ReorderableSection
           title="Today"
-          items={activeHabits}
+          items={pendingHabits}
           keyOf={h => h.id}
-          // Closed habits are off this list, so the drop is re-slotted into
-          // the full order before it's saved, or they'd fall out of it.
+          // Done and closed habits are off this list, so the drop is re-slotted
+          // into the full order before it's saved, or they'd fall out of it.
           onReorder={ids => reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
           headerRight={
             <Pressable
@@ -121,6 +136,40 @@ export default function HabitsScreen() {
             );
           }}
         />
+
+        {pendingHabits.length === 0 && activeHabits.length > 0 && (
+          <Text style={styles.allDone}>All done for today 🎉</Text>
+        )}
+
+        {doneHabits.length > 0 && (
+          <DoneToggle count={doneHabits.length} open={showDone} onToggle={() => setShowDone(v => !v)} />
+        )}
+        {showDone && doneHabits.map(habit => {
+          const live = liveOf(habit);
+          return (
+            <View key={habit.id} style={styles.doneRow}>
+              <HabitRow
+                icon={habit.icon as ComponentProps<typeof Ionicons>['name']}
+                name={habit.name}
+                streakLabel={habit.streakLabel}
+                days={habit.days}
+                kind={habit.kind}
+                done={live.done}
+                count={live.count}
+                clock={live.clock}
+                goal={habit.goal}
+                timeUnit={habit.timeUnit}
+                unitAmount={habit.unitAmount}
+                weekFilled={habit.weekFilled}
+                todayIndex={toMondayFirstDow(new Date())}
+                onPress={() => openEdit(habit)}
+                onToggle={() => toggleHabit(habit.id)}
+                onIncrement={delta => incrementHabit(habit.id, delta)}
+                paused={habit.paused}
+              />
+            </View>
+          );
+        })}
 
         {closedHabits.length > 0 && (
           <GroupToggle label="Ended" count={closedHabits.length} open={showClosed} onToggle={() => setShowClosed(v => !v)} />
@@ -234,6 +283,8 @@ const styles = StyleSheet.create({
   pinButtonActive: { borderColor: colors.accent },
   pinButtonText: { fontSize: 10, fontWeight: '400', color: colors.textTertiary },
   pinButtonTextActive: { fontWeight: '600', color: colors.accent },
+  allDone: { fontSize: 13, color: colors.success, textAlign: 'center', paddingVertical: 8 },
+  doneRow: { opacity: 0.6 },
   groupToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, marginTop: 6 },
   groupToggleText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', color: colors.textTertiary },
 });

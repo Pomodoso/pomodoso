@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ComponentProps } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { reorderSubset } from '@pomodoso/types';
+import { reorderSubset, perfectDayStreak, type HabitLogOf } from '@pomodoso/types';
 
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
@@ -14,6 +15,7 @@ import { ProjectPicker } from '@/components/ProjectPicker';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
 import { HabitClockBar } from '@/components/HabitClockBar';
 import { HabitControl } from '@/components/HabitControl';
+import { DoneToggle, HabitStreak, HabitWeek, useSettlingDone } from '@/components/HabitDay';
 import { habitClockProps, useHabitTimer } from '@/hooks/useHabitTimer';
 import { StartModePicker } from '@/components/StartModePicker';
 import { StatusPicker } from '@/components/StatusPicker';
@@ -48,7 +50,7 @@ export default function HomeScreen() {
   // intoToday: a task added from this screen belongs on this screen.
   const addTaskSheet = useAddTask({ intoToday: true });
   const {
-    habits, toggleHabit, incrementHabit, reorderHabits,
+    habits, dayRules, logOf, toggleHabit, incrementHabit, reorderHabits,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   } = useHabits();
   const { meetings } = useMeetings();
@@ -93,6 +95,19 @@ export default function HomeScreen() {
   const projectById = new Map(projects.map(p => [p.id, p]));
   const today = useTodayDate();
   const habitTimer = useHabitTimer(today);
+  // Habits on Home: the week's circles, the streak, and today's habits with the
+  // ones already met folded under Done (after a moment showing the tick).
+  const todaysHabits = habits.filter(h => h.scheduledToday);
+  const liveOf = (h: (typeof habits)[number]) => habitClockProps(h, habitTimer, today);
+  const dayLogOf: HabitLogOf = (id, date) => {
+    if (date !== today) return logOf(id, date);
+    const h = habits.find(x => x.id === id);
+    return h ? liveOf(h) : undefined;
+  };
+  const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done).map(h => h.id));
+  const pendingHabits = todaysHabits.filter(h => !liveOf(h).done || habitSettling.has(h.id));
+  const doneHabits = todaysHabits.filter(h => liveOf(h).done && !habitSettling.has(h.id));
+  const [showDoneHabits, setShowDoneHabits] = useState(false);
   // isPriority/isToday tasks stay in Today for the rest of the day they were
   // resolved on (matches extension's HomeState.tsx completedToday rule) —
   // marking one done/cancelled shouldn't make it vanish immediately.
@@ -111,6 +126,47 @@ export default function HomeScreen() {
   const isBreak = display.kind === 'short_break' || display.kind === 'long_break';
   const timeLabel = display.status === 'idle' ? formatTime(0) : formatTime(isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0));
   const ringColor = display.status === 'idle' ? colors.accent : isBreak ? colors.break : isStopwatch ? colors.success : colors.accent;
+
+  /** One of today's habits on Home; long-press picks it up to move (pending ones only). */
+  function renderHomeHabit(habit: (typeof habits)[number], startReorder?: () => void): React.JSX.Element {
+    const live = habitClockProps(habit, habitTimer, today);
+    return (
+      <View style={[styles.habitCard, habit.paused && styles.habitRowPaused]}>
+        <View style={styles.habitRow}>
+          <View style={[styles.habitIcon, !live.done && styles.habitIconPending]}>
+            <Ionicons
+              name={habit.icon as ComponentProps<typeof Ionicons>['name']}
+              size={18}
+              color={live.done ? colors.success : colors.textTertiary}
+            />
+          </View>
+          <Pressable style={styles.habitNameBlock} onLongPress={startReorder}>
+            <Text style={styles.habitName}>{habit.name}</Text>
+            {habit.paused && <Text style={styles.habitPaused}>⚠ Challenge paused</Text>}
+            {habit.kind === 'counter' && !habit.timeUnit && habit.unit && habit.unitAmount && (
+              <Text style={styles.habitSubtext}>
+                {habit.count * habit.unitAmount}/{(habit.goal ?? 0) * habit.unitAmount}
+                {habit.unit}
+              </Text>
+            )}
+          </Pressable>
+          <HabitControl
+            kind={habit.kind}
+            done={live.done}
+            count={live.count}
+            clock={live.clock}
+            goal={habit.goal}
+            timeUnit={habit.timeUnit}
+            unitAmount={habit.unitAmount}
+            onToggle={() => toggleHabit(habit.id)}
+            onIncrement={delta => incrementHabit(habit.id, delta)}
+            disabled={habit.paused}
+          />
+        </View>
+        {live.clock?.running && <HabitClockBar total={live.count} goal={habit.goal ?? 0} onStop={live.clock.onPress} />}
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -315,54 +371,31 @@ export default function HomeScreen() {
           <>
             <ReorderableSection
               title="Habits today"
-              items={habits.filter(h => h.scheduledToday)}
+              items={pendingHabits}
               keyOf={h => h.id}
-              // Today shows only the habits scheduled for today, so the drop
-              // has to be re-slotted into the full list before it is saved —
-              // otherwise the ones not scheduled today would fall out of the
-              // order entirely. Habits are user-global, so this order is the
-              // same in every workspace and under "All".
+              // Today shows only the habits scheduled for today and not yet
+              // met, so the drop has to be re-slotted into the full list before
+              // it is saved — otherwise the rest would fall out of the order
+              // entirely. Habits are user-global, so this order is the same in
+              // every workspace and under "All".
               onReorder={ids => reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
-              renderItem={(habit, r) => {
-                const live = habitClockProps(habit, habitTimer, today);
-                return (
-                  <View style={[styles.habitCard, habit.paused && styles.habitRowPaused]}>
-                    <View style={styles.habitRow}>
-                      <View style={[styles.habitIcon, !live.done && styles.habitIconPending]}>
-                        <Ionicons
-                          name={habit.icon as ComponentProps<typeof Ionicons>['name']}
-                          size={18}
-                          color={live.done ? colors.success : colors.textTertiary}
-                        />
-                      </View>
-                      <Pressable style={styles.habitNameBlock} onLongPress={r.startReorder}>
-                        <Text style={styles.habitName}>{habit.name}</Text>
-                        {habit.paused && <Text style={styles.habitPaused}>⚠ Challenge paused</Text>}
-                        {habit.kind === 'counter' && !habit.timeUnit && habit.unit && habit.unitAmount && (
-                          <Text style={styles.habitSubtext}>
-                            {habit.count * habit.unitAmount}/{(habit.goal ?? 0) * habit.unitAmount}
-                            {habit.unit}
-                          </Text>
-                        )}
-                      </Pressable>
-                      <HabitControl
-                        kind={habit.kind}
-                        done={live.done}
-                        count={live.count}
-                        clock={live.clock}
-                        goal={habit.goal}
-                        timeUnit={habit.timeUnit}
-                        unitAmount={habit.unitAmount}
-                        onToggle={() => toggleHabit(habit.id)}
-                        onIncrement={delta => incrementHabit(habit.id, delta)}
-                        disabled={habit.paused}
-                      />
-                    </View>
-                    {live.clock?.running && <HabitClockBar total={live.count} goal={habit.goal ?? 0} onStop={live.clock.onPress} />}
-                  </View>
-                );
-              }}
+              headerRight={<HabitStreak days={perfectDayStreak(dayRules, dayLogOf, today)} compact />}
+              subheader={
+                <View style={styles.habitWeek}>
+                  <HabitWeek habits={dayRules} logOf={dayLogOf} today={today} weekStart={settings.weekStart} size={28} />
+                </View>
+              }
+              renderItem={(habit, r) => renderHomeHabit(habit, r.startReorder)}
             />
+            {pendingHabits.length === 0 && todaysHabits.length > 0 && (
+              <Text style={styles.habitsAllDone}>All done for today 🎉</Text>
+            )}
+            {doneHabits.length > 0 && (
+              <DoneToggle count={doneHabits.length} open={showDoneHabits} onToggle={() => setShowDoneHabits(v => !v)} />
+            )}
+            {showDoneHabits && doneHabits.map(habit => (
+              <View key={habit.id} style={styles.habitDone}>{renderHomeHabit(habit)}</View>
+            ))}
           </>
         )}
 
@@ -439,6 +472,9 @@ const styles = StyleSheet.create({
   // 100, not 24: the add button floats over the bottom of this list, and the
   // last row has to be reachable underneath it. Matches the Tasks screen.
   scroll: { paddingHorizontal: 20, paddingBottom: 100 },
+  habitWeek: { paddingVertical: 8, marginBottom: 4 },
+  habitsAllDone: { fontSize: 13, color: colors.success, textAlign: 'center', paddingVertical: 8 },
+  habitDone: { opacity: 0.6 },
   habitRowPaused: { backgroundColor: colors.warningSoft, borderRadius: 10 },
   habitPaused: { fontSize: 12, fontWeight: '600', color: colors.warning, marginTop: 1 },
   timerBlock: { alignItems: 'center', paddingVertical: 12 },

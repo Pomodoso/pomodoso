@@ -25,6 +25,8 @@ interface ReorderableSectionProps<T> {
   };
   /** Extra controls for the header row, shown when not reordering. */
   headerRight?: ReactNode;
+  /** Shown between the header and the rows (Home's habit week). */
+  subheader?: ReactNode;
   /** Rows only move within their group: a task's workspace, under "All
    *  workspaces", whose lists each keep their own order. */
   groupOf?: (item: T) => string;
@@ -52,6 +54,7 @@ export function ReorderableSection<T>({
   renderItem,
   promote,
   headerRight,
+  subheader,
   groupOf,
 }: ReorderableSectionProps<T>) {
   const [editing, setEditing] = useState(false);
@@ -105,6 +108,7 @@ export function ReorderableSection<T>({
           )}
         </View>
       </View>
+      {subheader}
 
       {items.map((item, index) => (
         <View key={keyOf(item)} style={editing ? [styles.editingRow, picked === keyOf(item) && styles.pickedRow] : undefined}>

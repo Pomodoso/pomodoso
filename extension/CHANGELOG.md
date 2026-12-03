@@ -8,6 +8,11 @@
 - **Publish an app you installed from a file** — In the app's settings, **Publish this app** opens your dashboard with its file ready in the publish form: pick public or private and publish. Your entries stay in the extension. The dashboard's Installed list has the same **Publish** button.
 - **The web knows what you installed** — In the web dashboard, **Published by you** shows Installed (or Update) for apps already in this extension, instead of always Install.
 
+### Habits
+
+- **Your day at a glance** — Habits opens with a Today card: how many are done, your streak of days with every habit done, and the week as circles that fill a slice per habit and turn into a green check when the day is complete.
+- **Done moves down** — A habit you finish shows its tick for a moment, then moves under **Done (n)**, so what's left is on top. On Today, the habit section shows the week's circles and the streak, and folds Done away.
+
 ## v1.4.3
 
 ### Apps

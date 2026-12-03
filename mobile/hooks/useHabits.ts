@@ -14,7 +14,7 @@ import {
   habitClosed,
   habitStreakLabel,
 } from '@pomodoso/types';
-import type { ChallengeProgress, ChallengeState } from '@pomodoso/types';
+import type { ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
 
@@ -568,8 +568,23 @@ export function useHabits() {
     triggerSync();
   }
 
+  // The day card and week circles (components/HabitDay): every live habit,
+  // ended ones included (they count on the days they were active), and any
+  // day's stored log. Screens put today's live clock on top.
+  const dayRules: HabitDayRules[] = (habitRows ?? [])
+    .filter(h => !h.archivedAt)
+    .map(h => ({
+      id: h.id,
+      kind: h.kind,
+      goal: h.goal,
+      days: parseDays(h.days),
+      createdOn: Number.isNaN(Date.parse(h.createdAt)) ? null : new Date(h.createdAt).toLocaleDateString('en-CA'),
+      endDate: h.endDate,
+    }));
+  const logOf: HabitLogOf = (id, date) => rowsByHabit.get(id)?.get(date);
+
   return {
-    habits: merged, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
+    habits: merged, dayRules, logOf, toggleHabit, incrementHabit, addHabit, updateHabit, removeHabit, reorderHabits, archiveHabit,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,
   };
 }
