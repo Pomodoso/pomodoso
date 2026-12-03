@@ -116,7 +116,8 @@ export default function HomeScreen() {
   // Challenges sit inside the habit section like Done: folded, unless a run
   // waits on an answer (keep going or start over), which opens them.
   const challengeHabits = habits.filter(h => (h.challengeLengthDays ?? 0) > 0 && !h.archived);
-  const challengesNeedYou = challengeHabits.filter(h => h.paused).length;
+  // Until the history has loaded every run looks like it missed its past days.
+  const challengesNeedYou = habitsReady ? challengeHabits.filter(h => h.paused).length : 0;
   const [showChallenges, setShowChallenges] = useState(challengesNeedYou > 0);
   useEffect(() => {
     if (challengesNeedYou > 0) setShowChallenges(true);

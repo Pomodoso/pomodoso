@@ -318,7 +318,8 @@ export function HomeState({
   // Memoized, unlike most derived values in this component: HomeState re-renders
   // every second while a timer runs, and this walks every habit log row there
   // is. The rest of the derived data here is O(today).
-  const allHabitHistory: HabitHistoryRow[] = useLiveQuery(() => db.habitHistory.toArray(), []) ?? [];
+  const allHabitHistoryLive = useLiveQuery(() => db.habitHistory.toArray(), []);
+  const allHabitHistory: HabitHistoryRow[] = allHabitHistoryLive ?? [];
   const habitHistoryByHabit = useMemo(() => {
     const byHabit = new Map<string, Map<string, HabitHistoryRow>>();
     for (const r of allHabitHistory) {
@@ -375,6 +376,9 @@ export function HomeState({
   const todayHabitRecords: HabitHistoryRow[] = todayHabitRecordsLive ?? [];
   // Habits and today's log loaded: before that, nothing was "just" ticked.
   const habitDataReady = habitsLive !== undefined && todayHabitRecordsLive !== undefined;
+  // Challenge runs read the whole history: until it's here, every run looks
+  // like it missed its past days.
+  const habitHistoryReady = habitDataReady && allHabitHistoryLive !== undefined;
   const completedToday = useLiveQuery(
     () => db.tasks
       .filter(t => !t.deletedAt && (t.status === 'done' || t.status === 'cancelled') && t.updatedAt.slice(0, 10) === today)
@@ -1597,6 +1601,7 @@ export function HomeState({
                 open={habitsOpenInToday}
                 onToggleOpen={() => setHabitsOpenInToday(o => !o)}
                 challengeActions={challengeActions}
+                historyReady={habitHistoryReady}
                 // Challenges sit inside the habit section, folded like Done.
                 {...(showChallengesInToday ? { challenges: challengeHabits } : {})}
               />
@@ -2177,7 +2182,7 @@ function TodayMeetingRow({ meeting, timezone, onStart, onSelect }: {
 
 function TodayHabits({
   habits, habitCounters, habitDone, weekStart, timezone, onCounterChange, onToggle, onReorder,
-  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today, streak, ready, runningHabitId, challenges,
+  challengeViews, challengeActions, open, onToggleOpen, dayRules, logOf, today, streak, ready, runningHabitId, challenges, historyReady,
 }: {
   /** The challenge runs, shown as a folding group under the habits (like
    *  Done). Folded unless a run waits on a decision. */
@@ -2203,10 +2208,12 @@ function TodayHabits({
   onToggle: (id: string) => void;
   onReorder: (orderedIds: string[]) => void;
   challengeViews: Map<string, ChallengeView>;
-  /** Only passed when the Challenges section isn't also in Today. With both on
-   *  screen the same two buttons would sit twice within a hundred pixels, so
-   *  the row flags the run and the card below holds the decision. */
+  /** Keep going / Start over on a paused habit's row. Shown only while the
+   *  challenge cards below are folded (`rowActions`): with both on screen the
+   *  same two buttons would sit twice within a hundred pixels. */
   challengeActions?: ChallengeActions;
+  /** The whole habit history has loaded: challenge runs can be judged. */
+  historyReady: boolean;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
@@ -2222,7 +2229,7 @@ function TodayHabits({
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
   // Challenges start folded, and open by themselves when a run needs an answer
   // (keep going or start over): that's the one thing on them that can't wait.
-  const needsYou = (challenges ?? []).filter(h => {
+  const needsYou = !historyReady ? 0 : (challenges ?? []).filter(h => {
     const v = challengeViews.get(h.id);
     return v ? challengeNeedsDecision(v.progress) : false;
   }).length;
@@ -2244,7 +2251,14 @@ function TodayHabits({
   );
   return (
     <div style={{ padding: '12px 14px 0' }}>
-      <TodaySectionHeader label="Habits" open={open} onToggle={onToggleOpen} summary={`${doneCount} / ${habits.length} done`} right={badge} />
+      <TodaySectionHeader
+        label="Habits"
+        open={open}
+        onToggle={onToggleOpen}
+        // Folded, a run waiting on a decision still says so: it's inside.
+        summary={<>{doneCount} / {habits.length} done{needsYou > 0 ? <span style={{ color: 'var(--color-warning)' }}> · {needsYou} challenge{needsYou === 1 ? '' : 's'} need{needsYou === 1 ? 's' : ''} you</span> : null}</>}
+        right={badge}
+      />
       {open && (
       <div style={{
         background: 'var(--color-surface)',
