@@ -387,7 +387,7 @@ The latest item of a collection matching `where` (the book you are reading), by 
 
 ### `list`
 
-The records of a collection matching `where` as rows (the open boards), each opening its screen (`opens`, a view with `of`), with an optional `badge` per row (a value that reads the row as `$record`: its cards done) and `badge_of` (what the badge is out of, shown as 3/5), and an optional `more` row opening another view of the app. Takes the whole row on Today.
+The records of a collection matching `where` as rows (the open boards), each opening its screen (`opens`, a view with `of`), with an optional `badge` per row (a value that reads the row as `$record`: its cards done) and `badge_of` (what the badge is out of, shown as 3/5), and an optional `more` row opening another view of the app. Rows follow the order of the app's own `list` of that collection (the one whose `filter` is this `where`, else a `sort: manual` one, else the first; newest first when there's none), so boards dragged into an order keep it on Today. Takes the whole row on Today.
 
   - `label` (required): text
   - `collection` (required): key

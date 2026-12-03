@@ -127,6 +127,58 @@ export function sortByPosition<T extends { id: string; created_at: string; data:
   });
 }
 
+/** How a list or board orders its records: by a field, or `manual`. */
+export type RecordSort = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
+
+/** A record's value of a field as the views read it (to sort, filter, group or show): built-in timestamps, then data, then the field's default. */
+export function recordSortValue(c: PluginCollection, r: PluginRecord, key: string): unknown {
+  if (key === 'created_at') return r.created_at;
+  if (key === 'updated_at') return r.updated_at;
+  // Built in only for the kind that owns them: an item may declare its own `day`.
+  if (key === 'occurred_at' && c.kind === 'event') return r.occurred_at ?? undefined;
+  if (key === 'day' && c.kind === 'daily') return r.day ?? undefined;
+  const v = r.data[key];
+  return v !== undefined ? v : c.fields.find((f) => f.key === key)?.default;
+}
+
+/** Records in a list's order: manual, by a field, or newest first when none is given. */
+export function sortRecords(c: PluginCollection, rows: readonly PluginRecord[], sort: RecordSort): PluginRecord[] {
+  if (sort === 'manual') return sortByPosition(rows);
+  const field = sort?.field ?? 'created_at';
+  const dir = (sort?.order ?? (sort ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
+  const key = (r: PluginRecord): string | number => {
+    const v = recordSortValue(c, r, field);
+    return typeof v === 'number' ? v : typeof v === 'string' ? v.toLowerCase() : '';
+  };
+  return [...rows].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    // Ties by id, so every client puts equal rows in the same order.
+    return x < y ? -dir : x > y ? dir : a.id.localeCompare(b.id);
+  });
+}
+
+/** Same `where`, whatever the key order. */
+function sameWhere(a: Where | undefined, b: Where | undefined): boolean {
+  const norm = (w: Where | undefined): string => JSON.stringify(Object.keys(w ?? {}).sort().map((k) => [k, (w as Record<string, unknown>)[k]]));
+  return norm(a) === norm(b);
+}
+
+/**
+ * The order a Today `list` widget shows its records in: the one the app's own
+ * list of that collection uses, so a board dragged to the top in the app is on
+ * top on Today too. The list showing the same records (its `filter` is the
+ * widget's `where`) wins; else a manual one (its order is the one the user
+ * chose); else the first. No list of the collection: newest first, a list's
+ * default, so every client shows the same rows in the same order.
+ */
+export function todayListSort(manifest: PluginManifest, collection: string, where?: Where): RecordSort {
+  const lists = manifest.views.flatMap((v) => v.blocks).flatMap((b) => (b.type === 'list' && b.collection === collection ? [b] : []));
+  const same = lists.find((b) => sameWhere(b.filter, where));
+  if (same) return same.sort;
+  return lists.find((b) => b.sort === 'manual')?.sort ?? lists[0]?.sort;
+}
+
 /**
  * Where a dragged record would land among records shown top to bottom, by the
  * pointer's height: the slot before the first record whose middle is below it,

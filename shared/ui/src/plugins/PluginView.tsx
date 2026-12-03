@@ -10,7 +10,8 @@ import {
   positionChanges,
   recordTitle,
   dropSlot,
-  sortByPosition,
+  sortRecords,
+  recordSortValue,
   templateFormat,
   POSITION_KEY,
   type PluginBlock,
@@ -142,16 +143,7 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
   );
 }
 
-/** A record's field, or the field's default when the record predates it (as the evaluator reads it). */
-function recordValue(c: PluginCollection, r: PluginRecord, key: string): unknown {
-  if (key === 'created_at') return r.created_at;
-  if (key === 'updated_at') return r.updated_at;
-  // Built in only for the kind that owns them: an item may declare its own `day`.
-  if (key === 'occurred_at' && c.kind === 'event') return r.occurred_at ?? undefined;
-  if (key === 'day' && c.kind === 'daily') return r.day ?? undefined;
-  const v = r.data[key];
-  return v !== undefined ? v : c.fields.find((f) => f.key === key)?.default;
-}
+const recordValue = recordSortValue;
 
 /** A tag-like value as a list: tags and multiselects are lists, a select is one string. */
 function valuesOf(v: unknown): string[] {
@@ -486,23 +478,6 @@ function displayValue(ctx: BlockCtx, c: PluginCollection, key: string, r: Plugin
     return target ? recordTitle(ctx.manifest, target) : 'Deleted';
   }
   return ctx.stat(v as PluginValue);
-}
-
-type SortSpec = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
-
-function sortRecords(c: PluginCollection, rows: PluginRecord[], sort: SortSpec): PluginRecord[] {
-  if (sort === 'manual') return sortByPosition(rows);
-  const field = sort?.field ?? 'created_at';
-  const dir = (sort?.order ?? (sort ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
-  const key = (r: PluginRecord): string | number => {
-    const v = recordValue(c, r, field);
-    return typeof v === 'number' ? v : typeof v === 'string' ? v.toLowerCase() : '';
-  };
-  return [...rows].sort((a, b) => {
-    const x = key(a);
-    const y = key(b);
-    return x < y ? -dir : x > y ? dir : 0;
-  });
 }
 
 /**
