@@ -7,6 +7,8 @@ pub struct Config {
     pub supabase_url: String,
     pub port: u16,
     pub frontend_url: String,
+    // Keep pairing dark until limited sync and both MCP transports are ready.
+    pub agents_enabled: bool,
 
     // Optional — legacy HS256 fallback for local dev without JWKS
     pub supabase_jwt_secret: Option<String>,
@@ -42,6 +44,7 @@ impl Config {
                 .context("PORT must be a number")?,
             frontend_url: std::env::var("FRONTEND_URL")
                 .unwrap_or_else(|_| "http://localhost:5173".into()),
+            agents_enabled: std::env::var("AGENTS_ENABLED").is_ok_and(|value| value == "true"),
 
             stripe_secret_key: std::env::var("STRIPE_SECRET_KEY").ok(),
             stripe_webhook_secret: std::env::var("STRIPE_WEBHOOK_SECRET").ok(),

@@ -88,7 +88,13 @@ async fn main() -> anyhow::Result<()> {
 
     let auth = axum_middleware::from_fn_with_state(state.clone(), middleware::auth::require_auth);
 
+    let agents = if state.config.agents_enabled {
+        routes::agents::router(state.clone())
+    } else {
+        Router::new()
+    };
     let app = Router::new()
+        .merge(agents)
         // Public routes — no auth
         .route("/health", get(routes::health::health))
         // Plugin directory: browsing is public, like the web directory.

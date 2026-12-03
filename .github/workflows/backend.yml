@@ -15,6 +15,16 @@ jobs:
       # Compile-time SQL verification uses the committed .sqlx cache — no DB needed.
       SQLX_OFFLINE: "true"
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: pairing-test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 3s --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +44,11 @@ jobs:
 
       - name: test
         run: cargo test
+
+      - name: Pairing integration test
+        env:
+          DATABASE_URL: postgres://postgres:pairing-test@localhost:5432/postgres
+        run: cargo test pairing_lifecycle -- --ignored
 
   docker:
     runs-on: ubuntu-latest
