@@ -23,10 +23,7 @@ export function SyncChoiceDialog() {
     try {
       await resolveSyncChoiceAndSync(pending.scope, choice);
     } catch (err) {
-      // The choice is recorded before the sync runs, so a failure here is a
-      // failed first sync, not an unanswered question — the automatic
-      // triggers will retry.
-      setError(err instanceof Error ? err.message : 'Sync failed — it will retry automatically.');
+      setError(err instanceof Error ? err.message : 'Could not complete sync.');
     } finally {
       setBusy(null);
     }

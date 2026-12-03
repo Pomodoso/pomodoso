@@ -5,7 +5,7 @@ import { db } from '@/db/client';
 import { forgetHabitClock } from '@/hooks/useHabitTimer';
 import { cancelScheduledNotification } from '@/notifications';
 import { hasUserData } from '@/utils/seed';
-import { habits, habitHistory, meeting, plugin, pluginRecord, pomodoroSession, project, settings, task, taskOrder, timerPrefs, workspace, SEED_IDS_KEY, WELCOME_SEEN_KEY } from '@/db/schema';
+import { achievements, habits, habitHistory, meeting, plugin, pluginRecord, pomodoroSession, project, settings, task, taskOrder, timerPrefs, workspace, SEED_IDS_KEY, WELCOME_SEEN_KEY } from '@/db/schema';
 
 // What happens the first time an account signs in on a device that already
 // has data of its own.
@@ -132,32 +132,36 @@ export function needsSyncChoice(scope: string): boolean {
  *  That's the honest outcome — the session is local data and the user chose
  *  to discard local data — and it leaves nothing dangling, which keeping the
  *  row while deleting its task would not. */
-export function discardLocalData(): void {
-  // A running habit clock goes with the habits it ran on. Its goal alert is
-  // cancelled after the deletes below, like a restore does.
-  const clockNotification = forgetHabitClock();
-  db.delete(task).run();
-  db.delete(project).run();
-  db.delete(workspace).run();
-  db.delete(habits).run();
-  db.delete(habitHistory).run();
-  db.delete(pomodoroSession).run();
-  db.delete(meeting).run();
-  db.delete(taskOrder).run();
-  db.delete(pluginRecord).run();
-  db.delete(plugin).run();
-  db.delete(timerPrefs).run();
-  // `can_sync` survives alongside device_id. It describes the account that is
-  // signing in, not the data being abandoned, and wiping it here would leave
-  // syncNow() bailing out immediately after the user chose "use my account
-  // only" — the one path where a sync absolutely has to follow.
-  // The seed registry and welcome flag survive too: they record that this
-  // install already had its demo and its welcome. Without them the next
-  // launch re-seeds the demo into whatever table the account left empty.
-  db.delete(settings)
-    .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY])))
-    .run();
+export function replaceLocalData(applySnapshot: () => void): void {
+  // All statements in this callback (including applySnapshot's existing
+  // sync writers) run synchronously on the same Expo SQLite connection.
+  // Network or notification APIs must stay outside the transaction.
+  const active = db.select({ id: pomodoroSession.notificationId }).from(pomodoroSession)
+    .where(inArray(pomodoroSession.status, ['active', 'paused'])).all();
+  const clockNotification = db.transaction(tx => {
+    const notification = forgetHabitClock();
+    tx.delete(task).run();
+    tx.delete(project).run();
+    tx.delete(workspace).run();
+    tx.delete(habits).run();
+    tx.delete(habitHistory).run();
+    tx.delete(achievements).run();
+    tx.delete(pomodoroSession).run();
+    tx.delete(meeting).run();
+    tx.delete(taskOrder).run();
+    tx.delete(pluginRecord).run();
+    tx.delete(plugin).run();
+    tx.delete(timerPrefs).run();
+    // Sync capability and seed registry describe this install, not the data
+    // being abandoned. Keep them so sync resumes without re-seeding demos.
+    tx.delete(settings)
+      .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY])))
+      .run();
+    applySnapshot();
+    return notification;
+  });
   void cancelScheduledNotification(clockNotification);
+  for (const { id } of active) void cancelScheduledNotification(id);
 }
 
 // ─── Prompting ────────────────────────────────────────────────────────────────

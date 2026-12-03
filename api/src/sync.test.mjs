@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { admitAgentSync, pullEntities, pushEntities } from './sync.ts';
+import { admitAgentSync, hasReplaceableSyncContent, pullEntities, pushEntities } from './sync.ts';
 
 const DEVICE = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -48,6 +48,19 @@ test('never acknowledges a failed final pull, then acknowledges only after a suc
     ['GET', '/agents/sync'], ['persist'],
     ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT }],
   ]);
+});
+
+test('returns no replacement for empty accounts, metadata, tombstones, or a drain', () => {
+  const server_time = '2026-12-03T00:00:00Z';
+  const workspace = { table: 'workspace', id: 'ws', deleted_at: null, data: {} };
+  const setting = { table: 'user_setting', id: 'pref', deleted_at: null, data: {} };
+  const task = { table: 'task', id: 'task', deleted_at: null, data: { workspace_id: 'ws', title: 'Focus' } };
+  for (const entities of [[], [workspace], [workspace, setting], [task], [workspace, { ...task, deleted_at: server_time }]]) {
+    assert.equal(hasReplaceableSyncContent({ entities, server_time }), false);
+  }
+  assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time }), true);
+  assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time, drain_receipt: RECEIPT }), false);
+  assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time: 'unknown' }), false);
 });
 
 test('never writes or pulls from a closed grant or another device’s slot', async () => {

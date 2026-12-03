@@ -26,6 +26,22 @@ export interface PullResponse {
   drain_receipt?: UUID;
 }
 
+/** A replacement needs usable data, not just cursor metadata, tombstones, a
+ *  settings beacon, or an empty default workspace. Be conservative about
+ *  content older clients might ignore. Never replace from a final drain. */
+export function hasReplaceableSyncContent(snapshot: PullResponse): boolean {
+  if (snapshot.drain_receipt || !Number.isFinite(Date.parse(snapshot.server_time)) || !Array.isArray(snapshot.entities)) return false;
+  const live = snapshot.entities.filter(row => row?.deleted_at === null && row.data);
+  const workspaces = new Set(live.filter(row => row.table === 'workspace').map(row => row.id));
+  if (workspaces.size === 0) return false;
+  return live.some(row => {
+    if (row.table === 'habit') return typeof row.data.name === 'string';
+    if (!workspaces.has(String(row.data.workspace_id ?? ''))) return false;
+    if (row.table === 'project') return typeof row.data.name === 'string';
+    return (row.table === 'task' || row.table === 'meeting') && typeof row.data.title === 'string';
+  });
+}
+
 export interface AgentSyncState {
   phase: 'active' | 'draining' | 'off';
   device_id: UUID | null;
