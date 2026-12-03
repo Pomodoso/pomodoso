@@ -72,6 +72,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .layer(DefaultBodyLimit::max(4096))
         .merge(super::agent_tasks::router())
+        .merge(super::agent_time::router())
 }
 
 // Anonymous endpoints share a per-process budget without collecting caller IPs.
@@ -480,7 +481,7 @@ mod tests {
         let pair_path = format!("/agents/pair/{pair_id}");
         let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
-        let approved = json!({"code": data["code"], "scopes": ["tasks:read", "tasks:write"], "consent_to_sync": true});
+        let approved = json!({"code": data["code"], "scopes": ["tasks:read", "tasks:write", "time:write"], "consent_to_sync": true});
         server
             .get(&pair_path)
             .await
@@ -550,7 +551,7 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read", "tasks:write"], "uses_per_day": 10}));
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", owner)
@@ -713,6 +714,30 @@ mod tests {
             task["data"]["extra"],
             json!({"links":["https://example.com/"]})
         );
+        let task_id = task["id"].as_str().unwrap().parse().unwrap();
+        check_time_entries(&server, &pool, *owner_id, *other_id, task_id, &agent_bearer).await;
+        let times = server
+            .get(&format!("/sync/pull?since={since}"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        times.assert_status_ok();
+        let times = times.json::<serde_json::Value>();
+        let mut durations: Vec<i64> = times["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entity| entity["table"] == "pomodoro_session")
+            .map(|entity| {
+                assert_eq!(entity["data"]["task_id"], task["id"]);
+                assert_eq!(entity["data"]["mode"], "stopwatch");
+                assert_eq!(entity["data"]["kind"], "focus");
+                assert_eq!(entity["data"]["status"], "completed");
+                entity["data"]["duration_seconds"].as_i64().unwrap()
+            })
+            .collect();
+        durations.sort_unstable();
+        assert_eq!(durations, [300, 540]);
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -835,6 +860,78 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_time_entries(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let path = format!("/agent/v1/tasks/{task}/time");
+        let a = json!({"id": Uuid::new_v4(), "duration_seconds": 300});
+        let b = json!({"id": Uuid::new_v4(), "duration_seconds": 540, "started_at": "2020-01-03T12:00:00.123456789Z"});
+        let foreign: Uuid = sqlx::query_scalar("SELECT id FROM task WHERE title = 'Private' AND workspace_id IN (SELECT id FROM workspace WHERE owner_id = $1)")
+            .bind(other).fetch_one(pool).await.unwrap();
+        server
+            .post(&format!("/agent/v1/tasks/{foreign}/time"))
+            .add_header("authorization", token)
+            .json(&a)
+            .await
+            .assert_status_not_found();
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&a)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 4}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        for invalid in [
+            json!({"id": Uuid::new_v4(), "duration_seconds": 0}),
+            json!({"id": Uuid::new_v4(), "duration_seconds": 300, "started_at": Utc::now() + chrono::Duration::days(1)}),
+        ] {
+            server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(&invalid)
+                .await
+                .assert_status(StatusCode::BAD_REQUEST);
+        }
+        for entry in [&a, &b] {
+            let response = server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(entry)
+                .await;
+            response.assert_status(StatusCode::CREATED);
+            let result = response.json::<serde_json::Value>();
+            assert_eq!(result["duration_seconds"], entry["duration_seconds"]);
+            assert_eq!(result["mode"], "stopwatch");
+            let retry = server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(entry)
+                .await;
+            retry.assert_status_ok();
+            retry.assert_json(&result);
+        }
+        let changed = json!({"id": a["id"], "duration_seconds": 301});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&changed)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 4);
     }
 
     async fn check_task_edits(
