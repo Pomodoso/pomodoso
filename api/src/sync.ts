@@ -79,6 +79,45 @@ export async function admitAgentSync(
   return false;
 }
 
+export function withSyncEpoch(client: IApiClient, epoch: number): IApiClient {
+  if (epoch === 0) return client;
+  const syncPath = (path: string) => path === '/sync/push' || path === '/sync/pull' || path.startsWith('/sync/pull?');
+  function fetch<T>(path: string, init?: RequestInit): Promise<T> {
+    if (!syncPath(path)) return client.fetch<T>(path, init);
+    // The existing clients use plain header records; preserve the device
+    // header supplied by limited push/pull.
+    return client.fetch<T>(path, {
+      ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'x-pomodoso-sync-epoch': String(epoch) },
+    });
+  }
+  return {
+    fetch,
+    get<T>(path: string) { return syncPath(path) ? fetch<T>(path, { method: 'GET' }) : client.get<T>(path); },
+    post<T>(path: string, body: unknown) {
+      return syncPath(path) ? fetch<T>(path, { method: 'POST', body: JSON.stringify(body) }) : client.post<T>(path, body);
+    },
+  };
+}
+
+/** A retired mirror must never accept an old cursor or old dirty-set. Clear
+ *  local sync metadata before retrying once, never on a generic HTTP error. */
+export async function syncWithEpochRecovery(
+  client: IApiClient,
+  epoch: number,
+  resetLocalSyncMetadata: (epoch: number) => Promise<void>,
+  sync: (client: IApiClient, epoch: number) => Promise<void>,
+): Promise<void> {
+  try {
+    await sync(withSyncEpoch(client, epoch), epoch);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409 || error.message !== 'sync_epoch_mismatch') throw error;
+    const { sync_epoch: current } = await client.get<{ sync_epoch: number }>('/sync/epoch');
+    if (!Number.isInteger(current) || current <= epoch || current > 0x7fff_ffff) throw error;
+    await resetLocalSyncMetadata(current);
+    await sync(withSyncEpoch(client, current), current);
+  }
+}
+
 export async function pushEntities(
   client: IApiClient,
   body: PushBody,

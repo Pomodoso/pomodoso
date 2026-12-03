@@ -1,3 +1,4 @@
+import { SYNC_EPOCH_KEY } from '@pomodoso/types';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
 import { dropHabitTimer } from './habitTimer';
 import type { HabitRow, HabitHistoryRow, ProjectRow, WorkspaceRow } from './db';
@@ -17,6 +18,7 @@ const EXCLUDED_SETTINGS = new Set([
   'device_id',
   'sync_last_pull',
   'sync_choice',
+  SYNC_EPOCH_KEY,
 ]);
 const isExcludedSetting = (key: string) =>
   EXCLUDED_SETTINGS.has(key) || key.endsWith('_synced_at');

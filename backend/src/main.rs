@@ -167,6 +167,10 @@ async fn main() -> anyhow::Result<()> {
             get(routes::sync::pull).route_layer(auth.clone()),
         )
         .route(
+            "/sync/epoch",
+            get(routes::sync::get_epoch).route_layer(auth.clone()),
+        )
+        .route(
             "/workspaces",
             get(routes::workspaces::list_workspaces).route_layer(auth.clone()),
         )

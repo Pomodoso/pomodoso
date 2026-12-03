@@ -1,3 +1,4 @@
+import { SYNC_EPOCH_KEY } from '@pomodoso/types';
 import { eq, inArray, isNull } from 'drizzle-orm';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -33,6 +34,7 @@ const EXCLUDED_SETTINGS = new Set([
   'device_id',
   'sync_last_pull',
   'sync_choice',
+  SYNC_EPOCH_KEY,
   'can_sync',
   'active_timer_remote',
   SEED_IDS_KEY,

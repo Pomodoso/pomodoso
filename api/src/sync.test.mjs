@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { admitAgentSync, hasReplaceableSyncContent, pullEntities, pushEntities } from './sync.ts';
+import { admitAgentSync, hasReplaceableSyncContent, pullEntities, pushEntities, syncWithEpochRecovery } from './sync.ts';
+import { ApiError } from './error.ts';
 
 const DEVICE = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -61,6 +62,37 @@ test('returns no replacement for empty accounts, metadata, tombstones, or a drai
   assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time }), true);
   assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time, drain_receipt: RECEIPT }), false);
   assert.equal(hasReplaceableSyncContent({ entities: [workspace, task], server_time: 'unknown' }), false);
+});
+
+test('discards stale sync metadata before retrying against the new epoch', async () => {
+  const calls = [];
+  const client = {
+    async get(path) { assert.equal(path, '/sync/epoch'); return { sync_epoch: 2 }; },
+    async fetch(path, options) {
+      calls.push([path, options.headers]);
+      if (options.headers['x-pomodoso-sync-epoch'] !== '2') throw new ApiError(409, 'sync_epoch_mismatch');
+    },
+  };
+  await syncWithEpochRecovery(client, 1, async epoch => { calls.push(['reset', epoch]); }, async current => {
+    await pushEntities(current, { entities: [] }, DEVICE);
+  });
+  assert.deepEqual(calls, [
+    ['/sync/push', { 'x-pomodoso-device': DEVICE, 'x-pomodoso-sync-epoch': '1' }],
+    ['reset', 2],
+    ['/sync/push', { 'x-pomodoso-device': DEVICE, 'x-pomodoso-sync-epoch': '2' }],
+  ]);
+});
+
+test('does not retry after an epoch reset fails to commit', async () => {
+  const client = { async get() { return { sync_epoch: 2 }; } };
+  let attempts = 0;
+  await assert.rejects(syncWithEpochRecovery(client, 1, async () => {
+    throw new Error('device storage unavailable');
+  }, async () => {
+    attempts += 1;
+    throw new ApiError(409, 'sync_epoch_mismatch');
+  }), /device storage unavailable/);
+  assert.equal(attempts, 1);
 });
 
 test('never writes or pulls from a closed grant or another device’s slot', async () => {
