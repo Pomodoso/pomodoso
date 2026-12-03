@@ -81,8 +81,9 @@ function handleWebMessage(
     sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
     return false;
   }
-  // Only the dashboard asks (Published by you), so only it gets an answer:
-  // the site's other pages, and scripts they load, can't probe what's installed.
+  // Only the dashboard asks (Published by you), so only it gets an answer.
+  // This narrows who asks; the origin check above is the real boundary (any
+  // page of the site could open a dashboard window).
   if (msg.type === 'web.apps.status' && isPluginSlug(msg.slug) && isDashboardUrl(sender.url)) {
     void db.plugins
       .where('slug')

@@ -400,12 +400,16 @@ export default function AppsPage() {
   useEffect(refresh, []);
 
   // An install or update finishes in the extension's popup, outside this page:
-  // read the synced installs again when the tab gets focus back.
+  // read the synced installs again when the tab gets focus back. Not while an
+  // app is open: there Published by you is hidden, and a reload racing a save
+  // could put the older copy back on screen.
   const reloadInstalled = installedApps.reload;
+  const appOpen = params.get('open') !== null;
   useEffect(() => {
+    if (appOpen) return;
     window.addEventListener('focus', reloadInstalled);
     return () => window.removeEventListener('focus', reloadInstalled);
-  }, [reloadInstalled]);
+  }, [reloadInstalled, appOpen]);
 
   return (
     <>
