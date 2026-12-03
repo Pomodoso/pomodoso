@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listInstalledPlugins, pushEntities, type InstalledPlugin } from '@pomodoso/api';
 import {
   applyRules,
@@ -70,19 +70,28 @@ export function useInstalledApps(canWrite: boolean) {
   const [error, setError] = useState<string | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
 
+  // Loads can overlap (a focus reload, a failed write's reload): only the
+  // latest one's answer is shown, so an older copy never lands last.
+  const latestLoad = useRef(0);
   const load = useCallback(() => {
+    const n = ++latestLoad.current;
     listInstalledPlugins(api)
       .then((list) => {
+        if (n !== latestLoad.current) return;
         setApps(list.map(fromApi).filter((a): a is InstalledApp => a !== null));
         setError(null);
       })
-      .catch(() => setError("Couldn't load your apps."));
+      .catch(() => {
+        if (n === latestLoad.current) setError("Couldn't load your apps.");
+      });
   }, []);
 
   useEffect(load, [load]);
 
   /** Shows `next` right away, pushes it, and goes back to the server's copy if the push fails. */
   const commit = useCallback((app: InstalledApp, next: PluginRecord, deletedAt: string | null = null) => {
+    // A load already on its way read the server before this edit: drop it.
+    latestLoad.current++;
     setWriteError(null);
     setApps((list) =>
       list?.map((a) => {

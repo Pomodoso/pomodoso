@@ -59,11 +59,12 @@ function AppScreen({ app, readOnly, actions, onBack }: { app: InstalledApp; read
   );
 }
 
-/** Dashboard → Apps: the apps installed in the extension. */
-export function InstalledApps() {
+/** Dashboard → Apps: the apps installed in the extension. `state` is the page's
+ *  useInstalledApps, shared with "Published by you" so both agree on what's installed. */
+export function InstalledApps({ state }: { state: ReturnType<typeof useInstalledApps> }) {
   const { entitlements } = useAuth();
   const canWrite = entitlements.features.sync;
-  const { apps, error, writeError, actionsFor } = useInstalledApps(canWrite);
+  const { apps, error, writeError, actionsFor } = state;
   const [params, setParams] = useSearchParams();
   const openId = params.get('open');
   const open = apps?.find((a) => a.id === openId);

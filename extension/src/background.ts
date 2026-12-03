@@ -56,7 +56,17 @@ chrome.runtime.onStartup.addListener(() => { void setUninstallSurvey(); });
 // Relayed by content-scripts/web-bridge.ts, which only runs on Pomodoso's site;
 // the tab's origin is checked again here. `web.ping` tells the page the
 // extension is there; `web.apps.install` leaves a request for the popup, which
-// shows the install preview.
+// shows the install preview; `web.apps.status` says whether one app (by its
+// id) is installed and at which version, nothing else about it.
+
+function isDashboardUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).pathname.startsWith('/dashboard/');
+  } catch {
+    return false;
+  }
+}
 
 function handleWebMessage(
   msg: { type?: unknown; slug?: unknown },
@@ -70,6 +80,21 @@ function handleWebMessage(
   if (msg.type === 'web.ping') {
     sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
     return false;
+  }
+  // Only the dashboard asks (Published by you), so only it gets an answer.
+  // This narrows who asks; the origin check above is the real boundary (any
+  // page of the site could open a dashboard window).
+  if (msg.type === 'web.apps.status' && isPluginSlug(msg.slug) && isDashboardUrl(sender.url)) {
+    void db.plugins
+      .where('slug')
+      .equals(msg.slug)
+      .toArray()
+      .then((rows) => {
+        const live = rows.find((r) => !r.deletedAt);
+        sendResponse(live ? { ok: true, installed: true, version: live.manifest.version } : { ok: true, installed: false });
+      })
+      .catch(() => sendResponse(null));
+    return true;
   }
   if (msg.type === 'web.apps.install' && isPluginSlug(msg.slug)) {
     const request: InstallRequest = { slug: msg.slug, at: Date.now() };

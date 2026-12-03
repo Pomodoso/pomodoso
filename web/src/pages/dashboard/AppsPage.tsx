@@ -14,7 +14,8 @@ import {
   type UpdateReport,
 } from '@pomodoso/types/plugins';
 import { api } from '../../lib/api.ts';
-import { CHROME_STORE_URL, installInExtension } from '../../lib/extension.ts';
+import { CHROME_STORE_URL, appStatusInExtension, installInExtension } from '../../lib/extension.ts';
+import { useInstalledApps } from '../../lib/installedApps.ts';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { InstalledApps } from './InstalledApps.tsx';
 
@@ -257,10 +258,48 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
 
 // ─── Your apps ─────────────────────────────────────────────────────────────────
 
-function AppRow({ app, onTakenDown }: { app: DirectoryListing; onTakenDown: () => void }) {
+/** What's known about an app being installed: by sync (with the dashboard's id to open it) or by the extension. */
+interface InstalledInfo {
+  /** The synced install's id: the dashboard can open it. */
+  id?: string;
+  version: string;
+}
+
+function AppRow({ app, synced, onTakenDown }: { app: DirectoryListing; synced: InstalledInfo | undefined; onTakenDown: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [install, setInstall] = useState<'opened' | 'waiting' | 'no-extension' | null>(null);
+  // This browser's extension knows even without sync. Asked again when the tab
+  // gets focus: the install finishes in the popup, outside this page.
+  const [local, setLocal] = useState<{ installed: boolean; version?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Replies can arrive out of order (one may time out after a later one
+    // answered): only the latest counts, and no answer never unsays one.
+    let latest = 0;
+    const ask = () => {
+      const n = ++latest;
+      void appStatusInExtension(app.slug).then((r) => {
+        if (live && n === latest && r !== null) setLocal(r);
+      });
+    };
+    ask();
+    window.addEventListener('focus', ask);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', ask);
+    };
+  }, [app.slug]);
+  // The extension in this browser wins over sync: it's the copy an Install here would change.
+  const installed: InstalledInfo | null = local?.installed && local.version
+    ? { ...(synced?.id ? { id: synced.id } : {}), version: local.version }
+    : local?.installed === false ? null : synced ?? null;
+  const outdated = installed !== null && compareVersions(installed.version, app.latest_version) < 0;
+  const upToDate = installed !== null && !outdated;
+  // Installed now: the "confirm it in the popup" hint is done.
+  useEffect(() => {
+    if (upToDate) setInstall(null);
+  }, [upToDate]);
 
   const installApp = () => {
     void installInExtension(app.slug).then((r) => setInstall(!r?.ok ? 'no-extension' : r.opened ? 'opened' : 'waiting'));
@@ -305,10 +344,24 @@ function AppRow({ app, onTakenDown }: { app: DirectoryListing; onTakenDown: () =
           </div>
         ) : null}
       </div>
-      <button className="pomo-btn" style={{ fontSize: 11.5, padding: '4px 10px' }} aria-label={`Install ${app.name}`} onClick={installApp}>
-        <i className="ti ti-download" style={{ marginRight: 4 }} />
-        Install
-      </button>
+      {installed && !outdated ? (
+        installed.id ? (
+          <Link className="pomo-btn" style={{ fontSize: 11.5, padding: '4px 10px' }} aria-label={`Open ${app.name}`} to={`/dashboard/apps?open=${installed.id}`}>
+            <i className="ti ti-check" style={{ marginRight: 4 }} />
+            Installed · Open
+          </Link>
+        ) : (
+          <span className="pomo-btn" style={{ fontSize: 11.5, padding: '4px 10px', cursor: 'default', color: 'var(--text-sec)' }} aria-label={`${app.name} is installed`}>
+            <i className="ti ti-check" style={{ marginRight: 4 }} />
+            Installed
+          </span>
+        )
+      ) : (
+        <button className="pomo-btn" style={{ fontSize: 11.5, padding: '4px 10px' }} aria-label={`${outdated ? 'Update' : 'Install'} ${app.name}`} title={outdated ? `You have v${installed.version}` : undefined} onClick={installApp}>
+          <i className={`ti ti-${outdated ? 'refresh' : 'download'}`} style={{ marginRight: 4 }} />
+          {outdated ? `Update to v${app.latest_version}` : 'Install'}
+        </button>
+      )}
       {confirming ? (
         <button
           className="pomo-btn"
@@ -332,6 +385,8 @@ function AppRow({ app, onTakenDown }: { app: DirectoryListing; onTakenDown: () =
 
 export default function AppsPage() {
   const [params] = useSearchParams();
+  const { entitlements } = useAuth();
+  const installedApps = useInstalledApps(entitlements.features.sync);
   const [mine, setMine] = useState<DirectoryListing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -344,6 +399,18 @@ export default function AppsPage() {
 
   useEffect(refresh, []);
 
+  // An install or update finishes in the extension's popup, outside this page:
+  // read the synced installs again when the tab gets focus back. Not while an
+  // app is open: there Published by you is hidden, and a reload racing a save
+  // could put the older copy back on screen.
+  const reloadInstalled = installedApps.reload;
+  const appOpen = params.get('open') !== null;
+  useEffect(() => {
+    if (appOpen) return;
+    window.addEventListener('focus', reloadInstalled);
+    return () => window.removeEventListener('focus', reloadInstalled);
+  }, [reloadInstalled, appOpen]);
+
   return (
     <>
       <div className="pomo-page-header">
@@ -354,7 +421,7 @@ export default function AppsPage() {
         <Link to="/apps" className="pomo-link-btn" style={{ fontSize: 13 }}>Browse the directory →</Link>
       </div>
 
-      <InstalledApps />
+      <InstalledApps state={installedApps} />
 
       {/* An open app takes the page; publishing is for the list. */}
       {params.get('open') ? null : (
@@ -373,7 +440,10 @@ export default function AppsPage() {
             You haven't published any apps yet.
           </div>
         ) : (
-          mine?.map((a) => <AppRow key={a.slug} app={a} onTakenDown={refresh} />)
+          mine?.map((a) => {
+            const s = installedApps.apps?.find((x) => x.slug === a.slug);
+            return <AppRow key={a.slug} app={a} synced={s ? { id: s.id, version: s.manifest.version } : undefined} onTakenDown={refresh} />;
+          })
         )}
       </div>
 
