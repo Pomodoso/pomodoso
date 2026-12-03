@@ -62,6 +62,13 @@ export default defineConfig({
     // over a network; these files are already on disk.
     modulePreload: false,
     rollupOptions: {
+      // zod 4.6 ships comments beside its @__PURE__ annotations where Rollup
+      // can't keep them; Rollup drops them and the bundle is the same. Nothing
+      // to fix on our side, so only that warning, from node_modules, is hushed.
+      onwarn(warning, warn) {
+        if (warning.code === 'INVALID_ANNOTATION' && warning.id?.includes('/node_modules/')) return;
+        warn(warning);
+      },
       input: {
         popup: resolve(root, 'popup/index.html'),
         'popup/mini': resolve(root, 'popup/mini.html'),

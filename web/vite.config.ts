@@ -32,6 +32,29 @@ export default defineConfig({
   server: {
     port: 5180,
   },
+  build: {
+    rollupOptions: {
+      // zod 4.6 ships comments beside its @__PURE__ annotations where Rollup
+      // can't keep them; Rollup drops them and the bundle is the same. Nothing
+      // to fix on our side, so only that warning, from node_modules, is hushed.
+      onwarn(warning, warn) {
+        if (warning.code === 'INVALID_ANNOTATION' && warning.id?.includes('/node_modules/')) return
+        warn(warning)
+      },
+      output: {
+        // React and Supabase, which every page loads, in their own chunks:
+        // the app chunk stays small, and a release that only touches our code
+        // leaves these cached. Anything else is left to Rollup, so libraries
+        // only lazy routes use (zod, yaml) stay with those routes. Matched on
+        // the package's own node_modules folder, the same under pnpm.
+        manualChunks(id) {
+          if (/\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@remix-run\/router)\//.test(id)) return 'react'
+          if (/\/node_modules\/@supabase\//.test(id)) return 'supabase'
+          return undefined
+        },
+      },
+    },
+  },
   ssgOptions: {
     dirStyle: 'nested',
     // Prerender the public pages — dashboard/login/settings stay a
