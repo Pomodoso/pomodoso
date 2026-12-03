@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { createEvaluator, type PluginRecord } from './compute.ts';
 import { parsePluginFile, validatePluginData } from './parse.ts';
-import { cascadeIds, recordTitle } from './view.ts';
+import { cascadeIds, recordTitle, sortRecords, todayListSort } from './view.ts';
 
 type Mutable = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- fixtures poke at arbitrary paths
 
@@ -75,4 +75,20 @@ test('not_in keeps what is none of the values', () => {
   const ev = createEvaluator(kanban(), { today: '2026-03-01', now: at, timeZone: 'UTC', weekStart: 0, installedOn: '2026-01-01', records });
   assert.equal(ev.value({ count: 'card', where: { status: { not_in: ['done', 'doing'] } } }), 2);
   assert.equal(ev.forRecord('i1').value({ count: 'card', where: { board: '$record', status: { not_in: ['todo'] } } }), 1);
+});
+
+test("Today's list shows boards in the order the app's list does", () => {
+  const m = kanban();
+  assert.equal(todayListSort(m, 'board'), 'manual');
+  // No list shows cards (only a board block does): Today keeps the found order.
+  assert.equal(todayListSort(m, 'card'), null);
+  const board = m.collections.find((c) => c.key === 'board')!;
+  const row = (id: string, created_at: string, position?: number): PluginRecord => ({
+    id, collection: 'board', created_at, updated_at: created_at,
+    data: position === undefined ? { title: id } : { title: id, _position: position },
+  });
+  const rows = [row('a', '2026-01-01T00:00:00Z', 1), row('b', '2026-01-02T00:00:00Z', 0), row('c', '2026-01-03T00:00:00Z')];
+  assert.deepEqual(sortRecords(board, rows, 'manual').map((r) => r.id), ['c', 'b', 'a']);
+  assert.deepEqual(sortRecords(board, rows, undefined).map((r) => r.id), ['c', 'b', 'a']);
+  assert.deepEqual(sortRecords(board, rows, { field: 'created_at' }).map((r) => r.id), ['a', 'b', 'c']);
 });

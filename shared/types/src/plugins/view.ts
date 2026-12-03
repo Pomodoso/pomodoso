@@ -127,6 +127,54 @@ export function sortByPosition<T extends { id: string; created_at: string; data:
   });
 }
 
+/** How a list or board orders its records: by a field, or `manual`. */
+export type RecordSort = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
+
+/** A record's value for sorting: built-in timestamps, then data, then the field's default. */
+export function recordSortValue(c: PluginCollection, r: PluginRecord, key: string): unknown {
+  if (key === 'created_at') return r.created_at;
+  if (key === 'updated_at') return r.updated_at;
+  // Built in only for the kind that owns them: an item may declare its own `day`.
+  if (key === 'occurred_at' && c.kind === 'event') return r.occurred_at ?? undefined;
+  if (key === 'day' && c.kind === 'daily') return r.day ?? undefined;
+  const v = r.data[key];
+  return v !== undefined ? v : c.fields.find((f) => f.key === key)?.default;
+}
+
+/** Records in a list's order: manual, by a field, or newest first when none is given. */
+export function sortRecords(c: PluginCollection, rows: readonly PluginRecord[], sort: RecordSort): PluginRecord[] {
+  if (sort === 'manual') return sortByPosition(rows);
+  const field = sort?.field ?? 'created_at';
+  const dir = (sort?.order ?? (sort ? 'asc' : 'desc')) === 'asc' ? 1 : -1;
+  const key = (r: PluginRecord): string | number => {
+    const v = recordSortValue(c, r, field);
+    return typeof v === 'number' ? v : typeof v === 'string' ? v.toLowerCase() : '';
+  };
+  return [...rows].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    return x < y ? -dir : x > y ? dir : 0;
+  });
+}
+
+/**
+ * The order a Today `list` widget shows its records in: the one the app's own
+ * list of that collection uses, so a board dragged to the top in the app is on
+ * top on Today too. When several lists show the collection, a manual one wins
+ * (its order is the one the user chose); otherwise the first. None, null.
+ */
+export function todayListSort(manifest: PluginManifest, collection: string): RecordSort | null {
+  let found: RecordSort | null = null;
+  for (const view of manifest.views) {
+    for (const b of view.blocks) {
+      if (b.type !== 'list' || b.collection !== collection) continue;
+      if (found === null) found = b.sort;
+      if (b.sort === 'manual') return 'manual';
+    }
+  }
+  return found;
+}
+
 /**
  * Where a dragged record would land among records shown top to bottom, by the
  * pointer's height: the slot before the first record whose middle is below it,

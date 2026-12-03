@@ -5,7 +5,9 @@ import {
   formatStat,
   initialRecordData,
   recordTitle,
+  sortRecords,
   templateFormat,
+  todayListSort,
   type PluginEvaluator,
   type PluginManifest,
   type PluginRecord,
@@ -129,7 +131,10 @@ export function TodayWidget(props: TodayWidgetProps) {
 
     case 'list': {
       const c = manifest.collections.find((x) => x.key === w.collection);
-      const rows = c ? evaluator.records(c.key, w.where) : [];
+      // In the order the app's own list shows them (a board dragged to the top stays on top here).
+      const sort = c ? todayListSort(manifest, c.key) : null;
+      const found = c ? evaluator.records(c.key, w.where) : [];
+      const rows = c && sort !== null ? sortRecords(c, found, sort) : found;
       const shown = rows.slice(0, LIST_ROWS);
       const fmt = (v: PluginValue) => (v === null || v === undefined || v === '' ? '' : formatStat(v, 'number', now));
       const row = (key: string, title: string, badge: string, onClick: () => void) => (

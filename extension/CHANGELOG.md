@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.4 (In progress)
+
+### Apps
+
+- **Today keeps your order** — An app's list on Today, like Kanban's boards, shows them in the order you dragged them into in the app.
+
 ## v1.4.3
 
 ### Apps

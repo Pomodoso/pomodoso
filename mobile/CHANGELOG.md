@@ -12,6 +12,7 @@
 - **Apps on Today** — Apps that offer it show a small card on Home: tap + on a counter, pick today's state, type the page you're on.
 - **Reorder apps on Today** — Long-press an app's card, then move it with ‹ ›. The order is shared with the extension.
 - **Put boards and cards in your own order** — In Kanban, long-press a board or a card, then move it with ↑ ↓; ‹ › still moves a card to another column. The order is shared with the extension.
+- **Today keeps your order** — An app's list on Home, like Kanban's boards, shows them in the order you put them in the app.
 - **Apps can ask a quick question** — During a break, one app may ask something like "Did you smoke during this break?"; apps that track your days ask about yesterday. Every question can be dismissed.
 - **Apps sync** — With sync, your apps and their entries follow you between the phone and the extension.
 
