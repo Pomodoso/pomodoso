@@ -418,6 +418,17 @@ pub async fn delete_habit(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Match `habitLogId` in @pomodoso/types for the existing sync clients.
+fn habit_log_id(habit: Uuid, date: NaiveDate) -> Option<Uuid> {
+    use chrono::Datelike;
+    if !(1..=9999).contains(&date.year()) {
+        return None;
+    }
+    let h = habit.simple().to_string();
+    let p = format!("{}{}", &h[..24], date.format("%Y%m%d"));
+    Uuid::parse_str(&format!("{}5{}8{}", &p[..12], &p[13..16], &p[17..])).ok()
+}
+
 pub async fn log_habit(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
@@ -426,6 +437,8 @@ pub async fn log_habit(
 ) -> Result<StatusCode> {
     require_habit_owner(&state, auth.id, id).await?;
 
+    let log_id = habit_log_id(id, body.date)
+        .ok_or_else(|| AppError::BadRequest("date must be a four-digit calendar year".into()))?;
     let completed_at = body.done.then(Utc::now);
 
     sqlx::query!(
@@ -438,7 +451,7 @@ pub async fn log_habit(
           updated_at   = NOW(),
           synced_at    = NOW()
         "#,
-        Uuid::new_v4(),
+        log_id,
         id,
         auth.id,
         body.date,
@@ -617,4 +630,22 @@ pub async fn list_achievements(
             })
             .collect(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_ids_match_the_clients_and_differ_by_date() {
+        let habit = Uuid::parse_str("12345678-9abc-4def-b012-3456789abcde").unwrap();
+        for (day, expected) in [
+            (19, "12345678-9abc-5def-8012-345620260619"),
+            (20, "12345678-9abc-5def-8012-345620260620"),
+        ] {
+            let date = NaiveDate::from_ymd_opt(2026, 6, day).unwrap();
+            assert_eq!(habit_log_id(habit, date).unwrap().to_string(), expected);
+        }
+        assert!(habit_log_id(habit, NaiveDate::from_ymd_opt(10000, 1, 1).unwrap()).is_none());
+    }
 }
