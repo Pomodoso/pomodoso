@@ -71,6 +71,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             axum::routing::delete(revoke_agent).route_layer(auth),
         )
         .layer(DefaultBodyLimit::max(4096))
+        .merge(super::agent_tasks::router())
 }
 
 // Anonymous endpoints share a per-process budget without collecting caller IPs.
@@ -479,8 +480,7 @@ mod tests {
         let pair_path = format!("/agents/pair/{pair_id}");
         let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
-        let approved =
-            json!({"code": data["code"], "scopes": ["tasks:read"], "consent_to_sync": true});
+        let approved = json!({"code": data["code"], "scopes": ["tasks:read", "tasks:write"], "consent_to_sync": true});
         server
             .get(&pair_path)
             .await
@@ -550,7 +550,7 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read"], "uses_per_day": 10}));
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read", "tasks:write"], "uses_per_day": 10}));
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", owner)
@@ -666,6 +666,7 @@ mod tests {
             .await;
         push.assert_status_ok();
         push.assert_json(&json!({"accepted": 1}));
+        check_task_tools(&server, &pool, *owner_id, *other_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -779,6 +780,131 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_tools(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let ws = Uuid::new_v4();
+        let foreign_ws = Uuid::new_v4();
+        for (workspace, owner) in [(ws, user), (foreign_ws, other)] {
+            sqlx::query("INSERT INTO workspace (id, owner_id, name) VALUES ($1, $2, 'Fixture')")
+                .bind(workspace)
+                .bind(owner)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO workspace_member (workspace_id, user_id) VALUES ($1, $2)")
+                .bind(workspace)
+                .bind(owner)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        let second = format!("pmd_{}", secret());
+        sqlx::query("INSERT INTO agent (id, user_id, name, token_hash, scopes) VALUES ($1, $2, 'Write only', $3, ARRAY['tasks:write'])")
+            .bind(Uuid::new_v4()).bind(user).bind(hash(&second)).execute(pool).await.unwrap();
+        let second = format!("Bearer {second}");
+        let path = "/agent/v1/tasks";
+        let a = json!({"id": Uuid::new_v4(), "workspace_id": ws, "title": "First task"});
+        let b = json!({"id": Uuid::new_v4(), "workspace_id": ws, "title": "Second task"});
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 1}'::jsonb WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        server
+            .get(path)
+            .add_header("authorization", &second)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        server
+            .post(path)
+            .add_header("authorization", token)
+            .json(&json!({"id": Uuid::new_v4(), "workspace_id": foreign_ws, "title": "Not mine"}))
+            .await
+            .assert_status_not_found();
+        let (one, two) = tokio::join!(
+            server
+                .post(path)
+                .add_header("authorization", token)
+                .json(&a),
+            server
+                .post(path)
+                .add_header("authorization", &second)
+                .json(&b),
+        );
+        let (created, blocked, replay) = if one.status_code() == StatusCode::CREATED {
+            (one, two, &a)
+        } else {
+            (two, one, &b)
+        };
+        created.assert_status(StatusCode::CREATED);
+        blocked.assert_status(StatusCode::TOO_MANY_REQUESTS);
+        blocked.assert_json(&json!({"error": "agent_daily_limit"}));
+        server
+            .post(path)
+            .add_header("authorization", token)
+            .json(replay)
+            .await
+            .assert_status_ok();
+        let read = server.get(path).add_header("authorization", token).await;
+        read.assert_status_ok();
+        assert_eq!(
+            read.json::<serde_json::Value>()["tasks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let read_foreign = server
+            .get(&format!("{path}?workspace_id={foreign_ws}"))
+            .add_header("authorization", token)
+            .await;
+        read_foreign.assert_json(&json!({"tasks": [], "next": null}));
+        let usage: i32 =
+            sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+                .bind(user)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(usage, 1);
+        sqlx::query("UPDATE agent_daily_usage SET day = day - 1 WHERE user_id = $1")
+            .bind(user)
+            .execute(pool)
+            .await
+            .unwrap();
+        let next = if replay == &a { &b } else { &a };
+        server
+            .post(path)
+            .add_header("authorization", token)
+            .json(next)
+            .await
+            .assert_status(StatusCode::CREATED);
+        let first = server
+            .get(&format!("{path}?limit=1"))
+            .add_header("authorization", token)
+            .await;
+        first.assert_status_ok();
+        let page = first.json::<serde_json::Value>();
+        let cursor = &page["next"];
+        let qs = format!(
+            "{path}?limit=1&before_updated_at={}&before_id={}",
+            cursor["before_updated_at"]
+                .as_str()
+                .unwrap()
+                .replace('+', "%2B"),
+            cursor["before_id"].as_str().unwrap()
+        );
+        let more = server.get(&qs).add_header("authorization", token).await;
+        more.assert_status_ok();
+        let second_page = more.json::<serde_json::Value>();
+        assert_ne!(page["tasks"][0]["id"], second_page["tasks"][0]["id"]);
+        assert!(second_page["next"].is_null());
+        sqlx::query("UPDATE agent SET revoked_at = now(), token_hash = NULL WHERE user_id = $1 AND name = 'Write only'")
+            .bind(user).execute(pool).await.unwrap();
     }
 
     #[test]

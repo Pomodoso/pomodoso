@@ -1,5 +1,7 @@
 pub mod account;
 mod agent_sync;
+mod agent_tasks;
+mod agent_tools;
 pub mod agents;
 pub mod billing;
 pub mod feedback;

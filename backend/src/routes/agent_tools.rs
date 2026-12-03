@@ -1,0 +1,69 @@
+//! Authorization and quota for data-bearing agent tools. Use one transaction
+//! for the account lock, grant recheck, and mutation/usage charge. In particular
+//! no write can slip through after the last-agent revoke starts its final drain.
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    error::{AppError, Result},
+    middleware::agent_auth::AgentAuth,
+    models::EntitlementFeatures,
+    AppState,
+};
+
+use super::agent_sync::{self, Phase};
+
+pub(super) async fn begin(
+    state: &AppState,
+    auth: &AgentAuth,
+    scope: &str,
+) -> Result<(Transaction<'static, Postgres>, EntitlementFeatures)> {
+    if !auth.scopes.iter().any(|granted| granted == scope) {
+        return Err(AppError::ForbiddenBecause("insufficient_scope".into()));
+    }
+    let mut tx = state.pool.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.user_id).await?;
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM agent WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND $3 = ANY(scopes)",
+        auth.id, auth.user_id, scope,
+    ).fetch_optional(&mut *tx).await?;
+    if found.is_none() {
+        return Err(AppError::Unauthorized);
+    }
+    let (features, _) = agent_sync::sync_features(&mut tx, auth.user_id).await?;
+    if !features.agents {
+        return Err(AppError::Forbidden);
+    }
+    if !features.sync && agent_sync::state(&mut tx, auth.user_id).await?.phase != Phase::Active {
+        return Err(AppError::ForbiddenBecause("agent_sync_required".into()));
+    }
+    Ok((tx, features))
+}
+
+/// Count successful writes/reports only. In the same transaction, an error
+/// rolls back both the data change and any charge. Reads don't call this.
+pub(super) async fn charge(
+    conn: &mut PgConnection,
+    user: Uuid,
+    daily_limit: Option<i32>,
+) -> Result<()> {
+    let Some(limit) = daily_limit else {
+        return Ok(());
+    };
+    if limit <= 0 {
+        return Err(AppError::TooManyRequests("agent_daily_limit".into()));
+    }
+    let result = sqlx::query!(
+        "INSERT INTO agent_daily_usage (user_id, day, used)
+         VALUES ($1, (clock_timestamp() AT TIME ZONE 'UTC')::date, 1)
+         ON CONFLICT (user_id) DO UPDATE SET
+            day = EXCLUDED.day,
+            used = CASE WHEN agent_daily_usage.day < EXCLUDED.day THEN 1 ELSE agent_daily_usage.used + 1 END
+         WHERE agent_daily_usage.day < EXCLUDED.day OR
+               (agent_daily_usage.day = EXCLUDED.day AND agent_daily_usage.used < $2)", user, limit,
+    ).execute(conn).await?;
+    if result.rows_affected() != 1 {
+        return Err(AppError::TooManyRequests("agent_daily_limit".into()));
+    }
+    Ok(())
+}
