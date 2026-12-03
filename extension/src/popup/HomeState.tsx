@@ -134,7 +134,6 @@ interface HomeStateProps {
   onSetActiveTab: (tab: Tab) => void;
 }
 
-const WEEK_DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 /** Stable while habits load, so memos keyed on them don't rerun every render. */
 const NO_HABITS: HabitDef[] = [];
 
@@ -5203,21 +5202,21 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
         {doneOpen && doneHabits.map(habit => {
           const run = challengeViews.get(habit.id);
           return (
-            <div key={habit.id} style={{ opacity: 0.6 }}>
-              <HabitRow
-                habit={habit}
-                paused={run ? challengeNeedsDecision(run.progress) : false}
-                count={habitCounters[habit.id] ?? 0}
-                checked={habitDone[habit.id] ?? false}
-                isDone
-                streakLabel={habitStreakLabel(streaksById.get(habit.id)?.pastStreak ?? 0)}
-                onCounterChange={(delta) => onCounterChange(habit.id, delta)}
-                onToggle={() => onToggle(habit.id)}
-                onEdit={() => onEditHabit(habit)}
-                onDelete={() => onDeleteHabit(habit.id)}
-                onArchive={() => onArchiveHabit(habit.id, true)}
-              />
-            </div>
+            <HabitRow
+              key={habit.id}
+              habit={habit}
+              dimmed
+              paused={run ? challengeNeedsDecision(run.progress) : false}
+              count={habitCounters[habit.id] ?? 0}
+              checked={habitDone[habit.id] ?? false}
+              isDone
+              streakLabel={habitStreakLabel(streaksById.get(habit.id)?.pastStreak ?? 0)}
+              onCounterChange={(delta) => onCounterChange(habit.id, delta)}
+              onToggle={() => onToggle(habit.id)}
+              onEdit={() => onEditHabit(habit)}
+              onDelete={() => onDeleteHabit(habit.id)}
+              onArchive={() => onArchiveHabit(habit.id, true)}
+            />
           );
         })}
 
@@ -5300,8 +5299,10 @@ function HabitGroupToggle({ label, count, open, onToggle }: { label: string; cou
   );
 }
 
-function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, archived = false, streakLabel, onCounterChange, onToggle, onEdit, onDelete, onArchive }: {
+function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, dimmed = false, archived = false, streakLabel, onCounterChange, onToggle, onEdit, onDelete, onArchive }: {
   habit: HabitDef;
+  /** Shown faded (under Done), still usable. */
+  dimmed?: boolean;
   /** A challenge run waiting on a missed day: flagged, and the tick is locked
    *  until the Challenges card above is answered. */
   paused?: boolean;
@@ -5334,7 +5335,11 @@ function HabitRow({ habit, paused = false, count, checked, isDone, readOnly, arc
         : paused ? 'var(--color-warning-bg)' : 'var(--color-surface)',
       border: `1px solid ${!readOnly && isDone ? 'var(--color-success-bg)' : 'var(--color-border)'}`,
       borderRadius: 'var(--radius-md)',
-      opacity: readOnly ? 0.6 : 1,
+      // Faded rows come back to full while their menu is open, and the open
+      // one sits above the rows after it: otherwise the menu would be
+      // see-through and covered by the next row (each faded row is a layer).
+      opacity: (readOnly || dimmed) && !showMenu ? 0.6 : 1,
+      zIndex: showMenu ? 60 : undefined,
     }}>
       {/* Context menu */}
       {showMenu && (
