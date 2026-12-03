@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM agent_pairing\n         WHERE id = $1 AND secret_hash = $2 AND expires_at > now()",
+  "query": "SELECT id FROM \"user\" WHERE id = $1 FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
@@ -11,13 +11,12 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Bytea"
+        "Uuid"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "f9dc6543e3d979ee71a60ed1d6f608b5d95f351f274650f485a0209da8c21ceb"
+  "hash": "a1700e15de60592ce0bfb5aaccabe2bf1bc4bb12216de3207571e06475cebd94"
 }

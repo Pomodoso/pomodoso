@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_pairing SET user_id = $1, scopes = $2\n         WHERE id = $3 AND code_hash = $4 AND user_id IS NULL AND expires_at > clock_timestamp()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "459336336736ae3e1705c058f72d5c15bc1bc4bc033989e593c149959c8435ca"
+}

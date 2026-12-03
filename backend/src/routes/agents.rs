@@ -26,6 +26,8 @@ use crate::{
     AppState,
 };
 
+use super::agent_sync;
+
 const SCOPES: &[&str] = &[
     "tasks:read",
     "tasks:write",
@@ -52,6 +54,18 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .route_layer(auth.clone()),
         )
         .route("/agents", get(list_agents).route_layer(auth.clone()))
+        .route(
+            "/agents/sync",
+            get(agent_sync::get_state).route_layer(auth.clone()),
+        )
+        .route(
+            "/agents/sync/device",
+            post(agent_sync::switch_device).route_layer(auth.clone()),
+        )
+        .route(
+            "/agents/sync/drain",
+            post(agent_sync::acknowledge_drain).route_layer(auth.clone()),
+        )
         .route(
             "/agents/{id}",
             axum::routing::delete(revoke_agent).route_layer(auth),
@@ -181,6 +195,8 @@ async fn preview_pairing(State(state): State<AppState>, Path(id): Path<Uuid>) ->
 struct Approval {
     code: String,
     scopes: Vec<String>,
+    #[serde(default)]
+    consent_to_sync: bool,
 }
 
 fn valid_scopes(scopes: &[String]) -> bool {
@@ -198,6 +214,11 @@ async fn approve_pairing(
     Path(id): Path<Uuid>,
     Json(body): Json<Approval>,
 ) -> Result<StatusCode> {
+    if !body.consent_to_sync {
+        return Err(AppError::BadRequest(
+            "agent sync consent is required".into(),
+        ));
+    }
     if !valid_scopes(&body.scopes) {
         return Err(AppError::BadRequest("invalid scopes".into()));
     }
@@ -205,12 +226,14 @@ async fn approve_pairing(
     if code.len() != 12 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(AppError::NotFound);
     }
+    let mut tx = state.pool.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
     let sub = sqlx::query!(
         r#"SELECT COALESCE(s.plan, 'free') AS "plan!", s.feature_overrides
            FROM "user" u LEFT JOIN subscription s ON s.user_id = u.id WHERE u.id = $1"#,
         auth.id,
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
     if !EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref()).agents {
@@ -220,18 +243,18 @@ async fn approve_pairing(
     // (created via /me after sign-in) can link an agent.
     let result = sqlx::query!(
         "UPDATE agent_pairing SET user_id = $1, scopes = $2
-         WHERE id = $3 AND code_hash = $4 AND user_id IS NULL AND expires_at > now()
-           AND EXISTS (SELECT 1 FROM \"user\" WHERE id = $1)",
+         WHERE id = $3 AND code_hash = $4 AND user_id IS NULL AND expires_at > clock_timestamp()",
         auth.id,
         &body.scopes,
         id,
         &hash(&code),
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::NotFound);
     }
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -256,13 +279,35 @@ async fn redeem_pairing(
         return Err(AppError::NotFound);
     }
     let secret_hash = hash(&body.pair_secret);
+    let grant = sqlx::query!(
+        "SELECT user_id FROM agent_pairing
+         WHERE id = $1 AND secret_hash = $2 AND expires_at > clock_timestamp()",
+        id,
+        &secret_hash,
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let Some(user) = grant.user_id else {
+        return Ok((StatusCode::ACCEPTED, [(CACHE_CONTROL, "no-store")]).into_response());
+    };
+    let mut tx = state.pool.begin().await?;
+    agent_sync::lock_account(&mut tx, user)
+        .await
+        .map_err(|err| match err {
+            AppError::Forbidden => AppError::NotFound,
+            other => other,
+        })?;
+    if !agent_sync::sync_features(&mut tx, user).await?.agents {
+        return Err(AppError::Forbidden);
+    }
     let token = format!("pmd_{}", secret());
-    // One atomic statement: concurrent polls cannot both consume a grant; a
-    // failed insert rolls the delete back. The raw token never goes into SQL.
+    // Recheck the grant under the account lock. Consume it, issue the token,
+    // and activate sync together so revocation cannot race between them.
     let redeemed = sqlx::query!(
         "WITH consumed AS (
             DELETE FROM agent_pairing
-            WHERE id = $1 AND secret_hash = $2 AND expires_at > now() AND user_id IS NOT NULL
+            WHERE id = $1 AND secret_hash = $2 AND expires_at > clock_timestamp() AND user_id = $4
             RETURNING agent_id, user_id, name, scopes
          )
          INSERT INTO agent (id, user_id, name, scopes, token_hash)
@@ -271,28 +316,20 @@ async fn redeem_pairing(
         id,
         &secret_hash,
         &hash(&token),
+        user,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?
     .rows_affected()
         == 1;
     if redeemed {
-        return Ok(private_json(StatusCode::OK, Redeemed { token }));
+        agent_sync::activate(&mut tx, user).await?;
     }
-    // Approval may commit between the consume and this check. A valid grant
-    // that still exists should be polled again, even if it just got approved.
-    let pending = sqlx::query!(
-        "SELECT id FROM agent_pairing
-         WHERE id = $1 AND secret_hash = $2 AND expires_at > now()",
-        id,
-        &secret_hash,
-    )
-    .fetch_optional(&state.pool)
-    .await?;
-    if pending.is_some() {
-        return Ok((StatusCode::ACCEPTED, [(CACHE_CONTROL, "no-store")]).into_response());
+    tx.commit().await?;
+    if !redeemed {
+        return Err(AppError::NotFound);
     }
-    Err(AppError::NotFound)
+    Ok(private_json(StatusCode::OK, Redeemed { token }))
 }
 
 #[derive(Serialize)]
@@ -323,17 +360,21 @@ async fn revoke_agent(
     Extension(auth): Extension<AuthUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
+    let mut tx = state.pool.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
     let result = sqlx::query!(
         "UPDATE agent SET revoked_at = COALESCE(revoked_at, now()), token_hash = NULL
          WHERE id = $1 AND user_id = $2",
         id,
         auth.id,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if result.rows_affected() != 1 {
         return Err(AppError::NotFound);
     }
+    agent_sync::start_drain_if_last(&mut tx, auth.id).await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -373,7 +414,19 @@ mod tests {
             http: reqwest::Client::new(),
             jwks: jsonwebtoken::jwk::JwkSet { keys: vec![] }.into(),
         };
-        let server = TestServer::new(router(state.clone()).with_state(state));
+        let user_auth = middleware::from_fn_with_state(state.clone(), require_auth);
+        let server = TestServer::new(
+            router(state.clone())
+                .route(
+                    "/sync/pull",
+                    get(crate::routes::sync::pull).route_layer(user_auth.clone()),
+                )
+                .route(
+                    "/sync/push",
+                    post(crate::routes::sync::push).route_layer(user_auth),
+                )
+                .with_state(state),
+        );
         let mut users = Vec::new();
         for name in ["owner", "other"] {
             let id = Uuid::new_v4();
@@ -384,6 +437,9 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
+            sqlx::query("INSERT INTO subscription (id, user_id, plan, status) VALUES ($1, $2, $3, 'active')")
+                .bind(Uuid::new_v4()).bind(id).bind(if name == "owner" { "free" } else { "pro" })
+                .execute(&pool).await.unwrap();
             let jwt = encode(
                 &Header::default(),
                 &json!({"sub": id, "aud": "authenticated", "exp": Utc::now().timestamp() + 300}),
@@ -418,7 +474,8 @@ mod tests {
         let pair_path = format!("/agents/pair/{pair_id}");
         let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
-        let approved = json!({"code": data["code"], "scopes": ["tasks:read"]});
+        let approved =
+            json!({"code": data["code"], "scopes": ["tasks:read"], "consent_to_sync": true});
         server
             .get(&pair_path)
             .await
@@ -440,9 +497,17 @@ mod tests {
         server
             .post(&pair_path)
             .add_header("authorization", other)
-            .json(&json!({"code": "000000000000", "scopes": ["tasks:read"]}))
+            .json(
+                &json!({"code": "000000000000", "scopes": ["tasks:read"], "consent_to_sync": true}),
+            )
             .await
             .assert_status_not_found();
+        server
+            .post(&pair_path)
+            .add_header("authorization", owner)
+            .json(&json!({"code": data["code"], "scopes": ["tasks:read"]}))
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
         server
             .post(&pair_path)
             .add_header("authorization", owner)
@@ -499,9 +564,81 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(stored, hash(token));
-        sqlx::query("INSERT INTO subscription (id, user_id, plan, status, feature_overrides) VALUES ($1, $2, 'free', 'active', $3)")
-            .bind(Uuid::new_v4()).bind(owner_id).bind(json!({"agents": false}))
-            .execute(&pool).await.unwrap();
+
+        // The real sync handlers: Pro still needs no device header; the Free
+        // account accepts exactly one of two simultaneous first pulls.
+        server
+            .get("/sync/pull")
+            .add_header("authorization", other)
+            .await
+            .assert_status_ok();
+        server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        server
+            .get("/sync/pull")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        let a = Uuid::new_v4().to_string();
+        let b = Uuid::new_v4().to_string();
+        let (ar, br) = tokio::join!(
+            server
+                .get("/sync/pull")
+                .add_header("authorization", owner)
+                .add_header("x-pomodoso-device", &a),
+            server
+                .get("/sync/pull")
+                .add_header("authorization", owner)
+                .add_header("x-pomodoso-device", &b),
+        );
+        let (old, device, rejected) = if ar.status_code() == StatusCode::OK {
+            (a, b, br)
+        } else {
+            br.assert_status_ok();
+            (b, a, ar)
+        };
+        rejected.assert_status(StatusCode::FORBIDDEN);
+        rejected.assert_json(&json!({"error": "device_limit"}));
+        server
+            .post("/agents/sync/device")
+            .add_header("authorization", owner)
+            .json(&json!({"device_id": device}))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        server
+            .post("/agents/sync/device")
+            .add_header("authorization", owner)
+            .json(&json!({"device_id": old}))
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &old)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        let settings = json!({"entities": [
+            {"table": "user_setting", "id": Uuid::new_v4(), "data": {"key": "fixture", "value": "retained"}},
+            {"table": "plugin_record", "id": Uuid::new_v4(), "data": {"plugin_id": Uuid::new_v4(), "collection": "missing", "data": {}}}
+        ]});
+        let push = server
+            .post("/sync/push")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .json(&settings)
+            .await;
+        push.assert_status_ok();
+        push.assert_json(&json!({"accepted": 1}));
+
+        sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
+            .bind(owner_id)
+            .bind(json!({"agents": false}))
+            .execute(&pool)
+            .await
+            .unwrap();
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", &agent_bearer)
@@ -539,6 +676,68 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
+        server
+            .post("/sync/push")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .json(&settings)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &old)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        let drain = server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        drain.assert_status_ok();
+        let pulled = drain.json::<serde_json::Value>();
+        assert!(pulled["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["table"] == "user_setting" && e["data"]["value"] == "retained"));
+        let receipt = pulled["drain_receipt"].as_str().unwrap();
+        server
+            .post("/agents/sync/drain")
+            .add_header("authorization", owner)
+            .json(&json!({"device_id": old, "receipt": receipt}))
+            .await
+            .assert_status_not_found();
+        let retry = server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await;
+        retry.assert_status_ok();
+        assert_eq!(retry.json::<serde_json::Value>()["drain_receipt"], receipt);
+        server
+            .post("/agents/sync/drain")
+            .add_header("authorization", owner)
+            .json(&json!({"device_id": device, "receipt": receipt}))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", &device)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        let still_there: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM user_setting WHERE user_id = $1 AND key = 'fixture')",
+        )
+        .bind(owner_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            still_there,
+            "acknowledging a drain must not delete the mirror"
+        );
         // The anonymous create response must not reveal that the requested
         // client-generated agent id already belongs to an account.
         server

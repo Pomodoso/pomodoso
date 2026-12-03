@@ -68,6 +68,8 @@ export interface EntitlementFeatures {
   history_unlimited: boolean;
   api_integrations: boolean;
   agents: boolean;
+  /** Limited single-device sync after agent consent. Separate from Pro sync. */
+  agent_sync: boolean;
   /** null means unlimited. Only writes and reports consume this budget. */
   agent_uses_per_day: number | null;
   /** Publishing a plugin to the directory as private. */
@@ -108,6 +110,7 @@ export const FREE_ENTITLEMENTS: Entitlements = {
     history_unlimited: false,
     api_integrations: false,
     agents: false,
+    agent_sync: false,
     agent_uses_per_day: 10,
     private_plugins: false,
     max_devices: 1,
@@ -127,6 +130,7 @@ export const PRO_ENTITLEMENTS: Entitlements = {
     history_unlimited: true,
     api_integrations: false,
     agents: false,
+    agent_sync: false,
     agent_uses_per_day: null,
     private_plugins: true,
     max_devices: 10,

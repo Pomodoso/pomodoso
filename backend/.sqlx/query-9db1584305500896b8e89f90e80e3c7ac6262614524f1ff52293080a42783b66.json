@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH consumed AS (\n            DELETE FROM agent_pairing\n            WHERE id = $1 AND secret_hash = $2 AND expires_at > clock_timestamp() AND user_id = $4\n            RETURNING agent_id, user_id, name, scopes\n         )\n         INSERT INTO agent (id, user_id, name, scopes, token_hash)\n         SELECT agent_id, user_id, name, scopes, $3 FROM consumed\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9db1584305500896b8e89f90e80e3c7ac6262614524f1ff52293080a42783b66"
+}

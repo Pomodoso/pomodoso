@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sync SET drain_until = clock_timestamp() + interval '30 days'\n         WHERE user_id = $1 AND drain_until IS NULL\n           AND NOT EXISTS (SELECT 1 FROM agent WHERE user_id = $1 AND revoked_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71671217ed17ff16361a37ccd4538d7f7b6fd75b1a0ff3681ddaef7faf53374b"
+}
