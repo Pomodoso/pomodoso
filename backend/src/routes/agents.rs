@@ -85,7 +85,7 @@ fn private_json(status: StatusCode, value: impl Serialize) -> Response {
 
 #[derive(Deserialize)]
 struct BeginPairing {
-    id: Uuid,
+    agent_id: Uuid,
     name: String,
 }
 
@@ -104,13 +104,14 @@ async fn begin_pairing(
 ) -> Result<Response> {
     static WINDOW: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
     limit(&WINDOW, 60)?;
-    if body.id.get_version() != Some(uuid::Version::Random) {
-        return Err(AppError::BadRequest("pairing id must be a UUIDv4".into()));
+    if body.agent_id.get_version() != Some(uuid::Version::Random) {
+        return Err(AppError::BadRequest("agent id must be a UUIDv4".into()));
     }
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err(AppError::BadRequest("invalid agent name".into()));
     }
+    let pair_id = Uuid::new_v4();
     let pair_secret = secret();
     let code = Uuid::new_v4().simple().to_string()[..12].to_owned();
     let mut tx = state.pool.begin().await?;
@@ -118,29 +119,27 @@ async fn begin_pairing(
         .execute(&mut *tx)
         .await?;
     let row = sqlx::query!(
-        "INSERT INTO agent_pairing (id, name, secret_hash, code_hash, expires_at)
-         SELECT $1, $2, $3, $4, now() + interval '10 minutes'
-         WHERE NOT EXISTS (SELECT 1 FROM agent WHERE id = $1)
-         ON CONFLICT (id) DO NOTHING RETURNING expires_at",
-        body.id,
+        "INSERT INTO agent_pairing (id, agent_id, name, secret_hash, code_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes') RETURNING expires_at",
+        pair_id,
+        body.agent_id,
         name,
         &hash(&pair_secret),
         &hash(&code),
     )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::BadRequest("pairing id unavailable".into()))?;
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(private_json(
         StatusCode::CREATED,
         StartedPairing {
-            id: body.id,
+            id: pair_id,
             pair_secret,
             code,
             connect_url: format!(
                 "{}/agents/connect?p={}",
                 state.config.frontend_url.trim_end_matches('/'),
-                body.id
+                pair_id
             ),
             expires_at: row.expires_at,
         },
@@ -241,10 +240,11 @@ async fn redeem_pairing(
         "WITH consumed AS (
             DELETE FROM agent_pairing
             WHERE id = $1 AND secret_hash = $2 AND expires_at > now() AND user_id IS NOT NULL
-            RETURNING id, user_id, name, scopes
+            RETURNING agent_id, user_id, name, scopes
          )
          INSERT INTO agent (id, user_id, name, scopes, token_hash)
-         SELECT id, user_id, name, scopes, $3 FROM consumed",
+         SELECT agent_id, user_id, name, scopes, $3 FROM consumed
+         ON CONFLICT (id) DO NOTHING",
         id,
         &secret_hash,
         &hash(&token),
@@ -372,16 +372,18 @@ mod tests {
         let (owner_id, owner) = &users[0];
         let (_, other) = &users[1];
         let id = Uuid::new_v4();
-        let pair_path = format!("/agents/pair/{id}");
-        let token_path = format!("{pair_path}/token");
         let agent_path = format!("/agents/{id}");
         let start = server
             .post("/agents/pair")
-            .json(&json!({"id": id, "name": "CLI"}))
+            .json(&json!({"agent_id": id, "name": "CLI"}))
             .await;
         start.assert_status(StatusCode::CREATED);
         start.assert_header(CACHE_CONTROL, "no-store");
         let data = start.json::<serde_json::Value>();
+        let pair_id = data["id"].as_str().unwrap();
+        assert_ne!(pair_id, id.to_string());
+        let pair_path = format!("/agents/pair/{pair_id}");
+        let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
         let approved = json!({"code": data["code"], "scopes": ["tasks:read"]});
         server
@@ -474,6 +476,13 @@ mod tests {
                 .await
                 .unwrap();
         assert!(stored.is_none());
+        // The anonymous create response must not reveal that the requested
+        // client-generated agent id already belongs to an account.
+        server
+            .post("/agents/pair")
+            .json(&json!({"agent_id": id, "name": "CLI"}))
+            .await
+            .assert_status(StatusCode::CREATED);
     }
 
     #[test]

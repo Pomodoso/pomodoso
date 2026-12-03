@@ -1,7 +1,10 @@
 -- Only approved, redeemed pairings become agents. Pending requests have no
 -- account until the user signs in and approves an explicit set of scopes.
 CREATE TABLE agent_pairing (
+    -- Server-generated locator for the short-lived challenge, distinct from
+    -- the client-generated agent id so create never probes existing agents.
     id UUID PRIMARY KEY,
+    agent_id UUID NOT NULL,
     name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
     secret_hash BYTEA NOT NULL CHECK (octet_length(secret_hash) = 32),
     code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),
