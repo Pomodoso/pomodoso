@@ -24,6 +24,8 @@ const FREE_ENTITLEMENTS: Entitlements = {
     ai_summary: false,
     history_unlimited: false,
     api_integrations: false,
+    agents: false,
+    agent_uses_per_day: 10,
     private_plugins: false,
     max_devices: 1,
     max_workspaces: 1,

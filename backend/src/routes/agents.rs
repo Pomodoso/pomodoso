@@ -1,4 +1,4 @@
-//! Stdio pairing. No data/tool routes are enabled by this module.
+//! Stdio pairing and connection verification. No user-data tools live here.
 use std::{
     sync::Mutex,
     time::{Duration, Instant},
@@ -14,12 +14,15 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
     error::{AppError, Result},
-    middleware::auth::{require_auth, AuthUser},
+    middleware::{
+        agent_auth::{hash, AgentAuth},
+        auth::{require_auth, AuthUser},
+    },
+    models::EntitlementFeatures,
     AppState,
 };
 
@@ -39,6 +42,7 @@ const SCOPES: &[&str] = &[
 pub fn router(state: AppState) -> Router<AppState> {
     let auth = middleware::from_fn_with_state(state, require_auth);
     Router::new()
+        .route("/agent/v1/whoami", get(whoami))
         .route("/agents/pair", post(begin_pairing))
         .route("/agents/pair/{id}/token", post(redeem_pairing))
         .route(
@@ -75,12 +79,20 @@ fn secret() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-fn hash(value: &str) -> Vec<u8> {
-    Sha256::digest(value.as_bytes()).to_vec()
-}
-
 fn private_json(status: StatusCode, value: impl Serialize) -> Response {
     (status, [(CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+
+async fn whoami(auth: AgentAuth) -> Response {
+    private_json(
+        StatusCode::OK,
+        serde_json::json!({
+            "agent_id": auth.id,
+            "user_id": auth.user_id,
+            "scopes": auth.scopes,
+            "uses_per_day": auth.uses_per_day,
+        }),
+    )
 }
 
 #[derive(Deserialize)]
@@ -192,6 +204,17 @@ async fn approve_pairing(
     let code = body.code.trim().to_ascii_lowercase();
     if code.len() != 12 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(AppError::NotFound);
+    }
+    let sub = sqlx::query!(
+        r#"SELECT COALESCE(s.plan, 'free') AS "plan!", s.feature_overrides
+           FROM "user" u LEFT JOIN subscription s ON s.user_id = u.id WHERE u.id = $1"#,
+        auth.id,
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if !EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref()).agents {
+        return Err(AppError::Forbidden);
     }
     // No implicit account provisioning. Only an existing Pomodoso account
     // (created via /me after sign-in) can link an agent.
@@ -371,6 +394,16 @@ mod tests {
         }
         let (owner_id, owner) = &users[0];
         let (_, other) = &users[1];
+        let oauth_token = encode(
+            &Header::default(),
+            &json!({"sub": owner_id, "aud": "authenticated", "client_id": "third-party", "exp": Utc::now().timestamp() + 300}),
+            &EncodingKey::from_secret(b"fixture-secret"),
+        ).unwrap();
+        server
+            .get("/agents")
+            .add_header("authorization", format!("Bearer {oauth_token}"))
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
         let id = Uuid::new_v4();
         let agent_path = format!("/agents/{id}");
         let start = server
@@ -441,6 +474,23 @@ mod tests {
         let response = success.json::<serde_json::Value>();
         let token = response["token"].as_str().unwrap();
         assert!(token.starts_with("pmd_"));
+        let agent_bearer = format!("Bearer {token}");
+        let identity = server
+            .get("/agent/v1/whoami")
+            .add_header("authorization", &agent_bearer)
+            .await;
+        identity.assert_status_ok();
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read"], "uses_per_day": 10}));
+        server
+            .get("/agent/v1/whoami")
+            .add_header("authorization", owner)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        server
+            .get("/agents")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
         let stored: Vec<u8> =
             sqlx::query_scalar("SELECT token_hash FROM agent WHERE id = $1 AND user_id = $2")
                 .bind(id)
@@ -449,6 +499,14 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(stored, hash(token));
+        sqlx::query("INSERT INTO subscription (id, user_id, plan, status, feature_overrides) VALUES ($1, $2, 'free', 'active', $3)")
+            .bind(Uuid::new_v4()).bind(owner_id).bind(json!({"agents": false}))
+            .execute(&pool).await.unwrap();
+        server
+            .get("/agent/v1/whoami")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
         server
             .get("/agents")
             .add_header("authorization", other)
@@ -476,6 +534,11 @@ mod tests {
                 .await
                 .unwrap();
         assert!(stored.is_none());
+        server
+            .get("/agent/v1/whoami")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
         // The anonymous create response must not reveal that the requested
         // client-generated agent id already belongs to an account.
         server

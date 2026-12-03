@@ -59,6 +59,9 @@ pub struct EntitlementFeatures {
     pub ai_summary: bool,
     pub history_unlimited: bool,
     pub api_integrations: bool,
+    pub agents: bool,
+    /// None means unlimited. Reads do not consume this budget.
+    pub agent_uses_per_day: Option<i32>,
     /// Publishing a plugin to the directory as private (only its owner sees it).
     pub private_plugins: bool,
     pub max_devices: i32,
@@ -76,6 +79,8 @@ impl EntitlementFeatures {
             ai_summary: false,
             history_unlimited: false,
             api_integrations: false,
+            agents: true,
+            agent_uses_per_day: Some(10),
             private_plugins: false,
             max_devices: 1,
             max_workspaces: 1,
@@ -92,6 +97,8 @@ impl EntitlementFeatures {
             ai_summary: false,
             history_unlimited: true,
             api_integrations: false,
+            agents: true,
+            agent_uses_per_day: None,
             private_plugins: true,
             max_devices: 10,
             max_workspaces: 999,
@@ -122,10 +129,12 @@ pub struct Entitlements {
 }
 
 impl Entitlements {
-    pub fn from_subscription(sub: &Subscription) -> Self {
+    pub fn from_subscription(sub: &Subscription, agents_enabled: bool) -> Self {
+        let mut features = EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref());
+        features.agents &= agents_enabled;
         Self {
             plan: sub.plan.clone(),
-            features: EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref()),
+            features,
         }
     }
 }
@@ -136,6 +145,16 @@ fn apply_overrides(
 ) -> EntitlementFeatures {
     if let Some(v) = overrides.get("sync").and_then(|v| v.as_bool()) {
         features.sync = v;
+    }
+    if let Some(v) = overrides.get("agents").and_then(|v| v.as_bool()) {
+        features.agents = v;
+    }
+    if let Some(value) = overrides.get("agent_uses_per_day") {
+        if value.is_null() {
+            features.agent_uses_per_day = None;
+        } else if let Some(limit) = value.as_u64().and_then(|v| i32::try_from(v).ok()) {
+            features.agent_uses_per_day = Some(limit);
+        }
     }
     if let Some(v) = overrides.get("dashboard").and_then(|v| v.as_bool()) {
         features.dashboard = v;
