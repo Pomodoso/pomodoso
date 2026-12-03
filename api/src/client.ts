@@ -1,4 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { ApiError } from './error.ts';
+
+export { ApiError } from './error.ts';
 
 export interface IApiClient {
   fetch<T>(path: string, init?: RequestInit): Promise<T>;
@@ -94,14 +97,4 @@ export class PublicApiClient implements IApiClient {
 async function parseBody<T>(resp: Response): Promise<T> {
   const text = await resp.text();
   return (text ? JSON.parse(text) : undefined) as T;
-}
-
-export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
 }

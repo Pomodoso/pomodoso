@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TimerMode, TicketRef, TimerStartPayload, TimerAttachPayload, SoundSettings, TimerSettings } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applyStatusPlacement, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applyStatusPlacement, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
 import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
@@ -20,7 +20,7 @@ import {
 import { syncAllConnectedWorkspaces } from '../calendarSync';
 import { detectTicketFromRules } from '../ticketRules';
 import { taskMatchesTicket, urlsMatch } from '../urlMatch';
-import { syncAll, initSync, clearSync, triggerSync, syncNow, pushActiveTimer, clearActiveTimer } from '../syncEngine';
+import { initSync, clearSync, triggerSync, syncNow, pushActiveTimer, clearActiveTimer, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
 import { activeOccurrence } from '../recurrence';
@@ -347,9 +347,10 @@ function AppContent() {
   // Sync is user-global: every workspace and its data syncs, regardless of which
   // workspace is active in the UI (including the "All" view).
   const API_URL = import.meta.env.VITE_API_URL as string | undefined;
-  const [syncStatus, setSyncStatus] = useState<'disconnected' | 'connected' | 'syncing' | 'offline' | 'error'>('disconnected');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('disconnected');
 
-  const canSync = Boolean(auth.session && auth.entitlements.features.sync && API_URL);
+  const syncMode = syncModeFor(auth.entitlements.features);
+  const canSync = Boolean(auth.session && syncMode !== 'off' && API_URL);
   // Paid users (any plan with sync) don't see the Ko-fi tip jar.
   const isPro = auth.entitlements.features.sync;
 
@@ -362,20 +363,11 @@ function AppContent() {
     if (!canSync) { setSyncStatus('connected'); clearPendingSyncChoice(); return; }
     if (typeof navigator !== 'undefined' && !navigator.onLine) { setSyncStatus('offline'); }
 
-    initSync(auth.session.access_token, API_URL!, auth.session.user.id, setSyncStatus);
-
-    // Initial sync on login / popup open
-    setSyncStatus('syncing');
-    void syncAll(auth.session.access_token, API_URL!, auth.session.user.id)
-      .then(() => setSyncStatus('connected'))
-      .catch((err) => {
-        console.warn('[sync]', err);
-        const offline = (typeof navigator !== 'undefined' && !navigator.onLine) || err instanceof TypeError;
-        setSyncStatus(offline ? 'offline' : 'error');
-      });
+    initSync(auth.session.access_token, API_URL!, auth.session.user.id, syncMode, setSyncStatus);
+    syncNow();
 
     return () => clearSync();
-  }, [auth.session?.access_token, canSync]);
+  }, [auth.session?.access_token, canSync, syncMode]);
 
   // Live offline/online transitions while the popup is open
   useEffect(() => {
@@ -1347,6 +1339,14 @@ function AppContent() {
         onSyncNow={canSync ? syncNow : undefined}
         isSignedIn={Boolean(auth.session)}
         syncStatus={syncStatus}
+        onUseThisDevice={syncMode === 'agent' ? () => {
+          if (!window.confirm('Sync with this browser instead? The previous device will keep its local data, but its future changes won’t sync.')) return;
+          void useThisDeviceForAgentSync().catch((err: unknown) => window.alert(
+            err instanceof Error && err.message === 'device_switch_limit'
+              ? 'You can switch the agent sync device once every 24 hours.'
+              : 'Unable to switch the agent sync device. Your local data hasn’t changed.',
+          ));
+        } : undefined}
         selectedText={selectedText}
         onCreateFromText={(text) => void createFromText(text)}
         onAddTextToNotes={(text) => setAddingNoteText(text)}

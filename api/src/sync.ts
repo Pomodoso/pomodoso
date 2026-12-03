@@ -1,5 +1,6 @@
 import type { ISOTimestamp, UUID } from '@pomodoso/types';
 import type { IApiClient } from './client.ts';
+import { ApiError } from './error.ts';
 
 export interface SyncEntity {
   table: string;
@@ -22,21 +23,67 @@ export interface PushResponse {
 export interface PullResponse {
   entities: SyncEntity[];
   server_time: ISOTimestamp;
+  drain_receipt?: UUID;
+}
+
+export interface AgentSyncState {
+  phase: 'active' | 'draining' | 'off';
+  device_id: UUID | null;
+  sync_epoch: number;
+}
+
+export function getAgentSyncState(client: IApiClient): Promise<AgentSyncState> {
+  return client.get<AgentSyncState>('/agents/sync');
+}
+
+export function switchAgentSyncDevice(client: IApiClient, deviceId: UUID): Promise<void> {
+  return client.post<void>('/agents/sync/device', { device_id: deviceId });
+}
+
+export function acknowledgeAgentDrain(client: IApiClient, deviceId: UUID, receipt: UUID): Promise<void> {
+  return client.post<void>('/agents/sync/drain', { device_id: deviceId, receipt });
+}
+
+/** Returns true only if a normal push+pull cycle is allowed. A final pull is
+ *  deliberately a separate path and its receipt never escapes before storage. */
+export async function admitAgentSync(
+  client: IApiClient,
+  deviceId: UUID,
+  persistFinalPull: () => Promise<PullResponse>,
+): Promise<boolean> {
+  const state = await getAgentSyncState(client);
+  if (state.phase === 'off') return false;
+  if (state.device_id && state.device_id !== deviceId) {
+    throw new ApiError(403, state.phase === 'draining' ? 'agent_sync_draining' : 'device_limit');
+  }
+  if (state.phase === 'active') return true;
+  if (state.phase !== 'draining') return false;
+  const response = await persistFinalPull();
+  if (response.drain_receipt) await acknowledgeAgentDrain(client, deviceId, response.drain_receipt);
+  return false;
 }
 
 export async function pushEntities(
   client: IApiClient,
   body: PushBody,
+  deviceId?: UUID,
 ): Promise<PushResponse> {
-  return client.post<PushResponse>('/sync/push', body);
+  if (!deviceId) return client.post<PushResponse>('/sync/push', body);
+  return client.fetch<PushResponse>('/sync/push', {
+    method: 'POST', headers: { 'x-pomodoso-device': deviceId }, body: JSON.stringify(body),
+  });
 }
 
 export async function pullEntities(
   client: IApiClient,
   since?: ISOTimestamp,
+  deviceId?: UUID,
 ): Promise<PullResponse> {
   const params = new URLSearchParams();
   if (since) params.set('since', since);
   const qs = params.toString();
-  return client.get<PullResponse>(`/sync/pull${qs ? `?${qs}` : ''}`);
+  const path = `/sync/pull${qs ? `?${qs}` : ''}`;
+  return deviceId
+    ? client.fetch<PullResponse>(path, { method: 'GET', headers: { 'x-pomodoso-device': deviceId } })
+    : client.get<PullResponse>(path);
 }

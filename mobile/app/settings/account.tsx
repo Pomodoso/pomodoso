@@ -1,20 +1,34 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ApiError } from '@pomodoso/api';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ProUpsell } from '@/components/ProUpsell';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
-import { syncNow } from '@/utils/sync';
+import { agentSyncDeviceStatus, syncNow, useThisDeviceForAgentSync } from '@/utils/sync';
 
 // Ports extension's SettingsState.tsx AccountPage.
 export default function AccountSettingsScreen(): React.JSX.Element {
   const auth = useAuth();
   const isPro = auth.entitlements.features.sync;
+  const limited = !isPro && auth.entitlements.features.agent_sync;
   const [syncing, setSyncing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deviceStatus, setDeviceStatus] = useState<Awaited<ReturnType<typeof agentSyncDeviceStatus>>>('ready');
+
+  useEffect(() => {
+    let current = true;
+    setDeviceStatus('ready');
+    if (limited && auth.session) {
+      void agentSyncDeviceStatus().then(status => {
+        if (current) setDeviceStatus(status);
+      }).catch(() => { /* Sync now can retry. */ });
+    }
+    return () => { current = false; };
+  }, [limited, auth.session?.user.id]);
 
   function handleSignOut(): void {
     Alert.alert('Sign out?', 'Sync stays off either way — this device keeps all its local data.', [
@@ -61,7 +75,31 @@ export default function AccountSettingsScreen(): React.JSX.Element {
     try {
       await syncNow();
     } catch (err) {
-      Alert.alert('Sync failed', err instanceof Error ? err.message : 'Unknown error');
+      if (err instanceof ApiError && err.status === 403 && err.message === 'device_limit') setDeviceStatus('elsewhere');
+      else if (err instanceof ApiError && err.status === 403 && err.message === 'agent_sync_draining') setDeviceStatus('draining_elsewhere');
+      else Alert.alert('Sync failed', err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  function confirmSwitchDevice(): void {
+    Alert.alert('Sync with this device instead?', 'The previous device keeps its local data, but its future changes won’t sync.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Use this device', onPress: () => void switchDevice() },
+    ]);
+  }
+
+  async function switchDevice(): Promise<void> {
+    setSyncing(true);
+    try {
+      await useThisDeviceForAgentSync();
+      setDeviceStatus('ready');
+    } catch (err) {
+      const limit = err instanceof ApiError && err.message === 'device_switch_limit';
+      Alert.alert('Could not switch devices', limit
+        ? 'You can switch the agent sync device once every 24 hours.'
+        : 'Try again from Account & Sync. Your local data hasn’t been removed.');
     } finally {
       setSyncing(false);
     }
@@ -92,7 +130,17 @@ export default function AccountSettingsScreen(): React.JSX.Element {
               </Pressable>
             </View>
 
-            {isPro ? (
+            {limited && deviceStatus !== 'ready' && (
+              <Text style={styles.hint}>{deviceStatus === 'elsewhere'
+                ? 'Agent sync is on another device. Changes on this device stay here.'
+                : 'The other device can download the last agent changes. Changes on this device stay here.'}</Text>
+            )}
+            {limited && deviceStatus === 'elsewhere' && (
+              <Pressable style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={confirmSwitchDevice} disabled={syncing}>
+                <Text style={styles.actionBtnOutlineText}>Use this device instead</Text>
+              </Pressable>
+            )}
+            {(isPro || limited && deviceStatus === 'ready') && (
               <Pressable style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={() => void handleSyncNow()} disabled={syncing}>
                 {syncing ? (
                   <ActivityIndicator color={colors.text} size="small" />
@@ -103,7 +151,8 @@ export default function AccountSettingsScreen(): React.JSX.Element {
                   </>
                 )}
               </Pressable>
-            ) : (
+            )}
+            {!isPro && (
               <ProUpsell
                 title="Upgrade to Pro"
                 benefit="Sync across devices · Unlimited workspaces · Web dashboard · Full history"

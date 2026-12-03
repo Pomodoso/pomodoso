@@ -1,6 +1,6 @@
-import type { SyncEntity } from '@pomodoso/api';
+import type { PullResponse, SyncEntity } from '@pomodoso/api';
 import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, writePullCursor } from '@pomodoso/types';
-import { pullEntities, pushEntities, TokenApiClient } from '@pomodoso/api';
+import { admitAgentSync, getAgentSyncState, pullEntities, pushEntities, switchAgentSyncDevice, TokenApiClient } from '@pomodoso/api';
 import { and, asc, eq, inArray, isNull, not, or, lt, isNotNull } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
@@ -16,8 +16,8 @@ import {
   WIRE_KEYS, acceptRemoteSetting, isSettingDirty, markSettingSynced, readWireSetting, settingUpdatedAt,
 } from '@/utils/syncedSettings';
 import {
-  canSync,
   discardLocalData,
+  getSyncMode,
   needsSyncChoice,
   recordSyncChoice,
   requestSyncChoice,
@@ -225,7 +225,7 @@ function meetingExtra(m: MeetingRow): Record<string, unknown> {
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
 
-async function push(client: TokenApiClient): Promise<void> {
+async function push(client: TokenApiClient, syncDeviceId?: string): Promise<void> {
   const entities: SyncEntity[] = [];
   const deviceId = getDeviceId();
 
@@ -487,7 +487,7 @@ async function push(client: TokenApiClient): Promise<void> {
   );
 
   if (entities.length === 0) return;
-  await pushEntities(client, { entities });
+  await pushEntities(client, { entities }, syncDeviceId);
 
   // Stamp syncedAt only on rows whose updatedAt still matches what was read
   // at the top of this function (per-row, not a bulk `id IN (...)`) — a row
@@ -572,12 +572,12 @@ async function push(client: TokenApiClient): Promise<void> {
  * user has edited here since are no longer on the list. Runs before a push;
  * until it has succeeded, push() holds those rows back.
  */
-async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
+async function recoverDroppedFields(client: TokenApiClient, deviceId?: string): Promise<void> {
   const projectIds = unrecoveredIds(PROJECT_END_DATE_UNRECOVERED);
   const timeUnitIds = unrecoveredIds(HABIT_TIME_UNIT_UNRECOVERED);
   const habitEndDateIds = unrecoveredIds(HABIT_END_DATE_UNRECOVERED);
   if (projectIds.size === 0 && timeUnitIds.size === 0 && habitEndDateIds.size === 0) return;
-  const response = await pullEntities(client, undefined);
+  const response = await pullEntities(client, undefined, deviceId);
   for (const e of response.entities) {
     if (e.table === 'project' && projectIds.has(e.id)) {
       const endDate = e.data.end_date;
@@ -606,13 +606,17 @@ async function recoverDroppedFields(client: TokenApiClient): Promise<void> {
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
-async function pull(client: TokenApiClient, scope: string): Promise<void> {
+async function pull(client: TokenApiClient, scope: string, deviceId?: string, full = false): Promise<PullResponse> {
   // One full pull the first time a build that stores apps syncs: older
   // builds ignored plugin rows but still advanced the cursor past them, so an
   // incremental pull would never bring back apps saved before the upgrade.
   const appsPulled = getSetting(APPS_FULL_PULL_KEY) === scope;
-  const since = appsPulled ? readPullCursor(getSetting(SYNC_LAST_PULL_KEY), scope) : undefined;
-  const response = await pullEntities(client, since);
+  const since = appsPulled && !full ? readPullCursor(getSetting(SYNC_LAST_PULL_KEY), scope) : undefined;
+  const response = await pullEntities(client, since, deviceId);
+  if (deviceId) {
+    const { data: { session } } = await getMobileSupabase().auth.getSession();
+    if (!session || !API_URL || pullScope(session.user.id, API_URL) !== scope) throw new Error('The active sync account changed.');
+  }
 
   // task_order names task ids, so it has to land after the tasks it names —
   // otherwise a first sync (where both arrive in the same batch, in whatever
@@ -646,6 +650,7 @@ async function pull(client: TokenApiClient, scope: string): Promise<void> {
   putSetting(SYNC_LAST_PULL_KEY, writePullCursor(scope, response.server_time));
   putSetting(APPS_FULL_PULL_KEY, scope);
   mergeDuplicatePluginInstalls();
+  return response;
 }
 
 /** `clockStops` collects habits whose running clock must stop after the pull. */
@@ -1146,7 +1151,11 @@ export async function syncNow(): Promise<void> {
   //
   // Ahead of the choice prompt on purpose: the entitlement decides whether
   // the question is worth asking at all.
-  if (!canSync()) return;
+  const mode = getSyncMode();
+  if (mode === 'off') return;
+
+  const deviceId = mode === 'agent' ? getDeviceId() : undefined;
+  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, deviceId, true))) return;
 
   // A device with local data signing into an account for the first time has
   // to say whether to combine the two or take the account's copy. Gating
@@ -1155,20 +1164,20 @@ export async function syncNow(): Promise<void> {
   // funnels through this one function, and any of them merging while the
   // dialog is still open would decide the question for the user.
   if (needsSyncChoice(scope)) {
-    requestSyncChoice(scope);
+    requestSyncChoice(scope, mode === 'full');
     return;
   }
 
   // Before anything is pushed: rows still holding migration defaults for the
   // fields older builds dropped get their real values (utils/recovery.ts).
-  await recoverDroppedFields(client);
-  await push(client);
-  await pull(client, scope);
+  await recoverDroppedFields(client, deviceId);
+  await push(client, deviceId);
+  await pull(client, scope, deviceId);
   // Same-named workspaces from other installs/devices converge into one
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).
   if (normalizeWorkspaces()) {
-    await push(client);
+    await push(client, deviceId);
   }
 }
 
@@ -1180,9 +1189,34 @@ export async function syncNow(): Promise<void> {
  *  account and backend, so a first sign-in has none to reuse and the pull
  *  that follows is a full one. */
 export async function resolveSyncChoiceAndSync(scope: string, choice: SyncChoice): Promise<void> {
-  if (choice === 'cloud') discardLocalData();
+  const { data: { session } } = await getMobileSupabase().auth.getSession();
+  const mode = getSyncMode();
+  if (!API_URL || !session || mode === 'off' || pullScope(session.user.id, API_URL) !== scope) {
+    throw new Error('The active sync account changed.');
+  }
+  if (choice === 'cloud') {
+    if (mode !== 'full') throw new Error('Limited sync cannot replace the local copy.');
+    discardLocalData();
+  }
   recordSyncChoice(scope, choice);
   resolveSyncChoice();
+  await syncNow();
+}
+
+export async function agentSyncDeviceStatus(): Promise<'elsewhere' | 'draining_elsewhere' | 'ready'> {
+  if (!API_URL || getSyncMode() !== 'agent') return 'ready';
+  const { data: { session } } = await getMobileSupabase().auth.getSession();
+  if (!session) return 'ready';
+  const state = await getAgentSyncState(new TokenApiClient(API_URL, session.access_token));
+  if (state.phase === 'off' || !state.device_id || state.device_id === getDeviceId()) return 'ready';
+  return state.phase === 'draining' ? 'draining_elsewhere' : 'elsewhere';
+}
+
+export async function useThisDeviceForAgentSync(): Promise<void> {
+  if (!API_URL || getSyncMode() !== 'agent') return;
+  const { data: { session } } = await getMobileSupabase().auth.getSession();
+  if (!session) return;
+  await switchAgentSyncDevice(new TokenApiClient(API_URL, session.access_token), getDeviceId());
   await syncNow();
 }
 
@@ -1219,7 +1253,7 @@ export async function clearActiveTimer(): Promise<void> {
 }
 
 async function sendBeacon(value: Record<string, unknown> | null): Promise<void> {
-  if (!API_URL) return;
+  if (!API_URL || getSyncMode() !== 'full') return;
   try {
     const supabase = getMobileSupabase();
     const {

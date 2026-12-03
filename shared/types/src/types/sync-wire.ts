@@ -194,6 +194,18 @@ export type SyncChoice =
   /** Discard everything local, then pull the account fresh. */
   | 'cloud';
 
+export type SyncMode = 'off' | 'full' | 'agent';
+
+/** Full sync wins so a paid device never gets bound to the single-device slot. */
+export function syncModeFor(features: { sync: boolean; agent_sync?: boolean }): SyncMode {
+  return features.sync ? 'full' : features.agent_sync ? 'agent' : 'off';
+}
+
+export interface PendingSyncChoice {
+  scope: string;
+  canReplace: boolean;
+}
+
 export interface StoredSyncChoice {
   scope: string;
   choice: SyncChoice;

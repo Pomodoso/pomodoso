@@ -53,7 +53,7 @@ import {
   type HabitIconKind,
   type MeetingTrackMode,
 } from '../db';
-import { triggerSync } from '../syncEngine';
+import { triggerSync, type SyncStatus } from '../syncEngine';
 import { INSTALL_REQUEST_KEY, INSTALL_REQUEST_TTL_MS, isPluginSlug, type InstallRequest } from '../installRequest';
 import { useTaskStatusConfig } from './useTaskStatusConfig';
 import { formatRecurrenceLabel } from '../recurrence';
@@ -115,7 +115,8 @@ interface HomeStateProps {
   onSignOut: () => void;
   onSyncNow?: (() => void) | undefined;
   isSignedIn: boolean;
-  syncStatus: 'disconnected' | 'connected' | 'syncing' | 'offline' | 'error';
+  syncStatus: SyncStatus;
+  onUseThisDevice?: (() => void) | undefined;
   selectedText: string | null;
   onCreateFromText: (text: string) => void;
   onAddTextToNotes: (text: string) => void;
@@ -272,7 +273,7 @@ export function HomeState({
   onUpdateTaskStatus, onAddToBacklog, onLinkToTask, onOpenSettings, onOpenCalendarSettings, onOpenAccount, onSignOut, onSyncNow,
   currentUrl, currentTitle, urlMatchesRule, onAddDetectionRule,
   selectedText, onCreateFromText, onAddTextToNotes, onCreateTask, onCreateFollowup, onReorderToday, onReorderBacklog,
-  weekStart, workDays, activeTab, onSetActiveTab: setActiveTab, isSignedIn, syncStatus,
+  weekStart, workDays, activeTab, onSetActiveTab: setActiveTab, isSignedIn, syncStatus, onUseThisDevice,
 }: HomeStateProps) {
   const projectById = (id: string | null) => id ? projects.find(p => p.id === id) : undefined;
   const filterChipStyle = (active: boolean): React.CSSProperties => ({
@@ -962,6 +963,8 @@ export function HomeState({
                         {syncStatus === 'syncing' ? 'Syncing…'
                           : syncStatus === 'offline' ? 'Offline — changes saved on this device'
                           : syncStatus === 'error' ? 'Sync paused — will retry automatically'
+                          : syncStatus === 'device_limit' ? 'Agent sync is on another device — changes stay here'
+                          : syncStatus === 'agent_sync_draining' ? 'Only the other device can download the last agent changes'
                           : 'Connected'}
                       </span>
                     </div>
@@ -969,6 +972,9 @@ export function HomeState({
                     <MenuRow icon="◉" label="Sign in to sync" onClick={() => { setShowMenu(false); onOpenAccount(); }} />
                   )}
                   <div style={{ height: 1, background: 'var(--color-border)', margin: '2px 0' }} />
+                  {syncStatus === 'device_limit' && onUseThisDevice && (
+                    <MenuRow icon="↺" label="Use this device instead" onClick={() => { setShowMenu(false); onUseThisDevice(); }} />
+                  )}
                   {onSyncNow && (
                     <MenuRow icon="↺" label={syncStatus === 'syncing' ? 'Syncing…' : 'Sync now'} onClick={() => { setShowMenu(false); onSyncNow(); }} />
                   )}

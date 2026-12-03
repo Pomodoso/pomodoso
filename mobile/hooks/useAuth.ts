@@ -1,5 +1,5 @@
 import { deleteAccount as apiDeleteAccount, getMe, resetPasswordForEmail, sendMagicLink, signInWithEmail, signOut as supabaseSignOut, signUpWithEmail, TokenApiClient, updatePassword as supabaseUpdatePassword } from '@pomodoso/api';
-import type { Entitlements } from '@pomodoso/types';
+import { syncModeFor, type Entitlements } from '@pomodoso/types';
 import type { Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
@@ -190,8 +190,9 @@ export function useAuth(): AuthState {
       // the session appearing, which usually beats this request, and that
       // attempt is now skipped. Without this a Pro user would wait for the
       // 60s poll after every sign-in.
-      recordSyncEntitlement(me.entitlements.features.sync);
-      if (me.entitlements.features.sync) {
+      const mode = syncModeFor(me.entitlements.features);
+      recordSyncEntitlement(mode);
+      if (mode !== 'off') {
         void syncNow().catch(err => console.warn('[sync] post-entitlement sync failed', err));
       }
     } catch (err) {
@@ -303,7 +304,7 @@ export function useAuth(): AuthState {
     // Cleared here too, not just in React state: the cache outlives this
     // component, and leaving it set would let the next account on this device
     // sync on the strength of the previous one's plan.
-    recordSyncEntitlement(false);
+    recordSyncEntitlement('off');
   }, []);
 
   const deleteAccount = useCallback(async () => {
@@ -315,7 +316,7 @@ export function useAuth(): AuthState {
     await getMobileSupabase().auth.signOut({ scope: 'local' }).catch(err => console.warn('sign out after delete', err));
     setSession(null);
     resetEntitlements();
-    recordSyncEntitlement(false);
+    recordSyncEntitlement('off');
   }, [session?.access_token]);
 
   const refreshEntitlements = useCallback(async () => {

@@ -1,4 +1,4 @@
-import { pullScope, readSyncChoice, writeSyncChoice, type SyncChoice } from '@pomodoso/types';
+import { pullScope, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice, type SyncMode } from '@pomodoso/types';
 import { eq, inArray, not } from 'drizzle-orm';
 
 import { db } from '@/db/client';
@@ -78,8 +78,8 @@ export function hasLocalData(): boolean {
  *
  *  syncNow() runs from five triggers that have no access to React state, so
  *  the answer from /me is cached here for them to read. */
-export function recordSyncEntitlement(allowed: boolean): void {
-  putSetting(CAN_SYNC_KEY, allowed ? '1' : '0');
+export function recordSyncEntitlement(mode: SyncMode): void {
+  putSetting(CAN_SYNC_KEY, mode === 'full' ? '1' : mode === 'agent' ? 'agent' : '0');
 }
 
 /** Whether the account may sync. Unknown counts as no.
@@ -89,8 +89,9 @@ export function recordSyncEntitlement(allowed: boolean): void {
  *  "This device already has data" dialog, followed by a 403 from the backend
  *  and a "Sync failed" alert: a question they were asked, answered, and could
  *  never have acted on. */
-export function canSync(): boolean {
-  return getSetting(CAN_SYNC_KEY) === '1';
+export function getSyncMode(): SyncMode {
+  const stored = getSetting(CAN_SYNC_KEY);
+  return stored === '1' ? 'full' : stored === 'agent' ? 'agent' : 'off';
 }
 
 /** True when sync must not run yet because the user hasn't answered.
@@ -167,14 +168,14 @@ export function discardLocalData(): void {
 // foreground poll as well as from React, and none of those have a provider
 // above them.
 
-type Listener = (scope: string | null) => void;
+type Listener = (choice: PendingSyncChoice | null) => void;
 
-let _pending: string | null = null;
+let _pending: PendingSyncChoice | null = null;
 const _listeners = new Set<Listener>();
 
-export function requestSyncChoice(scope: string): void {
-  if (_pending === scope) return;
-  _pending = scope;
+export function requestSyncChoice(scope: string, canReplace: boolean): void {
+  if (_pending?.scope === scope && _pending.canReplace === canReplace) return;
+  _pending = { scope, canReplace };
   for (const listener of _listeners) listener(_pending);
 }
 
@@ -184,7 +185,7 @@ export function resolveSyncChoice(): void {
   for (const listener of _listeners) listener(null);
 }
 
-export function getPendingSyncChoice(): string | null {
+export function getPendingSyncChoice(): PendingSyncChoice | null {
   return _pending;
 }
 
