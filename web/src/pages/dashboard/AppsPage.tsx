@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, getDirectoryPage, getMyPlugin, myPlugins, publishPlugin, takeDownPlugin, type DirectoryListing, type DirectoryVisibility } from '@pomodoso/api';
 import {
@@ -38,24 +38,28 @@ type Checked =
   | { ok: false; issues: PluginIssue[] }
   | { ok: true; manifest: PluginManifest; current: DirectoryListing | null; update: UpdateReport | null; error: string | null };
 
-/** A file handed to the form from elsewhere (an installed app's Publish); `n` tells two hand-offs of the same file apart. */
+/** A file handed to the form from elsewhere: a link (the extension's Publish) or an installed app's Publish here. */
 export interface PublishSeed {
   text: string;
-  n: number;
+  from: 'link' | 'installed';
 }
 
-function PublishPanel({ mine, seed, onPublished }: { mine: DirectoryListing[]; seed: PublishSeed | null; onPublished: () => void }) {
+function PublishPanel({ mine, seed, onSeedUsed, onPublished }: { mine: DirectoryListing[]; seed: PublishSeed | null; onSeedUsed: () => void; onPublished: () => void }) {
   const { entitlements } = useAuth();
   const canPrivate = entitlements.features.private_plugins;
   const [text, setText] = useState('');
   const panel = useRef<HTMLDivElement>(null);
 
-  // A seeded file replaces what's in the box, and the form comes into view.
+  // A seeded file replaces what's in the box, once, and the form comes into view.
+  // A file from a link says so: the user checks it's theirs before publishing.
+  const [fromLink, setFromLink] = useState(false);
   useEffect(() => {
     if (!seed) return;
     setText(seed.text);
+    setFromLink(seed.from === 'link');
+    onSeedUsed();
     panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [seed]);
+  }, [seed, onSeedUsed]);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [visibility, setVisibility] = useState<DirectoryVisibility>('public');
   const [changelog, setChangelog] = useState('');
@@ -144,6 +148,7 @@ function PublishPanel({ mine, seed, onPublished }: { mine: DirectoryListing[]; s
       });
       setText('');
       setChangelog('');
+      setFromLink(false);
       onPublished();
     } catch (e) {
       setError(message(e, "Couldn't publish. Try again."));
@@ -168,6 +173,11 @@ function PublishPanel({ mine, seed, onPublished }: { mine: DirectoryListing[]; s
       <p style={{ fontSize: 12.5, color: 'var(--text-sec)', lineHeight: 1.6, marginBottom: 10 }}>
         Paste the app's file or pick it from your computer. Its <code>id</code> names the app for good: keep it the same and raise <code>version</code> to update one of your apps, and everyone who installed it gets the new version. A different <code>id</code> is a new app, and the people using the old one won't get it.
       </p>
+      {fromLink ? (
+        <div style={{ fontSize: 12, color: 'var(--text-sec)', background: 'var(--bg-darker)', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>
+          Loaded from a link (your extension's <b>Publish</b>). Check it's your app before publishing.
+        </div>
+      ) : null}
       <textarea
         className="pomo-input"
         value={text}
@@ -405,9 +415,11 @@ export default function AppsPage() {
   const installedApps = useInstalledApps(entitlements.features.sync);
   // The extension's "Publish this app" (captured from the URL at boot), else an installed app's Publish below.
   const [seed, setSeed] = useState<PublishSeed | null>(null);
+  // Taken once by the form: coming back to the list doesn't refill it.
+  const clearSeed = useCallback(() => setSeed(null), []);
   useEffect(() => {
     const text = takePublishDraft();
-    if (text !== null) setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
+    if (text !== null) setSeed({ text, from: 'link' });
   }, []);
   const [mine, setMine] = useState<DirectoryListing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -443,7 +455,7 @@ export default function AppsPage() {
         <Link to="/apps" className="pomo-link-btn" style={{ fontSize: 13 }}>Browse the directory →</Link>
       </div>
 
-      <InstalledApps state={installedApps} onPublish={(a) => setSeed((s) => ({ text: manifestToYaml(a.manifest), n: (s?.n ?? 0) + 1 }))} />
+      <InstalledApps state={installedApps} onPublish={(a) => setSeed({ text: manifestToYaml(a.manifest), from: 'installed' })} />
 
       {/* An open app takes the page; publishing is for the list. */}
       {params.get('open') ? null : (
@@ -469,7 +481,7 @@ export default function AppsPage() {
         )}
       </div>
 
-      <PublishPanel mine={mine ?? []} seed={seed} onPublished={refresh} />
+      <PublishPanel mine={mine ?? []} seed={seed} onSeedUsed={clearSeed} onPublished={refresh} />
       </>
       )}
     </>

@@ -123,12 +123,15 @@ export const routes: RouteRecord[] = [
   },
 ]
 
-export const createRoot = ViteReactSSG({ routes }, ({ isClient }) => {
+export const createRoot = ViteReactSSG({ routes }, ({ isClient, router }) => {
   // Browser-only side effects (skipped during static build render).
   if (!isClient) return
   // An app file sent to the publish form travels in the URL fragment: out of
-  // the URL before Sentry or analytics below can record the address.
-  capturePublishDraft()
+  // the URL before Sentry or analytics below can record the address. The
+  // router read the URL before this runs, so its location drops it too.
+  if (capturePublishDraft()) {
+    void router?.navigate({ pathname: window.location.pathname, search: window.location.search }, { replace: true })
+  }
   // The mobile auth bridge carries session tokens in its URL until it strips
   // them; nothing that records page URLs should load there.
   if (window.location.pathname === '/app-callback') return
