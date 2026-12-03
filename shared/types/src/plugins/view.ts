@@ -130,7 +130,7 @@ export function sortByPosition<T extends { id: string; created_at: string; data:
 /** How a list or board orders its records: by a field, or `manual`. */
 export type RecordSort = 'manual' | { field: string; order?: 'asc' | 'desc' | undefined } | undefined;
 
-/** A record's value for sorting: built-in timestamps, then data, then the field's default. */
+/** A record's value of a field as the views read it (to sort, filter, group or show): built-in timestamps, then data, then the field's default. */
 export function recordSortValue(c: PluginCollection, r: PluginRecord, key: string): unknown {
   if (key === 'created_at') return r.created_at;
   if (key === 'updated_at') return r.updated_at;
@@ -153,7 +153,8 @@ export function sortRecords(c: PluginCollection, rows: readonly PluginRecord[], 
   return [...rows].sort((a, b) => {
     const x = key(a);
     const y = key(b);
-    return x < y ? -dir : x > y ? dir : 0;
+    // Ties by id, so every client puts equal rows in the same order.
+    return x < y ? -dir : x > y ? dir : a.id.localeCompare(b.id);
   });
 }
 
