@@ -104,7 +104,9 @@ export default function HomeScreen() {
     const h = habits.find(x => x.id === id);
     return h ? liveOf(h) : undefined;
   };
-  const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done).map(h => h.id), habitsReady);
+  // The running habit isn't counted met here: stopping its clock past the goal
+  // then reads as a fresh tick and gets the same pause before it moves.
+  const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done && !liveOf(h).clock?.running).map(h => h.id), habitsReady);
   // A running clock stays in the list too: its stop button is on its row.
   const habitStays = (h: (typeof habits)[number]) => !liveOf(h).done || habitSettling.has(h.id) || Boolean(liveOf(h).clock?.running);
   const pendingHabits = todaysHabits.filter(habitStays);

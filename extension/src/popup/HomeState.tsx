@@ -2211,7 +2211,9 @@ function TodayHabits({
   const isMet = (h: HabitDef) => (h.kind === 'boolean' ? habitDone[h.id] ?? false : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1));
   const doneCount = habits.filter(isMet).length;
   // Met habits go under Done, after a moment where they were ticked.
-  const settling = useSettlingDone(habits.filter(isMet).map(h => h.id), ready);
+  // The running habit isn't counted met here: stopping its clock past the goal
+  // then reads as a fresh tick and gets the same pause before it moves.
+  const settling = useSettlingDone(habits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
   const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
   const pending = habits.filter(stays);
   const done = habits.filter(h => !stays(h));
@@ -5098,7 +5100,9 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
     h.kind === 'boolean' ? (habitDone[h.id] ?? false) : (habitCounters[h.id] ?? 0) >= (h.goal ?? 1);
   // Met today goes under Done; a habit just met stays put a moment first, so
   // the tick shows where it was pressed.
-  const settling = useSettlingDone(activeHabits.filter(isMet).map(h => h.id), ready);
+  // The running habit isn't counted met here: stopping its clock past the goal
+  // then reads as a fresh tick and gets the same pause before it moves.
+  const settling = useSettlingDone(activeHabits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
   const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));

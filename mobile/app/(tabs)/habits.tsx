@@ -51,7 +51,9 @@ export default function HabitsScreen() {
     return h ? liveOf(h) : undefined;
   };
   // Met today goes under Done, after a moment where the tick shows in place.
-  const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done).map(h => h.id), ready);
+  // The running habit isn't counted met here: stopping its clock past the goal
+  // then reads as a fresh tick and gets the same pause before it moves.
+  const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done && !liveOf(h).clock?.running).map(h => h.id), ready);
   // A running clock stays in the list too: its stop button is on its row.
   const stays = (h: HabitWithProgress) => !liveOf(h).done || settling.has(h.id) || Boolean(liveOf(h).clock?.running);
   const pendingHabits = activeHabits.filter(stays);

@@ -133,6 +133,10 @@ export function perfectDayStreak(habits: readonly HabitDayRules[], logOf: HabitL
  * The rules of an archived habit: archiving ends it the day before, so past
  * days keep counting it (archiving a habit you missed doesn't turn those days
  * green) and the day it was put away doesn't ask for it.
+ *
+ * Only the latest archive time is stored, so a habit brought back counts as
+ * due through the time it was put away: those days read as missed. Keeping
+ * them would need the archived periods recorded, which the data doesn't have.
  */
 export function archivedHabitRules(h: HabitDayRules, archivedOn: string | null | undefined): HabitDayRules {
   if (!archivedOn) return h;
