@@ -5,6 +5,7 @@
 ### Apps
 
 - **Today keeps your order** — An app's list on Today, like Kanban's boards, shows them in the order you dragged them into in the app.
+- **Publish an app you installed from a file** — In the app's settings, **Publish this app** opens your dashboard with its file ready in the publish form: pick public or private and publish. Your entries stay in the extension. The dashboard's Installed list has the same **Publish** button.
 - **The web knows what you installed** — In the web dashboard, **Published by you** shows Installed (or Update) for apps already in this extension, instead of always Install.
 
 ## v1.4.3

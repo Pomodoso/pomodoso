@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, getDirectoryPage, getMyPlugin, myPlugins, publishPlugin, takeDownPlugin, type DirectoryListing, type DirectoryVisibility } from '@pomodoso/api';
 import {
   STARTER_PROMPT,
   checkUpdate,
   compareVersions,
+  manifestToYaml,
   parsePluginFile,
   requiredAppsVersion,
   validatePluginData,
@@ -16,6 +17,7 @@ import {
 import { api } from '../../lib/api.ts';
 import { CHROME_STORE_URL, appStatusInExtension, installInExtension } from '../../lib/extension.ts';
 import { useInstalledApps } from '../../lib/installedApps.ts';
+import { takePublishDraft } from '../../lib/publishDraft.ts';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { InstalledApps } from './InstalledApps.tsx';
 
@@ -36,10 +38,24 @@ type Checked =
   | { ok: false; issues: PluginIssue[] }
   | { ok: true; manifest: PluginManifest; current: DirectoryListing | null; update: UpdateReport | null; error: string | null };
 
-function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPublished: () => void }) {
+/** A file handed to the form from elsewhere (an installed app's Publish); `n` tells two hand-offs of the same file apart. */
+export interface PublishSeed {
+  text: string;
+  n: number;
+}
+
+function PublishPanel({ mine, seed, onPublished }: { mine: DirectoryListing[]; seed: PublishSeed | null; onPublished: () => void }) {
   const { entitlements } = useAuth();
   const canPrivate = entitlements.features.private_plugins;
   const [text, setText] = useState('');
+  const panel = useRef<HTMLDivElement>(null);
+
+  // A seeded file replaces what's in the box, and the form comes into view.
+  useEffect(() => {
+    if (!seed) return;
+    setText(seed.text);
+    panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [seed]);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [visibility, setVisibility] = useState<DirectoryVisibility>('public');
   const [changelog, setChangelog] = useState('');
@@ -144,7 +160,7 @@ function PublishPanel({ mine, onPublished }: { mine: DirectoryListing[]; onPubli
   };
 
   return (
-    <div className="pomo-card" style={{ maxWidth: 720 }}>
+    <div ref={panel} className="pomo-card" style={{ maxWidth: 720, scrollMarginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
         <h2 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Publish an app</h2>
         <button className="pomo-link-btn" onClick={copyPrompt}>{copied ? 'Copied' : 'Copy a prompt for your AI assistant'}</button>
@@ -387,6 +403,12 @@ export default function AppsPage() {
   const [params] = useSearchParams();
   const { entitlements } = useAuth();
   const installedApps = useInstalledApps(entitlements.features.sync);
+  // The extension's "Publish this app" (captured from the URL at boot), else an installed app's Publish below.
+  const [seed, setSeed] = useState<PublishSeed | null>(null);
+  useEffect(() => {
+    const text = takePublishDraft();
+    if (text !== null) setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
+  }, []);
   const [mine, setMine] = useState<DirectoryListing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -421,7 +443,7 @@ export default function AppsPage() {
         <Link to="/apps" className="pomo-link-btn" style={{ fontSize: 13 }}>Browse the directory →</Link>
       </div>
 
-      <InstalledApps state={installedApps} />
+      <InstalledApps state={installedApps} onPublish={(a) => setSeed((s) => ({ text: manifestToYaml(a.manifest), n: (s?.n ?? 0) + 1 }))} />
 
       {/* An open app takes the page; publishing is for the list. */}
       {params.get('open') ? null : (
@@ -447,7 +469,7 @@ export default function AppsPage() {
         )}
       </div>
 
-      <PublishPanel mine={mine ?? []} onPublished={refresh} />
+      <PublishPanel mine={mine ?? []} seed={seed} onPublished={refresh} />
       </>
       )}
     </>

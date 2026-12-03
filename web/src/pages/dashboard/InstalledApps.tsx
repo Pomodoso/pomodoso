@@ -61,7 +61,7 @@ function AppScreen({ app, readOnly, actions, onBack }: { app: InstalledApp; read
 
 /** Dashboard → Apps: the apps installed in the extension. `state` is the page's
  *  useInstalledApps, shared with "Published by you" so both agree on what's installed. */
-export function InstalledApps({ state }: { state: ReturnType<typeof useInstalledApps> }) {
+export function InstalledApps({ state, onPublish }: { state: ReturnType<typeof useInstalledApps>; onPublish: (app: InstalledApp) => void }) {
   const { entitlements } = useAuth();
   const canWrite = entitlements.features.sync;
   const { apps, error, writeError, actionsFor } = state;
@@ -100,12 +100,12 @@ export function InstalledApps({ state }: { state: ReturnType<typeof useInstalled
         </div>
       ) : (
         apps.map((a) => (
+          <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--border)' }}>
           <button
-            key={a.id}
             type="button"
             onClick={() => setOpen(a.id)}
             className="pomo-plugin-scope"
-            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', border: 0, borderBottom: '1px solid var(--border)', background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}
+            style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', border: 0, background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}
           >
             <PluginIcon icon={a.manifest.icon} name={a.manifest.name} size={28} />
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -117,6 +117,14 @@ export function InstalledApps({ state }: { state: ReturnType<typeof useInstalled
             </span>
             <i className="ti ti-chevron-right" style={{ color: 'var(--text-tert)' }} />
           </button>
+          {/* Installed from a file: the user's own app, maybe not in the directory yet. */}
+          {a.source === 'file' ? (
+            <button className="pomo-btn" style={{ fontSize: 11.5, padding: '4px 10px', flexShrink: 0 }} aria-label={`Publish ${a.manifest.name}`} onClick={() => onPublish(a)}>
+              <i className="ti ti-world-upload" style={{ marginRight: 4 }} />
+              Publish
+            </button>
+          ) : null}
+          </div>
         ))
       )}
     </div>
