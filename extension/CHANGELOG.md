@@ -5,6 +5,7 @@
 ### Apps
 
 - **Today keeps your order** — An app's list on Today, like Kanban's boards, shows them in the order you dragged them into in the app.
+- **The web knows what you installed** — In the web dashboard, **Published by you** shows Installed (or Update) for apps already in this extension, instead of always Install.
 
 ## v1.4.3
 
