@@ -10,6 +10,7 @@ const pageSize = z.number().int().min(1).max(100).optional();
 const status = z.enum(['todo', 'in_progress', 'done', 'delayed', 'cancelled']);
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+const destructive = { ...write, destructiveHint: true, idempotentHint: true };
 
 function path(resource: string, fields: Record<string, string | number | boolean | undefined> = {}): string {
   const query = new URLSearchParams();
@@ -103,6 +104,30 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, id, minutes, seconds, started_at }) => call(api.request('POST', path(`tasks/${task_id}/time`), {
     id, duration_seconds: seconds ?? Math.round((minutes ?? 0) * 60), started_at,
   })));
+
+  server.registerTool('delete_task', {
+    description: 'Soft-delete one task without removing child tasks or focus history. Use the exact updated_at from a recent get_task result.',
+    annotations: destructive,
+    inputSchema: { task_id: uuid, expected_updated_at: timestamp },
+  }, ({ task_id, expected_updated_at }) => call(api.request('DELETE', path(`tasks/${task_id}`, { expected_updated_at }))));
+
+  server.registerTool('delete_time_entry', {
+    description: 'Delete one finished focus entry by its entry ID and task ID. This does not touch an active timer.',
+    annotations: destructive,
+    inputSchema: { task_id: uuid, entry_id: uuid },
+  }, ({ task_id, entry_id }) => call(api.request('DELETE', path(`tasks/${task_id}/time/${entry_id}`))));
+
+  server.registerTool('list_habits', {
+    description: 'List active habits and their daily values, due status, and log revisions. Omit date for today in the account timezone.',
+    annotations: readOnly,
+    inputSchema: { date: z.iso.date().optional(), limit: pageSize, after_id: uuid.optional() },
+  }, input => call(api.request('GET', path('habits', input))));
+
+  server.registerTool('log_habit', {
+    description: 'Set one day’s habit value: 0 or 1 for a checkbox, a total for a counter, or seconds for a timed habit. Use the exact log updated_at from list_habits or null when no log exists. This sets the total, not a delta.',
+    annotations: { ...destructive, title: 'Set daily habit value' },
+    inputSchema: { habit_id: uuid, date: z.iso.date(), value: z.number().int().min(0).max(0x7fff_ffff), expected_updated_at: timestamp.nullable() },
+  }, ({ habit_id, ...input }) => call(api.request('PUT', path(`habits/${habit_id}/log`), input)));
 
   return server;
 }

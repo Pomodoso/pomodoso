@@ -1,7 +1,7 @@
 export type AgentData = Record<string, unknown>;
 
 export interface AgentApi {
-  request(method: 'GET' | 'POST' | 'PATCH', path: string, body?: AgentData): Promise<AgentData>;
+  request(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body?: AgentData): Promise<AgentData>;
 }
 
 export class AgentApiError extends Error {
