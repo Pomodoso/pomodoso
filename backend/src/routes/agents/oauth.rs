@@ -32,7 +32,7 @@ static WINDOW: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
 
 #[derive(Deserialize)]
 struct ProviderDetails {
-    authorization_id: Uuid,
+    authorization_id: String,
     client: ProviderClient,
     user: ProviderUser,
     redirect_uri: String,
@@ -80,10 +80,17 @@ fn unavailable() -> AppError {
 fn provider_request(
     state: &AppState,
     headers: &HeaderMap,
-    id: Uuid,
+    id: &str,
     action: Option<&'static str>,
 ) -> Result<reqwest::RequestBuilder> {
-    if state.config.agents_oauth_audience.is_none() {
+    // Managed Supabase uses opaque URL-safe identifiers, not OAuth client UUIDs.
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        || state.config.agents_oauth_audience.is_none()
+    {
         return Err(AppError::NotFound);
     }
     let anon_key = state
@@ -172,7 +179,7 @@ async fn details(
     state: &AppState,
     auth: &AuthUser,
     headers: &HeaderMap,
-    id: Uuid,
+    id: &str,
 ) -> Result<(Preview, Url)> {
     let detail: ProviderDetails =
         provider_json(provider_request(state, headers, id, None)?).await?;
@@ -204,18 +211,18 @@ async fn details(
 pub(super) async fn preview(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
     limit(&WINDOW, 300)?;
-    let (preview, _) = details(&state, &auth, &headers, id).await?;
+    let (preview, _) = details(&state, &auth, &headers, &id).await?;
     Ok(private_json(StatusCode::OK, preview))
 }
 
 pub(super) async fn approve(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
     headers: HeaderMap,
     Json(body): Json<Approve>,
 ) -> Result<Response> {
@@ -228,7 +235,7 @@ pub(super) async fn approve(
             "agent ID, scopes and explicit sync consent are required".into(),
         ));
     }
-    let (info, registered) = details(&state, &auth, &headers, id).await?;
+    let (info, registered) = details(&state, &auth, &headers, &id).await?;
     if body.client_id != info.client_id {
         return Err(AppError::NotFound);
     }
@@ -244,7 +251,7 @@ pub(super) async fn approve(
     // this user's pending request; only return its authorization code once
     // the local grant and sync activation are committed together.
     let approved: Redirect =
-        provider_json(provider_request(&state, &headers, id, Some("approve"))?).await?;
+        provider_json(provider_request(&state, &headers, &id, Some("approve"))?).await?;
     verify_redirect(&registered, &approved.redirect_url, true)?;
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
@@ -266,13 +273,13 @@ pub(super) async fn approve(
 pub(super) async fn deny(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
-    Path(id): Path<Uuid>,
+    Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
     limit(&WINDOW, 300)?;
-    let (_, registered) = details(&state, &auth, &headers, id).await?;
+    let (_, registered) = details(&state, &auth, &headers, &id).await?;
     let denied: Redirect =
-        provider_json(provider_request(&state, &headers, id, Some("deny"))?).await?;
+        provider_json(provider_request(&state, &headers, &id, Some("deny"))?).await?;
     verify_redirect(&registered, &denied.redirect_url, false)?;
     Ok(private_json(StatusCode::OK, denied))
 }

@@ -989,10 +989,10 @@ mod tests {
         use serde_json::{json, Value};
         let client = Uuid::new_v4();
         let agent_id = Uuid::new_v4();
-        let wrong_user = Uuid::new_v4();
-        let wrong_client_request = Uuid::new_v4();
+        let wrong_user = "wrong-user";
+        let wrong_client_request = "wrong-client";
         let wrong_client = Uuid::new_v4();
-        let bad_redirect = Uuid::new_v4();
+        let bad_redirect = "bad-redirect";
         let provider_approvals = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let approvals = provider_approvals.clone();
         let provider_revocations = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1000,7 +1000,7 @@ mod tests {
         let callback = "http://127.0.0.1:8951/callback";
         let expected = authorization.to_owned();
         let provider = Router::new()
-            .route("/auth/v1/oauth/authorizations/{id}", get(move |Path(id): Path<Uuid>, headers: HeaderMap| {
+            .route("/auth/v1/oauth/authorizations/{id}", get(move |Path(id): Path<String>, headers: HeaderMap| {
                 let expected = expected.clone();
                 async move {
                     assert_eq!(headers["authorization"], expected);
@@ -1008,7 +1008,7 @@ mod tests {
                     Json(json!({"authorization_id":id,"client":{"id":if id == wrong_client_request { wrong_client } else { client },"name":"Remote OAuth"},"user":{"id":if id == wrong_user { Uuid::nil() } else { user }},"redirect_uri":callback,"scope":"openid"}))
                 }
             }))
-            .route("/auth/v1/oauth/authorizations/{id}/consent", post(move |Path(id): Path<Uuid>, Json(action): Json<Value>| {
+            .route("/auth/v1/oauth/authorizations/{id}/consent", post(move |Path(id): Path<String>, Json(action): Json<Value>| {
                 let approvals = approvals.clone();
                 async move {
                     if action == json!({"action":"deny"}) {
@@ -1038,7 +1038,7 @@ mod tests {
         state.config = config.into();
         let provider = tokio::spawn(async move { axum::serve(listener, provider).await });
         let api = axum_test::TestServer::new(router(state.clone()).with_state(state.clone()));
-        let path = format!("/agents/oauth/{}", Uuid::new_v4());
+        let path = "/agents/oauth/e0Z_P4vt54-3FV1zGG3o4tLvpk_qMfJM".to_owned();
         let request = json!({"agent_id":agent_id,"client_id":client,"scopes":["tasks:read"],"consent_to_sync":true});
         api.get(&path).await.assert_status(StatusCode::UNAUTHORIZED);
         api.get(&path)
@@ -1057,6 +1057,10 @@ mod tests {
             .add_header("authorization", authorization)
             .await
             .assert_status_not_found();
+        api.get("/agents/oauth/invalid%2Fidentifier")
+            .add_header("authorization", authorization)
+            .await
+            .assert_status_not_found();
         let preview = api
             .get(&path)
             .add_header("authorization", authorization)
@@ -1064,9 +1068,8 @@ mod tests {
         preview.assert_status_ok();
         preview.assert_header(CACHE_CONTROL, "no-store");
         preview.assert_json(&json!({"client_id":client,"client_name":"Remote OAuth","redirect_uri":callback,"identity_scope":"openid"}));
-        let denied_path = format!("/agents/oauth/{}/deny", Uuid::new_v4());
         let denied = api
-            .post(&denied_path)
+            .post("/agents/oauth/0Z_P4vt54-3FV1zGG3o4tLvpk_qMfJMe/deny")
             .add_header("authorization", authorization)
             .await;
         denied.assert_status_ok();

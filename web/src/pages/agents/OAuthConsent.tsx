@@ -6,7 +6,8 @@ import { useAuth } from '../../lib/AuthContext.tsx';
 import { api } from '../../lib/api.ts';
 import { AGENT_SCOPES } from './scopes.ts';
 
-const AUTH_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+// Supabase authorization IDs are opaque and distinct from OAuth client UUIDs.
+const isAuthorizationId = (id: string) => id.length > 0 && id.length <= 128 && !/[^A-Za-z0-9_-]/.test(id);
 
 type Preview = { client_id: string; client_name: string; redirect_uri: string; identity_scope: string };
 
@@ -119,7 +120,7 @@ export default function OAuthConsent() {
   return <main className="mx-auto min-h-screen max-w-lg px-6 py-16">
     <h1 className="mb-5 text-2xl font-bold">Connect a Pomodoso agent</h1>
     {import.meta.env.VITE_AGENTS_ENABLED !== 'true' ? <p>Agent connections aren't available yet.</p>
-      : id && AUTH_ID.test(id) && params.getAll('authorization_id').length === 1
+      : id && isAuthorizationId(id) && params.getAll('authorization_id').length === 1
         ? <ProtectedRoute><SignedInConsent id={id} /></ProtectedRoute>
         : <p>Start a new connection from your MCP client.</p>}
   </main>;
