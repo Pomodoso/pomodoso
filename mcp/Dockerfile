@@ -2,10 +2,12 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY mcp/package.json mcp/package.json
+COPY shared/types/package.json shared/types/package.json
 RUN npm install --global pnpm@9.14.2 \
-    && pnpm --filter @pomodoso/mcp install --frozen-lockfile
+    && pnpm --filter @pomodoso/mcp... install --frozen-lockfile
 COPY mcp/tsconfig.json mcp/tsconfig.json
 COPY mcp/src mcp/src
+COPY shared/types/src shared/types/src
 RUN pnpm --filter @pomodoso/mcp build:remote
 
 FROM node:22-bookworm-slim AS runtime
