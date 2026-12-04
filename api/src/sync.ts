@@ -133,9 +133,11 @@ export async function pullEntities(
   client: IApiClient,
   since?: ISOTimestamp,
   deviceId?: UUID,
+  timeTombstones = false,
 ): Promise<PullResponse> {
   const params = new URLSearchParams();
   if (since) params.set('since', since);
+  if (timeTombstones) params.set('time_tombstones', 'true');
   const qs = params.toString();
   const path = `/sync/pull${qs ? `?${qs}` : ''}`;
   return deviceId

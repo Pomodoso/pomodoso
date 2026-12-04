@@ -738,6 +738,24 @@ mod tests {
             .collect();
         durations.sort_unstable();
         assert_eq!(durations, [300, 540]);
+        let sessions: Vec<_> = times["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entity| entity["table"] == "pomodoro_session")
+            .cloned()
+            .collect();
+        check_time_deletion(
+            &server,
+            &pool,
+            owner,
+            *owner_id,
+            &device,
+            &agent_bearer,
+            &times["server_time"],
+            &sessions,
+        )
+        .await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -860,6 +878,106 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    #[allow(clippy::too_many_arguments)] // shared integration fixture
+    async fn check_time_deletion(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        owner: &str,
+        user: Uuid,
+        device: &str,
+        token: &str,
+        cursor: &serde_json::Value,
+        sessions: &[serde_json::Value],
+    ) {
+        use serde_json::json;
+        let task = sessions[0]["data"]["task_id"].as_str().unwrap();
+        let id = sessions[0]["id"].as_str().unwrap();
+        let delete = format!("/agent/v1/tasks/{task}/time/{id}");
+        server
+            .delete(&delete)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 5}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let deleted = server
+            .delete(&delete)
+            .add_header("authorization", token)
+            .await;
+        deleted.assert_status_ok();
+        let deleted = deleted.json::<serde_json::Value>();
+        assert_eq!(deleted["id"], id);
+        assert!(!deleted["deleted_at"].is_null());
+        server
+            .delete(&delete)
+            .add_header("authorization", token)
+            .await
+            .assert_json(&deleted);
+        let replay = json!({"id": id, "duration_seconds": sessions[0]["data"]["duration_seconds"]});
+        server
+            .post(&format!("/agent/v1/tasks/{task}/time"))
+            .add_header("authorization", token)
+            .json(&replay)
+            .await
+            .assert_status_not_found();
+
+        let mut stale = sessions[0].clone();
+        stale["updated_at"] = json!(Utc::now() + chrono::Duration::days(1));
+        server
+            .post("/sync/push")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .json(&json!({"entities":[stale]}))
+            .await
+            .assert_status_ok();
+        let old = server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .await;
+        old.assert_status_ok();
+        assert!(old.json::<serde_json::Value>()["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entity| entity["id"] != id));
+
+        let mut from_device = sessions[1].clone();
+        from_device["deleted_at"] = json!(Utc::now());
+        // A deletion still wins if the local device clock is behind.
+        from_device["updated_at"] = json!("2000-01-01T00:00:00Z");
+        server
+            .post("/sync/push")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .json(&json!({"entities":[from_device]}))
+            .await
+            .assert_status_ok();
+        let since = cursor.as_str().unwrap().replace('+', "%2B");
+        let delta = server
+            .get(&format!("/sync/pull?since={since}&time_tombstones=true"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .await;
+        delta.assert_status_ok();
+        let delta = delta.json::<serde_json::Value>();
+        for original in sessions {
+            let tombstone = delta["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entity| entity["id"] == original["id"])
+                .unwrap();
+            assert!(!tombstone["deleted_at"].is_null());
+        }
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 5);
     }
 
     async fn check_time_entries(

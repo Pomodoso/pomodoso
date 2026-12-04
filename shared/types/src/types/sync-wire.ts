@@ -129,6 +129,7 @@ export function settingId(key: string): string {
 export interface PullCursor {
   scope: string;
   since: string;
+  version: 2;
 }
 
 /**
@@ -166,13 +167,15 @@ export function readPullCursor(raw: string | undefined, scope: string): string |
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
   const cursor = parsed as Partial<PullCursor>;
-  if (cursor.scope !== scope) return undefined;
+  // Cursors from builds that didn't request time tombstones must pull
+  // once from the start to pick up any deletions they skipped.
+  if (cursor.scope !== scope || cursor.version !== 2) return undefined;
   return typeof cursor.since === 'string' ? cursor.since : undefined;
 }
 
 /** Serialises a cursor for storage. Always paired with `readPullCursor`. */
 export function writePullCursor(scope: string, since: string): string {
-  return JSON.stringify({ scope, since } satisfies PullCursor);
+  return JSON.stringify({ scope, since, version: 2 } satisfies PullCursor);
 }
 
 export const SYNC_EPOCH_KEY = 'sync_epoch';

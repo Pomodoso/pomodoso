@@ -1,5 +1,5 @@
 import { SYNC_EPOCH_KEY } from '@pomodoso/types';
-import { eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
@@ -116,7 +116,9 @@ export interface BackupEnvelope {
 
 // Excludes soft-deleted rows (Fase B's deletedAt columns) — a backup is "my
 // current data", not my current data plus a growing pile of tombstones the
-// user already deleted. timerPrefs/settings have no deletedAt, exported as-is.
+// user already deleted. Time entries are the exception: keep finished focus
+// tombstones so a restore can't reintroduce a deleted entry from an offline
+// device or a new server mirror. timerPrefs/settings export as-is.
 //
 // Untouched demo rows stay out too. seed_row_ids is excluded (it lists this
 // device's ids), so on another phone they would be indistinguishable from
@@ -134,7 +136,10 @@ export function exportBackup(): string {
     habits: without(db.select().from(habits).where(isNull(habits.deletedAt)).all(), seed.habits),
     habitHistory: without(db.select().from(habitHistory).where(isNull(habitHistory.deletedAt)).all(), seed.habitHistory),
     achievements: db.select().from(achievements).where(isNull(achievements.deletedAt)).all(),
-    pomodoroSession: db.select().from(pomodoroSession).where(isNull(pomodoroSession.deletedAt)).all(),
+    pomodoroSession: db.select().from(pomodoroSession).where(or(
+      isNull(pomodoroSession.deletedAt),
+      and(eq(pomodoroSession.kind, 'focus'), inArray(pomodoroSession.status, ['completed', 'interrupted']), isNotNull(pomodoroSession.endedAt)),
+    )).all(),
     project: db.select().from(project).where(isNull(project.deletedAt)).all(),
     task: without(db.select().from(task).where(isNull(task.deletedAt)).all(), seed.task),
     meeting: db.select().from(meeting).where(isNull(meeting.deletedAt)).all(),

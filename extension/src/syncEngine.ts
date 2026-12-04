@@ -1,4 +1,4 @@
-import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
+import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities as pullSyncEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
 import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
@@ -21,6 +21,8 @@ import { readSyncEpoch, syncModeFor, SYNC_EPOCH_KEY, writeSyncEpoch, type SyncMo
 const SYNCED_SETTINGS = SYNCED_SETTING_KEYS;
 
 const SYNC_LAST_PULL_KEY = 'sync_last_pull';
+const pullEntities = (client: IApiClient, since?: string, deviceId?: string) =>
+  pullSyncEntities(client, since, deviceId, true);
 
 export type SyncStatus = 'disconnected' | 'connected' | 'syncing' | 'offline' | 'error' | 'device_limit' | 'agent_sync_draining';
 
@@ -335,8 +337,21 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
       ticket_id: t.ticketId ?? null,
       extra: taskExtra(t),
     }));
-    for (const log of t.timeLogs ?? []) {
+    const deleted = t.deletedTimeLogs ?? [];
+    const deletedIds = new Set(deleted.map(log => log.id));
+    for (const log of deleted) {
       if (!UUID_RE.test(log.id)) continue;
+      entities.push(toEntity('pomodoro_session', log.id, log.deletedAt, log.deletedAt, {
+        workspace_id: ws,
+        task_id: t.id,
+        started_at: log.deletedAt,
+        mode: 'stopwatch',
+        kind: 'focus',
+        status: 'completed',
+      }));
+    }
+    for (const log of t.timeLogs ?? []) {
+      if (!UUID_RE.test(log.id) || deletedIds.has(log.id)) continue;
       entities.push(toEntity('pomodoro_session', log.id, log.startedAt, null, {
         workspace_id: ws,
         task_id: t.id,
@@ -744,13 +759,21 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
       if (!taskId) return;
       const task = await db.tasks.get(taskId);
       if (!task) return;
-      if ((task.timeLogs ?? []).some(l => l.id === id)) return;
+      if ((task.deletedTimeLogs ?? []).some(l => l.id === id)) return;
+      if (!deleted_at && (task.timeLogs ?? []).some(l => l.id === id)) return;
       const entry: TimeLogEntry = {
         id,
         startedAt: String(data['started_at'] ?? updated_at),
         durationSeconds: Number(data['duration_seconds'] ?? 0),
         mode: ((data['mode'] as TimerMode) ?? 'pomodoro'),
       };
+      if (deleted_at) {
+        await db.tasks.update(taskId, {
+          timeLogs: (task.timeLogs ?? []).filter(l => l.id !== id),
+          deletedTimeLogs: [...(task.deletedTimeLogs ?? []), { id, deletedAt: deleted_at }],
+        });
+        return;
+      }
       const timeLogs = [...(task.timeLogs ?? []), entry]
         .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
       // Deliberately not bumping updatedAt: merging remote sessions must not

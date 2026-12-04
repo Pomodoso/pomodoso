@@ -22,6 +22,9 @@ use crate::{
 #[derive(Deserialize)]
 pub struct PullQuery {
     pub since: Option<DateTime<Utc>>,
+    // Older extensions would add a tombstone to their visible time strings.
+    #[serde(default)]
+    pub time_tombstones: bool,
     // Legacy — sync is user-global now; old clients still send it.
     #[allow(dead_code)]
     pub workspace_id: Option<uuid::Uuid>,
@@ -67,16 +70,20 @@ pub async fn push(
 ) -> Result<Json<Value>> {
     let mut conn = state.pool.acquire().await?;
     let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
-    if features.sync {
+    let deletes_time = body
+        .entities
+        .iter()
+        .any(|e| e.table == "pomodoro_session" && e.deleted_at.is_some());
+    if features.sync && !deletes_time {
         require_current_epoch(&headers, epoch)?;
         return push_inner(&mut conn, auth, body, &features, false).await;
     }
-    let device = limited_device(&state, &headers)?;
     let mut tx = conn.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
     let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
     require_current_epoch(&headers, epoch)?;
     if !features.sync {
+        let device = limited_device(&state, &headers)?;
         if !features.agents {
             return Err(AppError::Forbidden);
         }
@@ -673,18 +680,21 @@ async fn push_pomodoro_session(
         r#"
         INSERT INTO pomodoro_session (
           id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,
-          actual_duration_seconds, kind, status, device_id, updated_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+          actual_duration_seconds, kind, status, device_id, updated_at, deleted_at, synced_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+                  CASE WHEN $13::timestamptz IS NULL THEN $12 ELSE clock_timestamp() END,$13,NOW())
         ON CONFLICT (id) DO UPDATE SET
-          workspace_id            = EXCLUDED.workspace_id,
-          task_id                 = EXCLUDED.task_id,
-          actual_duration_seconds = EXCLUDED.actual_duration_seconds,
-          status                  = EXCLUDED.status,
-          ended_at                = EXCLUDED.ended_at,
+          workspace_id            = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.workspace_id ELSE pomodoro_session.workspace_id END,
+          task_id                 = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.task_id ELSE pomodoro_session.task_id END,
+          actual_duration_seconds = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.actual_duration_seconds ELSE pomodoro_session.actual_duration_seconds END,
+          status                  = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.status ELSE pomodoro_session.status END,
+          ended_at                = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.ended_at ELSE pomodoro_session.ended_at END,
           updated_at              = EXCLUDED.updated_at,
+          deleted_at              = EXCLUDED.deleted_at,
           synced_at               = NOW()
-        WHERE EXCLUDED.updated_at >= pomodoro_session.updated_at
-          AND pomodoro_session.workspace_id = ANY($13)
+        WHERE pomodoro_session.deleted_at IS NULL
+          AND (EXCLUDED.deleted_at IS NOT NULL OR EXCLUDED.updated_at >= pomodoro_session.updated_at)
+          AND pomodoro_session.workspace_id = ANY($14)
         "#,
         id,
         workspace_id,
@@ -698,6 +708,7 @@ async fn push_pomodoro_session(
         status,
         device_id,
         e.updated_at,
+        e.deleted_at,
         allowed,
     )
     .execute(&mut *conn)
@@ -1176,7 +1187,7 @@ pub async fn pull(
     Query(q): Query<PullQuery>,
 ) -> Result<Response> {
     let mut conn = state.pool.acquire().await?;
-    if !state.config.agents_enabled {
+    if !state.config.agents_enabled && !q.time_tombstones {
         let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
         if !features.sync {
             return Err(AppError::Forbidden);
@@ -1188,8 +1199,9 @@ pub async fn pull(
         )
             .into_response());
     }
-    // Serialize Pro pulls with agent writes too. Otherwise a mutation can
-    // receive a timestamp before the cursor but commit after the task SELECT.
+    // Serialize Pro pulls with agent writes and time deletions. Otherwise
+    // a mutation can receive a timestamp before the cursor but commit after
+    // the relevant SELECT.
     let mut tx = conn.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
     let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
@@ -1549,11 +1561,13 @@ async fn pull_inner(
     // Pomodoro sessions
     for row in sqlx::query!(
         r#"SELECT id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,
-                  actual_duration_seconds, kind, status, device_id, updated_at
+                  actual_duration_seconds, kind, status, device_id, updated_at, deleted_at
            FROM pomodoro_session
-           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)"#,
+           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)
+             AND ($3::boolean OR deleted_at IS NULL)"#,
         &ws_ids,
         q.since,
+        q.time_tombstones,
     )
     .fetch_all(&mut *conn)
     .await?
@@ -1569,7 +1583,7 @@ async fn pull_inner(
                 "kind": row.kind, "status": row.status, "device_id": row.device_id,
             }),
             updated_at: row.updated_at,
-            deleted_at: None,
+            deleted_at: row.deleted_at,
         });
     }
 
