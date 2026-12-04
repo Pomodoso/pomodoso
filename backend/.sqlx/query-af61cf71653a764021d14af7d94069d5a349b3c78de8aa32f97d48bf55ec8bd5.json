@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO habit_log (id, habit_id, user_id, date, value, completed_at, updated_at, synced_at)\n             VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::boolean THEN clock_timestamp() END, clock_timestamp(), clock_timestamp())\n             ON CONFLICT (habit_id, date) DO UPDATE SET value = EXCLUDED.value, user_id = EXCLUDED.user_id,\n                completed_at = CASE WHEN $6 THEN COALESCE(habit_log.completed_at, EXCLUDED.completed_at) END,\n                synced_at = clock_timestamp()\n             WHERE habit_log.updated_at = $7::timestamptz\n             RETURNING value, completed_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Int4",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "af61cf71653a764021d14af7d94069d5a349b3c78de8aa32f97d48bf55ec8bd5"
+}

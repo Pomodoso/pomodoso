@@ -1,6 +1,7 @@
 //! Authorization and quota for data-bearing agent tools. Use one transaction
 //! for the account lock, grant recheck, and mutation/usage charge. In particular
 //! no write can slip through after the last-agent revoke starts its final drain.
+use chrono::NaiveDateTime;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -38,6 +39,19 @@ pub(super) async fn begin(
         return Err(AppError::ForbiddenBecause("agent_sync_required".into()));
     }
     Ok((tx, features))
+}
+
+pub(super) async fn local_now(conn: &mut PgConnection, user: Uuid) -> Result<NaiveDateTime> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT (clock_timestamp() AT TIME ZONE COALESCE((
+                 SELECT zone.name FROM user_setting u
+                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
+                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL
+               ), 'UTC')) AS "local_now!""#,
+        user,
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Count successful writes/reports only. In the same transaction, an error

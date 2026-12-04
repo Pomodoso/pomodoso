@@ -72,6 +72,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .layer(DefaultBodyLimit::max(4096))
         .merge(super::agent_context::router())
+        .merge(super::agent_habits::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
 }
@@ -482,7 +483,7 @@ mod tests {
         let pair_path = format!("/agents/pair/{pair_id}");
         let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
-        let approved = json!({"code": data["code"], "scopes": ["tasks:read", "tasks:write", "time:write"], "consent_to_sync": true});
+        let approved = json!({"code": data["code"], "scopes": ["habits:read", "habits:write", "tasks:read", "tasks:write", "time:write"], "consent_to_sync": true});
         server
             .get(&pair_path)
             .await
@@ -552,7 +553,7 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", owner)
@@ -779,6 +780,16 @@ mod tests {
             &device,
         )
         .await;
+        check_habit_tools(
+            &server,
+            &pool,
+            *owner_id,
+            *other_id,
+            &agent_bearer,
+            owner,
+            &device,
+        )
+        .await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -901,6 +912,110 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_habit_tools(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        token: &str,
+        owner: &str,
+        device: &str,
+    ) {
+        use serde_json::json;
+        let habit = Uuid::new_v4();
+        let foreign_habit = Uuid::new_v4();
+        let archived = Uuid::new_v4();
+        for (id, owner, fields) in [
+            (habit, user, json!({"unit":"pages"})),
+            (foreign_habit, other, json!({})),
+            (archived, user, json!({"archivedAt":"2020-01-01T00:00:00Z"})),
+        ] {
+            sqlx::query("INSERT INTO habit (id, user_id, name, kind, target_count, frequency, extra) VALUES ($1,$2,'Read','counter',4,'weekdays',$3)")
+                .bind(id).bind(owner).bind(fields).execute(pool).await.unwrap();
+        }
+        let list = "/agent/v1/habits?date=2020-01-03";
+        let read = server.get(list).add_header("authorization", token).await;
+        read.assert_status_ok();
+        let stored = read.json::<serde_json::Value>();
+        assert_eq!(stored["habits"].as_array().unwrap().len(), 1);
+        assert_eq!(stored["habits"][0]["id"], json!(habit));
+        assert_eq!(stored["habits"][0]["due"], true);
+        assert_eq!(stored["habits"][0]["unit"], "pages");
+        assert!(stored["habits"][0]["log"]["updated_at"].is_null());
+        let path = format!("/agent/v1/habits/{habit}/log");
+        let first = json!({"date":"2020-01-03", "value":3, "expected_updated_at":null});
+        server
+            .put(&format!("/agent/v1/habits/{foreign_habit}/log"))
+            .add_header("authorization", token)
+            .json(&first)
+            .await
+            .assert_status_not_found();
+        server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&first)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 20}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let saved = server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&first)
+            .await;
+        saved.assert_status_ok();
+        let saved = saved.json::<serde_json::Value>();
+        assert_eq!(saved["done"], false);
+        let expected = &saved["log"]["updated_at"];
+        let stale = json!({"date":"2020-01-03", "value":4, "expected_updated_at":null});
+        server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&stale)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let next = json!({"date":"2020-01-03", "value":4, "expected_updated_at":expected});
+        let done = server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&next)
+            .await;
+        done.assert_status_ok();
+        let done = done.json::<serde_json::Value>();
+        assert_eq!(done["done"], true);
+        assert!(!done["log"]["completed_at"].is_null());
+        server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&next)
+            .await
+            .assert_json(&done);
+        let revision = expected.as_str().unwrap().replace('+', "%2B");
+        let delta = server
+            .get(&format!("/sync/pull?since={revision}"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .await;
+        delta.assert_status_ok();
+        let delta = delta.json::<serde_json::Value>();
+        let log = delta["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["table"] == "habit_log")
+            .unwrap();
+        let derived =
+            super::super::habits::habit_log_id(habit, "2020-01-03".parse().unwrap()).unwrap();
+        assert_eq!(log["id"], json!(derived));
+        assert_eq!(log["data"]["value"], 4);
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 20);
     }
 
     async fn check_task_deletion(

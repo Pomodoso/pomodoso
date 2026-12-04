@@ -18,7 +18,7 @@ use crate::{
 use super::{
     agent_tools, lock_task,
     placement::{lock_order, write_order, Placement},
-    recurrence, update_task_details,
+    update_task_details,
 };
 
 #[derive(Deserialize)]
@@ -56,7 +56,7 @@ pub(super) async fn schedule_task(
     let mut order = before.clone();
     let mut scheduled = date;
     if let Some(day) = date {
-        let today = recurrence::local_now(&mut tx, agent.user_id).await?.date();
+        let today = agent_tools::local_now(&mut tx, agent.user_id).await?.date();
         let wire_id = id.to_string();
         if day > today {
             order.move_task(&wire_id, Placement::Backlog, None);

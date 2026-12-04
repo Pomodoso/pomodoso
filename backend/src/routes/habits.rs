@@ -419,7 +419,7 @@ pub async fn delete_habit(
 }
 
 /// Match `habitLogId` in @pomodoso/types for the existing sync clients.
-fn habit_log_id(habit: Uuid, date: NaiveDate) -> Option<Uuid> {
+pub(super) fn habit_log_id(habit: Uuid, date: NaiveDate) -> Option<Uuid> {
     use chrono::Datelike;
     if !(1..=9999).contains(&date.year()) {
         return None;
