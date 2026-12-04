@@ -15,15 +15,23 @@
 // token Google issued to Pomodoso's client, which only exists after a user
 // consented; a code also needs the PKCE verifier of the extension that asked
 // for it, and only Pomodoso's own extension ids are accepted as redirects.
-// Bounded: malformed requests are refused before they count, a global cap
-// limits the calls to Google, and each call has a timeout.
+// Bounded: malformed requests are refused before they count; each caller (by
+// IP, held only in memory for the current minute, never stored or logged)
+// gets a few calls a minute, everyone together a global cap; each call to
+// Google has a timeout. Every answer, refusals included, is `no-store`, and
+// none echoes what the caller sent.
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::State,
-    http::header::{CACHE_CONTROL, PRAGMA},
+    extract::{rejection::JsonRejection, State},
+    http::{
+        header::{CACHE_CONTROL, PRAGMA},
+        HeaderMap,
+    },
     response::{IntoResponse, Response},
     Json,
 };
@@ -43,9 +51,11 @@ pub const MAX_BODY_BYTES: usize = 8 * 1024;
 /// Google answers in well under a second. Past this the call gives up, and
 /// the extension tries again on its next sync. Covers reading the answer too.
 const GOOGLE_TIMEOUT: Duration = Duration::from_secs(10);
-/// For everyone together: no IP is kept, so there's no per-caller limit. An
-/// active extension refreshes about once an hour.
+/// For everyone together. An active extension refreshes about once an hour.
 const CALLS_PER_MINUTE: u32 = 600;
+/// For one caller: a sign-in is one call, a refresh one an hour, so a few a
+/// minute leaves room for several devices behind one address.
+const CALLS_PER_CALLER_PER_MINUTE: u32 = 20;
 /// What goes back to the client from Google's answer; `id_token` and
 /// anything else Google adds stay here.
 const PASSED_FIELDS: &[&str] = &[
@@ -71,10 +81,23 @@ pub enum TokenRequest {
     },
 }
 
+/// Every answer of the route, refusals too: `no-store`, since a success
+/// carries credentials and a refusal is about them.
 pub async fn token(
     State(state): State<AppState>,
-    Json(body): Json<TokenRequest>,
+    headers: HeaderMap,
+    body: std::result::Result<Json<TokenRequest>, JsonRejection>,
+) -> Response {
+    no_store(exchange(state, &headers, body).await)
+}
+
+async fn exchange(
+    state: AppState,
+    headers: &HeaderMap,
+    body: std::result::Result<Json<TokenRequest>, JsonRejection>,
 ) -> Result<Response> {
+    // A fixed message: axum's own would echo parts of what was sent.
+    let Json(body) = body.map_err(|_| AppError::BadRequest("invalid token request".into()))?;
     let (Some(client_id), Some(client_secret)) = (
         state.config.google_calendar_client_id.as_deref(),
         state.config.google_calendar_client_secret.as_deref(),
@@ -92,6 +115,20 @@ pub async fn token(
         &state.config.calendar_extension_ids,
     )?;
 
+    let caller_allowed = match caller_ip(headers) {
+        Some(ip) => {
+            static CALLERS: Mutex<Option<CallerWindow>> = Mutex::new(None);
+            let mut callers = CALLERS.lock().unwrap_or_else(|e| e.into_inner());
+            caller_call_allowed(&mut callers, ip, Instant::now())
+        }
+        // No address to go by (local development): the global cap still holds.
+        None => true,
+    };
+    if !caller_allowed {
+        return Err(AppError::TooManyRequests(
+            "too many calendar sign-ins; try again in a minute".into(),
+        ));
+    }
     static WINDOW: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
     let allowed = {
         let mut window = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
@@ -123,7 +160,7 @@ pub async fn token(
     })?;
 
     if status.is_success() {
-        return Ok(no_store(Json(passed(&answer))));
+        return Ok(Json(passed(&answer)).into_response());
     }
     // invalid_grant (a revoked or expired refresh token, a used code) and the
     // like: the client's to fix, by connecting again. Google's code only.
@@ -208,6 +245,50 @@ fn is_pkce_verifier(v: &str) -> bool {
 /// Tokens are credentials: no cache along the way may keep them.
 fn no_store(body: impl IntoResponse) -> Response {
     ([(CACHE_CONTROL, "no-store"), (PRAGMA, "no-cache")], body).into_response()
+}
+
+/// The caller's address as Railway's edge saw it: `X-Real-IP`, which it
+/// sets, or else the last entry of `X-Forwarded-For`, the one the proxy
+/// appended (earlier entries are whatever the caller claimed).
+fn caller_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    header("x-real-ip")
+        .and_then(|v| v.trim().parse().ok())
+        .or_else(|| {
+            header("x-forwarded-for")?
+                .rsplit(',')
+                .next()?
+                .trim()
+                .parse()
+                .ok()
+        })
+}
+
+/// One minute of calls per caller, in memory only: forgotten when the minute
+/// ends, never stored or logged.
+struct CallerWindow {
+    started: Instant,
+    calls: HashMap<IpAddr, u32>,
+}
+
+fn caller_call_allowed(window: &mut Option<CallerWindow>, ip: IpAddr, now: Instant) -> bool {
+    let fresh = window
+        .as_ref()
+        .is_none_or(|w| now.duration_since(w.started) >= Duration::from_secs(60));
+    if fresh {
+        *window = Some(CallerWindow {
+            started: now,
+            calls: HashMap::new(),
+        });
+    }
+    let calls = window.as_mut().map(|w| w.calls.entry(ip).or_insert(0));
+    match calls {
+        Some(n) if *n < CALLS_PER_CALLER_PER_MINUTE => {
+            *n += 1;
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Google's error code (`invalid_grant`), which says what to do. Its free
@@ -376,6 +457,39 @@ mod tests {
         let r = no_store(Json(json!({})));
         assert_eq!(r.headers()[CACHE_CONTROL], "no-store");
         assert_eq!(r.headers()[PRAGMA], "no-cache");
+    }
+
+    #[test]
+    fn the_caller_is_who_the_proxy_saw() {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", "6.6.6.6, 203.0.113.7".parse().unwrap());
+        assert_eq!(caller_ip(&h), Some("203.0.113.7".parse().unwrap()));
+        h.insert("x-forwarded-for", "nonsense".parse().unwrap());
+        assert_eq!(caller_ip(&h), None);
+        assert_eq!(caller_ip(&HeaderMap::new()), None);
+        h.insert("x-real-ip", "192.0.2.4".parse().unwrap());
+        assert_eq!(caller_ip(&h), Some("192.0.2.4".parse().unwrap()));
+    }
+
+    #[test]
+    fn each_caller_has_its_own_minute() {
+        let mut window = None;
+        let t = Instant::now();
+        let a: IpAddr = "203.0.113.7".parse().unwrap();
+        let b: IpAddr = "198.51.100.1".parse().unwrap();
+        for _ in 0..CALLS_PER_CALLER_PER_MINUTE {
+            assert!(caller_call_allowed(&mut window, a, t));
+        }
+        assert!(!caller_call_allowed(&mut window, a, t));
+        // Another caller isn't held back by the first.
+        assert!(caller_call_allowed(&mut window, b, t));
+        // A new minute forgets everyone.
+        assert!(caller_call_allowed(
+            &mut window,
+            a,
+            t + Duration::from_secs(61)
+        ));
+        assert_eq!(window.as_ref().unwrap().calls.len(), 1);
     }
 
     #[test]

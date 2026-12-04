@@ -13,8 +13,11 @@ import type { HabitRow, HabitHistoryRow, ProjectRow, WorkspaceRow } from './db';
 const EXCLUDED_SETTINGS = new Set([
   // Google's access and refresh tokens: a backup is a file the user keeps
   // anywhere, and a restore on another device means connecting Calendar
-  // again there. Which calendars to show (calendar_lists) still travels.
+  // again there. calendar_lists is that connection's list of calendars, so it
+  // stays with the connection: restoring another account's list next to this
+  // device's connection would mix the two.
   'calendar_connections',
+  'calendar_lists',
   'calendar_last_synced',
   'auth_session',
   'entitlements',

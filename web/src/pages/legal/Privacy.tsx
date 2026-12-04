@@ -16,6 +16,8 @@ export default function Privacy() {
               Your content reaches our servers only if you sign in and enable sync. Signing in, browsing the app
               directory and publishing an app involve the limited requests described under{' '}
               <a href="#apps" className="text-orange-400 hover:text-orange-300 underline">Apps</a> and Third-party services.
+              If you connect Google Calendar, the extension's sign-in and hourly token renewal are relayed through
+              our server to Google without being stored, as described under Google Calendar.
             </p>
           </section>
 
@@ -89,7 +91,8 @@ export default function Privacy() {
               those tokens, the Chrome extension passes the one-time sign-in code and, about once an hour, the
               refresh token through Pomodoso's server, which adds Pomodoso's own app credential (it must not be
               shipped inside the extension) and forwards the request to Google. The server only relays them: it
-              does not store them, log them or use them for anything else, and they are never shared. Exported
+              does not store them, log them or use them for anything else, and it forwards them only to Google, to
+              complete the sign-in or the renewal. Exported
               backup files do not include them. If you sign in and enable sync, the derived meeting records (title,
               time, duration, and any time you log) are stored on Pomodoso's backend so they appear across your
               devices — the Google tokens and any other calendar data are not stored by us.
@@ -211,7 +214,7 @@ export default function Privacy() {
               <li><strong className="text-zinc-300">Google Analytics</strong> — anonymous usage analytics for the web app. <strong className="text-zinc-300">Vercel</strong> — web app hosting.</li>
               <li><strong className="text-zinc-300">Crisp</strong> — support chat on the website; receives your email and name when you start a conversation.</li>
             </ul>
-            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync or publish an app. The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
+            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory and, if you connect Google Calendar, the token relay described under Google Calendar. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync or publish an app. The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
           </section>
 
           <section id="apps">
