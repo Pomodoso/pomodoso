@@ -1,8 +1,14 @@
 import { Link } from 'react-router-dom'
+import { Seo } from '../../seo.tsx'
 
 export default function Gdpr() {
   return (
     <div style={{ background: '#0a0a0e', minHeight: '100vh', padding: '60px 20px' }}>
+      <Seo
+        title="GDPR — Pomodoso"
+        description="How Pomodoso handles EU residents' data under the GDPR, how long it's kept, and how to access, export or delete it."
+        path="/gdpr"
+      />
       <div style={{ maxWidth: 680, margin: '0 auto' }}>
         <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'rgba(255,255,255,0.4)', textDecoration: 'none', marginBottom: 40 }}>Back</Link>
         <h1 style={{ fontSize: '2rem', fontWeight: 800, color: '#fff', margin: '0 0 6px', letterSpacing: '-0.02em' }}>GDPR</h1>

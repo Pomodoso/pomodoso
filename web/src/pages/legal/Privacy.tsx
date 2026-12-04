@@ -1,6 +1,12 @@
+import { Seo } from '../../seo.tsx';
 export default function Privacy() {
   return (
     <div className="min-h-screen bg-[#0a0a0f] px-6 py-16">
+      <Seo
+        title="Privacy Policy — Pomodoso"
+        description="How Pomodoso handles your data: local-first, nothing leaves your browser without an account, and what sync, the app directory and Google Calendar send."
+        path="/privacy"
+      />
       <div className="max-w-2xl mx-auto">
         <h1 className="text-3xl font-bold text-white mb-2">Privacy Policy</h1>
         <p className="text-zinc-500 text-sm mb-10">Last updated: December 2026</p>

@@ -1,9 +1,66 @@
 /// <reference types="vite-react-ssg" />
-import { readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+
+/** The public pages: prerendered for search engines and listed in the
+ * sitemap, from this one list. robots.txt must not block any of them. */
+const PUBLIC_PAGES: { path: string; priority: number }[] = [
+  { path: '/', priority: 1.0 },
+  { path: '/pricing', priority: 0.8 },
+  { path: '/apps', priority: 0.7 },
+  { path: '/apps/build', priority: 0.5 },
+  { path: '/apps/docs', priority: 0.5 },
+  { path: '/apps/validate', priority: 0.4 },
+  ...['/privacy', '/terms', '/refund', '/gdpr'].map((path) => ({ path, priority: 0.3 })),
+]
+
+/** The text a visitor reads on a prerendered page (scripts and tags removed). */
+function pageText(html: string): string {
+  const root = html.match(/<div id="root"[^>]*>([\s\S]*)<\/div>\s*<\/body>/)?.[1] ?? html
+  return root
+    .replace(/<script[\s\S]*?<\/script>/g, ' ')
+    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Each page's lastmod is the day its text last changed, not the build's: a
+ * search engine stops trusting lastmod when every deploy bumps every page.
+ * sitemap-dates.json (committed) keeps each page's text hash and date; a page
+ * whose text changed gets today. `pnpm --filter web sitemap-dates` writes the
+ * new ones, and CI fails until they're committed.
+ */
+const DATES_FILE = resolve(process.cwd(), 'sitemap-dates.json')
+
+function writeSitemap() {
+  const today = new Date().toISOString().slice(0, 10)
+  const known: Record<string, { hash: string; date: string }> = existsSync(DATES_FILE) ? JSON.parse(readFileSync(DATES_FILE, 'utf-8')) : {}
+  const dates: typeof known = {}
+  const stale: string[] = []
+  for (const p of PUBLIC_PAGES) {
+    const file = resolve(process.cwd(), 'dist', p.path === '/' ? 'index.html' : `${p.path.slice(1)}/index.html`)
+    const hash = createHash('sha256').update(pageText(readFileSync(file, 'utf-8'))).digest('hex').slice(0, 16)
+    if (known[p.path]?.hash === hash) dates[p.path] = known[p.path]!
+    else { dates[p.path] = { hash, date: today }; stale.push(p.path) }
+  }
+  if (process.env.UPDATE_SITEMAP_DATES) writeFileSync(DATES_FILE, JSON.stringify(dates, null, 2) + '\n')
+  else if (stale.length && process.env.GITHUB_ACTIONS) {
+    throw new Error(`These pages changed: ${stale.join(', ')}. Run \`pnpm --filter web sitemap-dates\` and commit web/sitemap-dates.json.`)
+  }
+  const urls = PUBLIC_PAGES.map((p) => `  <url>
+    <loc>https://pomodoso.com${p.path}</loc>
+    <lastmod>${dates[p.path]!.date}</lastmod>
+    <priority>${p.priority.toFixed(1)}</priority>
+  </url>`).join('\n')
+  writeFileSync(resolve(process.cwd(), 'dist/sitemap.xml'),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`)
+}
 
 /** Neutral SPA fallback shell for every route besides "/" (dashboard, login,
  * settings — none of that needs to be crawlable, see vercel.json's catch-all
@@ -57,11 +114,12 @@ export default defineConfig({
   },
   ssgOptions: {
     dirStyle: 'nested',
-    // Prerender the public pages — dashboard/login/settings stay a
+    // Prerender the public pages (PUBLIC_PAGES) — dashboard/login/settings stay a
     // client-only SPA, served through the app-shell fallback below.
-    includedRoutes: () => ['/', '/apps', '/apps/build', '/apps/docs', '/apps/validate'],
+    includedRoutes: () => PUBLIC_PAGES.map((p) => p.path),
     onFinished: () => {
       writeAppShell()
+      writeSitemap()
     },
   },
 })

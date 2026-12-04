@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.ts';
 import { useAuth } from '../lib/AuthContext.tsx';
+import { Seo } from '../seo.tsx';
 
 export default function Pricing() {
   const { session, entitlements, loading } = useAuth();
@@ -48,6 +49,11 @@ export default function Pricing() {
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100">
+      <Seo
+        title="Pomodoso pricing — free extension, Pro from $49/year"
+        description="The Pomodoso extension is free forever. Pro adds multi-device sync, the web dashboard, unlimited workspaces and full history: $49/year, $7/month, or $99 once (Founder Lifetime)."
+        path="/pricing"
+      />
       <header className="border-b border-neutral-800 px-6 py-4 flex items-center justify-between">
         <Link to="/" className="text-sm font-bold tracking-tight">Pomodoso</Link>
         <div className="flex items-center gap-4">
