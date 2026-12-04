@@ -4,14 +4,10 @@ import { ApiError } from '@pomodoso/api';
 import { ProtectedRoute } from '../../components/ProtectedRoute.tsx';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { api } from '../../lib/api.ts';
+import { AGENT_SCOPES } from './scopes.ts';
 
 const PAIR_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const CODE = /^[a-f0-9]{12}$/i;
-const SCOPES = [
-  ['tasks:read', 'Read tasks, projects and workspaces'], ['tasks:write', 'Create, edit and delete tasks'],
-  ['time:write', 'Log focus time and delete time entries'], ['habits:read', 'Read habits and daily progress'],
-  ['habits:write', 'Log habit progress'],
-] as const;
 
 type Preview = { name: string; expires_at: string };
 
@@ -73,7 +69,7 @@ function Consent({ id, token }: { id: string; token: string }) {
       </label>
       <fieldset disabled={saving} className="space-y-2">
         <legend className="mb-1 font-semibold">Allow this client to:</legend>
-        {SCOPES.map(([scope, label]) => <label key={scope} className="flex gap-2">
+        {AGENT_SCOPES.map(([scope, label]) => <label key={scope} className="flex gap-2">
           <input type="checkbox" checked={scopes.includes(scope)} onChange={event => {
             const checked = event.target.checked;
             setScopes(current => checked ? [...current, scope] : current.filter(value => value !== scope));

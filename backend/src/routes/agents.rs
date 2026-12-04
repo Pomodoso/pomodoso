@@ -61,6 +61,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 .post(oauth::approve)
                 .route_layer(auth.clone()),
         )
+        .route(
+            "/agents/oauth/{id}/deny",
+            post(oauth::deny).route_layer(auth.clone()),
+        )
         .route("/agents", get(list_agents).route_layer(auth.clone()))
         .route(
             "/agents/sync",
@@ -952,6 +956,9 @@ mod tests {
             .route("/auth/v1/oauth/authorizations/{id}/consent", post(move |Path(id): Path<Uuid>, Json(action): Json<Value>| {
                 let approvals = approvals.clone();
                 async move {
+                    if action == json!({"action":"deny"}) {
+                        return Json(json!({"redirect_url":format!("{callback}?error=access_denied&state=state")}));
+                    }
                     assert_eq!(action, json!({"action":"approve"}));
                     approvals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let redirect = if id == bad_redirect { "https://different.invalid/?code=fixture-code".into() } else { format!("{callback}?code=fixture-code&state=state") };
@@ -979,6 +986,23 @@ mod tests {
         preview.assert_status_ok();
         preview.assert_header(CACHE_CONTROL, "no-store");
         preview.assert_json(&json!({"client_id":client,"client_name":"Remote OAuth","redirect_uri":callback,"identity_scope":"openid"}));
+        let denied_path = format!("/agents/oauth/{}/deny", Uuid::new_v4());
+        let denied = api
+            .post(&denied_path)
+            .add_header("authorization", authorization)
+            .await;
+        denied.assert_status_ok();
+        denied.assert_json(
+            &json!({"redirect_url":format!("{callback}?error=access_denied&state=state")}),
+        );
+        assert!(!sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM agent WHERE user_id = $1 AND oauth_client_id = $2)"
+        )
+        .bind(user)
+        .bind(client)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap());
         let mut no_consent = request.clone();
         no_consent["consent_to_sync"] = json!(false);
         api.post(&path)

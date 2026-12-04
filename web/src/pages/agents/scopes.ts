@@ -1,0 +1,7 @@
+// Expose only scopes backed by tools in this release. The API independently
+// validates each granted scope before it touches user data.
+export const AGENT_SCOPES = [
+  ['tasks:read', 'Read tasks, projects and workspaces'], ['tasks:write', 'Create, edit and delete tasks'],
+  ['time:write', 'Log focus time and delete time entries'], ['habits:read', 'Read habits and daily progress'],
+  ['habits:write', 'Log habit progress'],
+] as const;

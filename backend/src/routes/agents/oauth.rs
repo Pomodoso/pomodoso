@@ -81,7 +81,7 @@ fn provider_request(
     state: &AppState,
     headers: &HeaderMap,
     id: Uuid,
-    approve: bool,
+    action: Option<&'static str>,
 ) -> Result<reqwest::RequestBuilder> {
     if state.config.agents_oauth_audience.is_none() {
         return Err(AppError::NotFound);
@@ -96,10 +96,10 @@ fn provider_request(
         "{}/auth/v1/oauth/authorizations/{id}",
         state.config.supabase_url.trim_end_matches('/')
     );
-    let request = if approve {
+    let request = if let Some(action) = action {
         PROVIDER
             .post(format!("{url}/consent"))
-            .json(&serde_json::json!({"action":"approve"}))
+            .json(&serde_json::json!({"action":action}))
     } else {
         PROVIDER.get(url)
     };
@@ -139,15 +139,25 @@ fn callback(input: &str) -> Option<Url> {
     Some(url)
 }
 
-fn verify_redirect(registered: &Url, proposed: &str) -> Result<()> {
+fn verify_redirect(registered: &Url, proposed: &str, approved: bool) -> Result<()> {
     let verified = callback(proposed).ok_or_else(unavailable)?;
     let params = verified.query_pairs().collect::<Vec<_>>();
     let mut codes = params.iter().filter(|(key, _)| key == "code");
+    let mut errors = params.iter().filter(|(key, _)| key == "error");
+    let correct_outcome = if approved {
+        codes.next().is_some_and(|(_, code)| !code.is_empty())
+            && codes.next().is_none()
+            && errors.next().is_none()
+    } else {
+        codes.next().is_none()
+            && errors
+                .next()
+                .is_some_and(|(_, error)| error == "access_denied")
+            && errors.next().is_none()
+    };
     if registered.origin() != verified.origin()
         || registered.path() != verified.path()
-        || !codes.next().is_some_and(|(_, code)| !code.is_empty())
-        || codes.next().is_some()
-        || params.iter().any(|(key, _)| key == "error")
+        || !correct_outcome
     {
         return Err(unavailable());
     }
@@ -161,7 +171,7 @@ async fn details(
     id: Uuid,
 ) -> Result<(Preview, Url)> {
     let detail: ProviderDetails =
-        provider_json(provider_request(state, headers, id, false)?).await?;
+        provider_json(provider_request(state, headers, id, None)?).await?;
     let name = detail.client.name.trim();
     if detail.authorization_id != id
         || detail.user.id != auth.id
@@ -225,8 +235,9 @@ pub(super) async fn approve(
     // Never hold the sync lock across a network request. Supabase authorizes
     // this user's pending request; only return its authorization code once
     // the local grant and sync activation are committed together.
-    let approved: Redirect = provider_json(provider_request(&state, &headers, id, true)?).await?;
-    verify_redirect(&registered, &approved.redirect_url)?;
+    let approved: Redirect =
+        provider_json(provider_request(&state, &headers, id, Some("approve"))?).await?;
+    verify_redirect(&registered, &approved.redirect_url, true)?;
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
     check_grant(&mut tx, auth.id, info.client_id).await?;
@@ -240,6 +251,20 @@ pub(super) async fn approve(
     agent_sync::activate(&mut tx, auth.id).await?;
     tx.commit().await?;
     Ok(private_json(StatusCode::OK, approved))
+}
+
+pub(super) async fn deny(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    limit(&WINDOW, 300)?;
+    let (_, registered) = details(&state, &auth, &headers, id).await?;
+    let denied: Redirect =
+        provider_json(provider_request(&state, &headers, id, Some("deny"))?).await?;
+    verify_redirect(&registered, &denied.redirect_url, false)?;
+    Ok(private_json(StatusCode::OK, denied))
 }
 
 async fn check_grant(conn: &mut sqlx::PgConnection, user: Uuid, client: Uuid) -> Result<()> {
@@ -264,7 +289,8 @@ mod tests {
         let registered = callback("http://127.0.0.1:8951/callback").unwrap();
         assert!(verify_redirect(
             &registered,
-            "http://127.0.0.1:8951/callback?code=ok&state=state"
+            "http://127.0.0.1:8951/callback?code=ok&state=state",
+            true,
         )
         .is_ok());
         for value in [
@@ -273,8 +299,20 @@ mod tests {
             "http://127.0.0.1:8951/callback?error=denied",
             "http://127.0.0.1:8951/callback?code=one&code=two",
         ] {
-            assert!(verify_redirect(&registered, value).is_err());
+            assert!(verify_redirect(&registered, value, true).is_err());
         }
+        assert!(verify_redirect(
+            &registered,
+            "http://127.0.0.1:8951/callback?error=access_denied&state=state",
+            false
+        )
+        .is_ok());
+        assert!(verify_redirect(
+            &registered,
+            "http://127.0.0.1:8951/callback?error=access_denied&code=unexpected",
+            false
+        )
+        .is_err());
         assert!(callback("javascript:alert(1)").is_none());
         assert!(callback("http://example.invalid/callback").is_none());
         assert!(callback("https://user@example.invalid/callback").is_none());
