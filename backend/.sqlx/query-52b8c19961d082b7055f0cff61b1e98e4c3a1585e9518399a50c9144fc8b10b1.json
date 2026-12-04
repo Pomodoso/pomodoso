@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (clock_timestamp() AT TIME ZONE COALESCE((\n                 SELECT zone.name FROM user_setting u\n                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'\n                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL\n               ), 'UTC')) AS \"local_now!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_now!",
+        "type_info": "Timestamp"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "52b8c19961d082b7055f0cff61b1e98e4c3a1585e9518399a50c9144fc8b10b1"
+}

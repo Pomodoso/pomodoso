@@ -18,7 +18,7 @@ use crate::{
     AppState,
 };
 
-use super::{agent_tools, lock_task, TaskRow};
+use super::{agent_tools, lock_task, recurrence, TaskRow};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -175,24 +175,68 @@ pub(super) async fn set_status(
         .ok_or_else(|| {
             AppError::BadRequest("status is not available; list current task statuses".into())
         })?;
-    if next.base.resolved() && !task.extra["recurrence"].is_null() {
-        // Unlike a one-off task, closing a recurring task records an
-        // occurrence and clears today's placement. Never close its template.
-        return Err(AppError::Conflict("recurring_occurrence_required".into()));
+    let occurrence = if next.base.resolved() && !task.extra["recurrence"].is_null() {
+        Some(
+            recurrence::occurrence(&mut tx, agent.user_id, &task.extra["recurrence"])
+                .await?
+                .to_string(),
+        )
+    } else {
+        None
+    };
+    if let Some(date) = &occurrence {
+        if task.extra["completedDates"]
+            .as_array()
+            .is_some_and(|dates| dates.iter().any(|entry| entry.as_str() == Some(date)))
+        {
+            tx.commit().await?;
+            return Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response());
+        }
     }
     let base_changed = task.status != next.base.wire();
-    if !base_changed && task.extra["statusId"].as_str() == next.status_id.as_deref() {
+    if occurrence.is_none()
+        && !base_changed
+        && task.extra["statusId"].as_str() == next.status_id.as_deref()
+    {
         tx.commit().await?;
         return Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response());
     }
     if body.expected_updated_at != task.updated_at {
         return Err(AppError::Conflict("task_changed".into()));
     }
+    // A resolved recurring instance records its occurrence but returns the
+    // template to the visible Todo choice, preserving a matching custom Todo.
+    let selected = if occurrence.is_some() {
+        let current = task.extra["statusId"].as_str();
+        options
+            .iter()
+            .find(|status| {
+                status.base == BaseStatus::Todo && status.status_id.as_deref() == current
+            })
+            .or_else(|| {
+                options
+                    .iter()
+                    .find(|status| status.base == BaseStatus::Todo)
+            })
+            .ok_or_else(|| AppError::Conflict("todo_status_unavailable".into()))?
+    } else {
+        next
+    };
     let mut extra = task.extra;
     let fields = extra
         .as_object_mut()
         .ok_or_else(|| AppError::Conflict("task metadata is not editable".into()))?;
-    fields.insert("statusId".into(), json!(next.status_id));
+    if let Some(date) = &occurrence {
+        let entry = fields.entry("completedDates").or_insert_with(|| json!([]));
+        if entry.is_null() {
+            *entry = json!([]);
+        }
+        entry
+            .as_array_mut()
+            .ok_or_else(|| AppError::Conflict("task_completed_dates_invalid".into()))?
+            .push(Value::String(date.clone()));
+    }
+    fields.insert("statusId".into(), json!(selected.status_id));
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     let updated = sqlx::query_as!(TaskRow,
         "UPDATE task SET status = $2, extra = $3,
@@ -202,10 +246,18 @@ pub(super) async fn set_status(
             synced_at = clock_timestamp()
          WHERE id = $1
          RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        id, next.base.wire(), extra, next.base.resolved(),
+        id, selected.base.wire(), extra, selected.base.resolved(),
     ).fetch_one(&mut *tx).await?;
-    if base_changed {
-        reorder_for_status(&mut tx, agent.user_id, task.workspace_id, id, next.base).await?;
+    if base_changed || occurrence.is_some() {
+        reorder_for_status(
+            &mut tx,
+            agent.user_id,
+            task.workspace_id,
+            id,
+            selected.base,
+            occurrence.is_some(),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(updated)).into_response())
@@ -217,15 +269,18 @@ async fn reorder_for_status(
     workspace: Uuid,
     id: Uuid,
     status: BaseStatus,
+    remove: bool,
 ) -> Result<()> {
-    if !status.resolved() && status != BaseStatus::InProgress {
-        return Ok(());
-    }
-    let enabled = sqlx::query_scalar!(
-        "SELECT value FROM user_setting WHERE user_id = $1 AND key = 'auto_sort_by_status' AND deleted_at IS NULL", user,
-    ).fetch_optional(&mut *conn).await?;
-    if enabled == Some(Value::Bool(false)) {
-        return Ok(());
+    if !remove {
+        if !status.resolved() && status != BaseStatus::InProgress {
+            return Ok(());
+        }
+        let enabled = sqlx::query_scalar!(
+            "SELECT value FROM user_setting WHERE user_id = $1 AND key = 'auto_sort_by_status' AND deleted_at IS NULL", user,
+        ).fetch_optional(&mut *conn).await?;
+        if enabled == Some(Value::Bool(false)) {
+            return Ok(());
+        }
     }
     let Some(mut order) = sqlx::query!(
         "SELECT priority_ids, today_ids FROM task_order WHERE workspace_id = $1 FOR UPDATE",
@@ -236,10 +291,21 @@ async fn reorder_for_status(
     else {
         return Ok(());
     };
-    let at_front = status == BaseStatus::InProgress;
     let id = Value::String(id.to_string());
-    let priority_changed = move_in_section(&mut order.priority_ids, &id, at_front);
-    let today_changed = move_in_section(&mut order.today_ids, &id, at_front);
+    let change = |section: &mut Value| {
+        if remove {
+            let Some(ids) = section.as_array_mut() else {
+                return false;
+            };
+            let before = ids.len();
+            ids.retain(|entry| entry != &id);
+            ids.len() != before
+        } else {
+            move_in_section(section, &id, status == BaseStatus::InProgress)
+        }
+    };
+    let priority_changed = change(&mut order.priority_ids);
+    let today_changed = change(&mut order.today_ids);
     if priority_changed || today_changed {
         sqlx::query!(
             "UPDATE task_order SET priority_ids = $2, today_ids = $3, synced_at = clock_timestamp() WHERE workspace_id = $1",
