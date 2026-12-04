@@ -39,7 +39,12 @@ pub(super) async fn occurrence(
 ) -> Result<NaiveDate> {
     let rule: Recurrence = serde_json::from_value(value.clone())
         .map_err(|_| AppError::Conflict("task_recurrence_invalid".into()))?;
-    let local_now = sqlx::query_scalar!(
+    rule.active_occurrence(local_now(conn, user).await?)?
+        .ok_or_else(|| AppError::Conflict("no_active_recurring_occurrence".into()))
+}
+
+pub(super) async fn local_now(conn: &mut PgConnection, user: Uuid) -> Result<NaiveDateTime> {
+    Ok(sqlx::query_scalar!(
         r#"SELECT (clock_timestamp() AT TIME ZONE COALESCE((
                  SELECT zone.name FROM user_setting u
                  JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
@@ -48,9 +53,7 @@ pub(super) async fn occurrence(
         user,
     )
     .fetch_one(conn)
-    .await?;
-    rule.active_occurrence(local_now)?
-        .ok_or_else(|| AppError::Conflict("no_active_recurring_occurrence".into()))
+    .await?)
 }
 
 impl Recurrence {

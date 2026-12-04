@@ -21,6 +21,7 @@ use super::agent_tools;
 
 mod placement;
 mod recurrence;
+mod schedule;
 mod status;
 
 pub(super) fn router() -> Router<AppState> {
@@ -30,6 +31,10 @@ pub(super) fn router() -> Router<AppState> {
         .route("/agent/v1/tasks/{id}/notes", post(append_note))
         .route("/agent/v1/tasks/{id}/status", post(status::set_status))
         .route("/agent/v1/tasks/{id}/placement", post(placement::move_task))
+        .route(
+            "/agent/v1/tasks/{id}/schedule",
+            post(schedule::schedule_task),
+        )
         .route("/agent/v1/task-statuses", get(status::list_statuses))
         .layer(DefaultBodyLimit::max(32 * 1024))
 }

@@ -20,7 +20,7 @@ use super::{agent_tools, lock_task, update_task_details};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Placement {
+pub(super) enum Placement {
     Priority,
     Today,
     Backlog,
@@ -34,14 +34,21 @@ pub(super) struct MoveTask {
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
-struct Order {
+pub(super) struct Order {
     priority: Vec<String>,
     today: Vec<String>,
     backlog: Vec<String>,
 }
 
 impl Order {
-    fn move_task(&mut self, id: &str, to: Placement, position: Option<u32>) {
+    pub(super) fn contains_in_today(&self, id: &str) -> bool {
+        self.today
+            .iter()
+            .chain(&self.priority)
+            .any(|entry| entry == id)
+    }
+
+    pub(super) fn move_task(&mut self, id: &str, to: Placement, position: Option<u32>) {
         match to {
             Placement::Priority => {
                 self.today.retain(|item| item != id);
@@ -90,22 +97,7 @@ pub(super) async fn move_task(
     if body.to != Placement::Backlog && matches!(task.status.as_str(), "done" | "cancelled") {
         return Err(AppError::Conflict("task_already_resolved".into()));
     }
-    let existing = sqlx::query!(
-        "SELECT priority_ids, today_ids, backlog_ids, updated_at FROM task_order WHERE workspace_id = $1 FOR UPDATE",
-        task.workspace_id,
-    ).fetch_optional(&mut *tx).await?;
-    let (previous, previous_revision) = if let Some(row) = existing {
-        (
-            Order {
-                priority: decode_order(row.priority_ids)?,
-                today: decode_order(row.today_ids)?,
-                backlog: decode_order(row.backlog_ids)?,
-            },
-            Some(row.updated_at),
-        )
-    } else {
-        (Order::default(), None)
-    };
+    let (previous, previous_revision) = lock_order(&mut tx, task.workspace_id).await?;
     let wire_id = id.to_string();
     if body.to == Placement::Priority && !previous.priority.contains(&wire_id) {
         verify_capacity(
@@ -124,14 +116,7 @@ pub(super) async fn move_task(
         agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     }
     let revision: Option<DateTime<Utc>> = if changed {
-        Some(sqlx::query_scalar!(
-            "INSERT INTO task_order (workspace_id, priority_ids, today_ids, backlog_ids, updated_at, synced_at)
-             VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())
-             ON CONFLICT (workspace_id) DO UPDATE SET priority_ids = EXCLUDED.priority_ids,
-                today_ids = EXCLUDED.today_ids, backlog_ids = EXCLUDED.backlog_ids, synced_at = clock_timestamp()
-             RETURNING updated_at",
-            task.workspace_id, json!(next.priority), json!(next.today), json!(next.backlog),
-        ).fetch_one(&mut *tx).await?)
+        Some(write_order(&mut tx, task.workspace_id, &next).await?)
     } else {
         previous_revision
     };
@@ -152,6 +137,42 @@ pub(super) async fn move_task(
         Json(json!({"task": task, "placement": body.to, "order_updated_at": revision})),
     )
         .into_response())
+}
+
+pub(super) async fn lock_order(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+) -> Result<(Order, Option<DateTime<Utc>>)> {
+    let row = sqlx::query!(
+        "SELECT priority_ids, today_ids, backlog_ids, updated_at FROM task_order WHERE workspace_id = $1 FOR UPDATE",
+        workspace,
+    ).fetch_optional(conn).await?;
+    match row {
+        Some(row) => Ok((
+            Order {
+                priority: decode_order(row.priority_ids)?,
+                today: decode_order(row.today_ids)?,
+                backlog: decode_order(row.backlog_ids)?,
+            },
+            Some(row.updated_at),
+        )),
+        None => Ok((Order::default(), None)),
+    }
+}
+
+pub(super) async fn write_order(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+    order: &Order,
+) -> Result<DateTime<Utc>> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO task_order (workspace_id, priority_ids, today_ids, backlog_ids, updated_at, synced_at)
+         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())
+         ON CONFLICT (workspace_id) DO UPDATE SET priority_ids = EXCLUDED.priority_ids,
+            today_ids = EXCLUDED.today_ids, backlog_ids = EXCLUDED.backlog_ids, synced_at = clock_timestamp()
+         RETURNING updated_at",
+        workspace, json!(order.priority), json!(order.today), json!(order.backlog),
+    ).fetch_one(conn).await?)
 }
 
 async fn verify_capacity(
