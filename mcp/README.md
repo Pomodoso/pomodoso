@@ -14,6 +14,12 @@ Once browser approval is available on the test backend, run `node mcp/dist/cli.c
 
 The executable reserves stdout for MCP messages; diagnostics go to stderr. This package does not enable agents on any backend.
 
+## Remote HTTP (development)
+
+Build with `pnpm --filter @pomodoso/mcp build:remote`. Before running `node mcp/dist/remote.cjs`, set `POMODOSO_MCP_RESOURCE` to the canonical `/mcp` resource URL, `POMODOSO_OAUTH_ISSUER` to the Supabase OAuth issuer URL (including `/auth/v1`), and `POMODOSO_API_URL` to the Pomodoso API origin. The service defaults to listening on `127.0.0.1:8081` (`HOST` and `PORT` override the bind address). `/health` is a liveness probe, not an OAuth readiness check.
+
+The Rust API must separately accept resource-bound OAuth credentials and have an active grant. Configure its audience to match `POMODOSO_MCP_RESOURCE` in staging only. The HTTP service delegates verification to that API and does not accept stdio pairing credentials, issue OAuth tokens, or open a production listener by itself.
+
 ## Local pairing smoke test
 
 Install workspace dependencies and build the backend (`cd backend && SQLX_OFFLINE=true cargo build`). Create an empty, disposable local PostgreSQL database whose name begins with `pomodoso_mcp_e2e_`. From the repository root:

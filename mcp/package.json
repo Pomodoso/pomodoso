@@ -11,8 +11,9 @@
   },
   "scripts": {
     "build": "esbuild src/cli.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/cli.cjs --banner:js=\"#!/usr/bin/env node\"",
+    "build:remote": "esbuild src/remote-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/remote.cjs",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm run build && node --experimental-strip-types --test src/*.test.ts",
+    "test": "pnpm run build && pnpm run build:remote && node --experimental-strip-types --test src/*.test.ts",
     "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
   },
   "dependencies": {

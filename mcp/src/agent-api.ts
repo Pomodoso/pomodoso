@@ -5,7 +5,8 @@ export interface AgentApi {
 }
 
 export class AgentApiError extends Error {
-  constructor(message: string) { super(message); }
+  readonly status: number | undefined;
+  constructor(message: string, status?: number) { super(message); this.status = status; }
 }
 
 function asObject(value: unknown): AgentData | undefined {
@@ -53,7 +54,7 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
       // Do not surface arbitrary server responses (which can include debug
       // details or user data). A stable error code is enough for the caller.
       const code = typeof data?.error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.error) ? `: ${data.error}` : '';
-      throw new AgentApiError(`Pomodoso API error (${response.status}${code}).`);
+      throw new AgentApiError(`Pomodoso API error (${response.status}${code}).`, response.status);
     }
     if (!data) throw new AgentApiError('Pomodoso returned an unexpected response.');
     return data;
