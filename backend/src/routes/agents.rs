@@ -404,6 +404,7 @@ mod tests {
             port: 0,
             frontend_url: "https://example.invalid".into(),
             agents_enabled: true,
+            agents_oauth_audience: Some(crate::middleware::agent_auth::fixture::AUDIENCE.into()),
             supabase_jwt_secret: Some("fixture-secret".into()),
             supabase_service_role_key: None,
             stripe_secret_key: None,
@@ -418,7 +419,7 @@ mod tests {
             pool: pool.clone(),
             config: config.into(),
             http: reqwest::Client::new(),
-            jwks: jsonwebtoken::jwk::JwkSet { keys: vec![] }.into(),
+            jwks: crate::middleware::agent_auth::fixture::jwks().into(),
         };
         let user_auth = middleware::from_fn_with_state(state.clone(), require_auth);
         let server = TestServer::new(
@@ -793,6 +794,7 @@ mod tests {
         .await;
 
         check_focus_history(&server, &pool, *owner_id, *other_id, task_id, &agent_bearer).await;
+        check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
             .bind(json!({"agents": false}))
@@ -914,6 +916,73 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_oauth_binding(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        owner: &str,
+    ) {
+        use crate::middleware::agent_auth::fixture::{claims, sign};
+        use serde_json::json;
+        let client = Uuid::new_v4();
+        let agent_id = Uuid::new_v4();
+        let signed = claims(user, client);
+        let token = format!("Bearer {}", sign(&signed));
+        let who = "/agent/v1/whoami";
+        server
+            .get(who)
+            .add_header("authorization", &token)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        sqlx::query!("INSERT INTO agent (id, user_id, oauth_client_id, name, scopes) VALUES ($1, $2, $3, 'Remote fixture', ARRAY['tasks:read'])", agent_id, user, client)
+            .execute(pool).await.unwrap();
+        let response = server.get(who).add_header("authorization", &token).await;
+        response.assert_status_ok();
+        let identity = response.json::<serde_json::Value>();
+        assert_eq!(identity["agent_id"], json!(agent_id));
+        assert_eq!(identity["scopes"], json!(["tasks:read"]));
+        server
+            .get("/agent/v1/workspaces")
+            .add_header("authorization", &token)
+            .await
+            .assert_status_ok();
+        server
+            .get("/agent/v1/habits")
+            .add_header("authorization", &token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        let foreign = format!("Bearer {}", sign(&claims(other, client)));
+        server
+            .get(who)
+            .add_header("authorization", &foreign)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        let mut general = signed;
+        general["aud"] = json!("authenticated");
+        let general = format!("Bearer {}", sign(&general));
+        server
+            .get(who)
+            .add_header("authorization", &general)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        server
+            .get("/agents")
+            .add_header("authorization", &general)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        server
+            .delete(&format!("/agents/{agent_id}"))
+            .add_header("authorization", owner)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        server
+            .get(who)
+            .add_header("authorization", &token)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
     }
 
     async fn check_focus_history(

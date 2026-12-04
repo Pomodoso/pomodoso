@@ -9,6 +9,9 @@ pub struct Config {
     pub frontend_url: String,
     // Keep pairing dark until limited sync and both MCP transports are ready.
     pub agents_enabled: bool,
+    // Off by default. When configured, only Supabase OAuth tokens minted for
+    // this dedicated MCP resource are accepted by the agent API.
+    pub agents_oauth_audience: Option<String>,
 
     // Optional — legacy HS256 fallback for local dev without JWKS
     pub supabase_jwt_secret: Option<String>,
@@ -45,6 +48,9 @@ impl Config {
             frontend_url: std::env::var("FRONTEND_URL")
                 .unwrap_or_else(|_| "http://localhost:5173".into()),
             agents_enabled: std::env::var("AGENTS_ENABLED").is_ok_and(|value| value == "true"),
+            agents_oauth_audience: optional_mcp_audience(
+                std::env::var("AGENTS_OAUTH_AUDIENCE").ok(),
+            )?,
 
             stripe_secret_key: std::env::var("STRIPE_SECRET_KEY").ok(),
             stripe_webhook_secret: std::env::var("STRIPE_WEBHOOK_SECRET").ok(),
@@ -76,6 +82,26 @@ impl Config {
 
         Ok(cfg)
     }
+}
+
+fn optional_mcp_audience(value: Option<String>) -> Result<Option<String>> {
+    let Some(value) = value.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let url = reqwest::Url::parse(&value).context("AGENTS_OAUTH_AUDIENCE must be an MCP URL")?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    anyhow::ensure!(
+        (url.scheme() == "https" || (url.scheme() == "http" && loopback))
+            && url.path() == "/mcp"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.as_str() == value,
+        "AGENTS_OAUTH_AUDIENCE must be the canonical HTTPS MCP URL (or HTTP loopback)"
+    );
+    Ok(Some(value))
 }
 
 fn required(key: &str) -> Result<String> {

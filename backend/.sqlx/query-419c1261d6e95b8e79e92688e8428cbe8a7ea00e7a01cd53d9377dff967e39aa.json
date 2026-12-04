@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS \"plan!\",\n                      s.feature_overrides\n               FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id\n               WHERE a.token_hash = $1 AND a.revoked_at IS NULL",
+  "query": "SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS \"plan!\",\n                      s.feature_overrides\n               FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id\n               WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3))",
   "describe": {
     "columns": [
       {
@@ -31,7 +31,9 @@
     ],
     "parameters": {
       "Left": [
-        "Bytea"
+        "Bytea",
+        "Uuid",
+        "Uuid"
       ]
     },
     "nullable": [
@@ -42,5 +44,5 @@
       true
     ]
   },
-  "hash": "29f5366aaaed74705b57641a63c29bbef89278afc9dc0590fcb0769dd2ad24eb"
+  "hash": "419c1261d6e95b8e79e92688e8428cbe8a7ea00e7a01cd53d9377dff967e39aa"
 }
