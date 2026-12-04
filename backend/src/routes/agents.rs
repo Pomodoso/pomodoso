@@ -28,6 +28,8 @@ use crate::{
 
 use super::agent_sync;
 
+mod oauth;
+
 const SCOPES: &[&str] = &[
     "tasks:read",
     "tasks:write",
@@ -51,6 +53,12 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/agents/pair/{id}",
             get(preview_pairing)
                 .post(approve_pairing)
+                .route_layer(auth.clone()),
+        )
+        .route(
+            "/agents/oauth/{id}",
+            get(oauth::preview)
+                .post(oauth::approve)
                 .route_layer(auth.clone()),
         )
         .route("/agents", get(list_agents).route_layer(auth.clone()))
@@ -405,6 +413,7 @@ mod tests {
             frontend_url: "https://example.invalid".into(),
             agents_enabled: true,
             agents_oauth_audience: Some(crate::middleware::agent_auth::fixture::AUDIENCE.into()),
+            agents_oauth_anon_key: None,
             supabase_jwt_secret: Some("fixture-secret".into()),
             supabase_service_role_key: None,
             stripe_secret_key: None,
@@ -422,6 +431,7 @@ mod tests {
             jwks: crate::middleware::agent_auth::fixture::jwks().into(),
         };
         let user_auth = middleware::from_fn_with_state(state.clone(), require_auth);
+        let consent_state = state.clone();
         let server = TestServer::new(
             router(state.clone())
                 .route(
@@ -916,6 +926,102 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+        check_oauth_consent(consent_state, *other_id, other).await;
+    }
+
+    async fn check_oauth_consent(mut state: AppState, user: Uuid, authorization: &str) {
+        use axum::{extract::Path, http::HeaderMap};
+        use serde_json::{json, Value};
+        let client = Uuid::new_v4();
+        let agent_id = Uuid::new_v4();
+        let wrong_user = Uuid::new_v4();
+        let bad_redirect = Uuid::new_v4();
+        let provider_approvals = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let approvals = provider_approvals.clone();
+        let callback = "http://127.0.0.1:8951/callback";
+        let expected = authorization.to_owned();
+        let provider = Router::new()
+            .route("/auth/v1/oauth/authorizations/{id}", get(move |Path(id): Path<Uuid>, headers: HeaderMap| {
+                let expected = expected.clone();
+                async move {
+                    assert_eq!(headers["authorization"], expected);
+                    assert_eq!(headers["apikey"], "fixture-key");
+                    Json(json!({"authorization_id":id,"client":{"id":client,"name":"Remote OAuth"},"user":{"id":if id == wrong_user { Uuid::nil() } else { user }},"redirect_uri":callback,"scope":"openid"}))
+                }
+            }))
+            .route("/auth/v1/oauth/authorizations/{id}/consent", post(move |Path(id): Path<Uuid>, Json(action): Json<Value>| {
+                let approvals = approvals.clone();
+                async move {
+                    assert_eq!(action, json!({"action":"approve"}));
+                    approvals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let redirect = if id == bad_redirect { "https://different.invalid/?code=fixture-code".into() } else { format!("{callback}?code=fixture-code&state=state") };
+                    Json(json!({"redirect_url":redirect}))
+                }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut config = (*state.config).clone();
+        config.supabase_url = format!("http://{}", listener.local_addr().unwrap());
+        config.agents_oauth_anon_key = Some("fixture-key".into());
+        state.config = config.into();
+        let provider = tokio::spawn(async move { axum::serve(listener, provider).await });
+        let api = axum_test::TestServer::new(router(state.clone()).with_state(state.clone()));
+        let path = format!("/agents/oauth/{}", Uuid::new_v4());
+        let request = json!({"agent_id":agent_id,"client_id":client,"scopes":["tasks:read"],"consent_to_sync":true});
+        api.get(&path).await.assert_status(StatusCode::UNAUTHORIZED);
+        api.get(&format!("/agents/oauth/{wrong_user}"))
+            .add_header("authorization", authorization)
+            .await
+            .assert_status_not_found();
+        let preview = api
+            .get(&path)
+            .add_header("authorization", authorization)
+            .await;
+        preview.assert_status_ok();
+        preview.assert_header(CACHE_CONTROL, "no-store");
+        preview.assert_json(&json!({"client_id":client,"client_name":"Remote OAuth","redirect_uri":callback,"identity_scope":"openid"}));
+        let mut no_consent = request.clone();
+        no_consent["consent_to_sync"] = json!(false);
+        api.post(&path)
+            .add_header("authorization", authorization)
+            .json(&no_consent)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        api.post(&format!("/agents/oauth/{bad_redirect}"))
+            .add_header("authorization", authorization)
+            .json(&request)
+            .await
+            .assert_status(StatusCode::INTERNAL_SERVER_ERROR);
+        let count = provider_approvals.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(count, 1);
+        let approved = api
+            .post(&path)
+            .add_header("authorization", authorization)
+            .json(&request)
+            .await;
+        approved.assert_status_ok();
+        approved.assert_header(CACHE_CONTROL, "no-store");
+        approved.assert_json(
+            &json!({"redirect_url":format!("{callback}?code=fixture-code&state=state")}),
+        );
+        api.post(&path)
+            .add_header("authorization", authorization)
+            .json(&request)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        assert_eq!(
+            provider_approvals.load(std::sync::atomic::Ordering::Relaxed),
+            2
+        );
+        let linked = sqlx::query_as::<_, (Uuid, Vec<String>, Option<Vec<u8>>)>(
+            "SELECT oauth_client_id, scopes, token_hash FROM agent WHERE id = $1 AND user_id = $2",
+        )
+        .bind(agent_id)
+        .bind(user)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(linked, (client, vec!["tasks:read".to_owned()], None));
+        provider.abort();
     }
 
     async fn check_oauth_binding(
