@@ -1404,7 +1404,11 @@ mod tests {
         let foreign_habit = Uuid::new_v4();
         let archived = Uuid::new_v4();
         for (id, owner, fields) in [
-            (habit, user, json!({"unit":"pages"})),
+            (
+                habit,
+                user,
+                json!({"unit":"pages", "challengeLengthDays":21, "challengeStartedAt":"2019-12-30", "challengeSkippedDays":["2020-01-01"]}),
+            ),
             (foreign_habit, other, json!({})),
             (archived, user, json!({"archivedAt":"2020-01-01T00:00:00Z"})),
         ] {
@@ -1420,6 +1424,30 @@ mod tests {
         assert_eq!(stored["habits"][0]["due"], true);
         assert_eq!(stored["habits"][0]["unit"], "pages");
         assert!(stored["habits"][0]["log"]["updated_at"].is_null());
+        assert!(stored["habits"][0].get("streak").is_none());
+        sqlx::query("INSERT INTO habit_log (id, habit_id, user_id, date, value) VALUES ($1,$2,$3,'2020-01-02',4)")
+            .bind(Uuid::new_v4()).bind(habit).bind(user).execute(pool).await.unwrap();
+        server
+            .get(&format!("{list}&include_progress=true&limit=21"))
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        let progress = server
+            .get(&format!("{list}&include_progress=true"))
+            .add_header("authorization", token)
+            .await;
+        progress.assert_status_ok(); // Ordinary read, even at the metering limit below.
+        let progress = progress.json::<serde_json::Value>();
+        assert_eq!(progress["habits"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            progress["habits"][0]["streak"],
+            json!({"past_days":1,"including_date":1})
+        );
+        let challenge = &progress["habits"][0]["challenge"];
+        assert_eq!(challenge["days_done"], 1);
+        assert_eq!(challenge["missed_days_count"], 2);
+        assert_eq!(challenge["first_missed_date"], "2019-12-30");
+        assert_eq!(challenge["skips_left"], 2);
         let path = format!("/agent/v1/habits/{habit}/log");
         let first = json!({"date":"2020-01-03", "value":3, "expected_updated_at":null});
         server

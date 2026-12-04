@@ -124,9 +124,9 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, entry_id }) => call(api.request('DELETE', path(`tasks/${task_id}/time/${entry_id}`))));
 
   server.registerTool('list_habits', {
-    description: 'List active habits and their daily values, due status, and log revisions. Omit date for today in the account timezone.',
+    description: 'List active habits and their daily values, due status, and log revisions. Omit date for today in the account timezone. Set include_progress to include streaks and challenge state (up to 20 habits per page).',
     annotations: readOnly,
-    inputSchema: { date: z.iso.date().optional(), limit: pageSize, after_id: uuid.optional() },
+    inputSchema: { date: z.iso.date().optional(), limit: pageSize, after_id: uuid.optional(), include_progress: z.boolean().optional() },
   }, input => call(api.request('GET', path('habits', input))));
 
   server.registerTool('log_habit', {
