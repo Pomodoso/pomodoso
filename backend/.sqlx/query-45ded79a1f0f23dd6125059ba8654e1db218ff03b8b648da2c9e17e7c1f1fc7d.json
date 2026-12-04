@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO task_order (workspace_id, priority_ids, today_ids, backlog_ids, updated_at, synced_at)\n         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp())\n         ON CONFLICT (workspace_id) DO UPDATE SET priority_ids = EXCLUDED.priority_ids,\n            today_ids = EXCLUDED.today_ids, backlog_ids = EXCLUDED.backlog_ids, synced_at = clock_timestamp()\n         RETURNING updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "45ded79a1f0f23dd6125059ba8654e1db218ff03b8b648da2c9e17e7c1f1fc7d"
+}

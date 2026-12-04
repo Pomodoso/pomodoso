@@ -768,6 +768,7 @@ mod tests {
         check_task_status(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_task_placement(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_recurring_completion(&server, &pool, *owner_id, task_id, &agent_bearer).await;
+        check_task_schedule(&server, &pool, *owner_id, task_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -890,6 +891,86 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_schedule(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 17}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let task_path = format!("/agent/v1/tasks/{task}");
+        let path = format!("{task_path}/schedule");
+        let old = server
+            .get(&task_path)
+            .add_header("authorization", token)
+            .await
+            .json::<serde_json::Value>();
+        let ws: Uuid = old["workspace_id"].as_str().unwrap().parse().unwrap();
+        let due = json!({"date": "2020-01-02", "expected_updated_at":old["updated_at"]});
+        let moved = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&due)
+            .await;
+        moved.assert_status_ok();
+        let moved = moved.json::<serde_json::Value>();
+        assert!(moved["task"]["extra"]["scheduledFor"].is_null());
+        let in_today: serde_json::Value =
+            sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert!(in_today.as_array().unwrap().contains(&json!(task)));
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&due)
+            .await
+            .assert_json(&moved);
+        let stale = json!({"date":"2099-12-01", "expected_updated_at":old["updated_at"]});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&stale)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let future =
+            json!({"date":"2099-12-01", "expected_updated_at":moved["task"]["updated_at"]});
+        let scheduled = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&future)
+            .await;
+        scheduled.assert_status_ok();
+        let scheduled = scheduled.json::<serde_json::Value>();
+        assert_eq!(scheduled["task"]["extra"]["scheduledFor"], "2099-12-01");
+        let clear = json!({"date":null, "expected_updated_at":scheduled["task"]["updated_at"]});
+        let cleared = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&clear)
+            .await;
+        cleared.assert_status_ok();
+        assert!(cleared.json::<serde_json::Value>()["task"]["extra"]["scheduledFor"].is_null());
+        let out: serde_json::Value =
+            sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert!(!out.as_array().unwrap().contains(&json!(task)));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 17);
     }
 
     async fn check_recurring_completion(
