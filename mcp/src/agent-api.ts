@@ -12,13 +12,20 @@ function asObject(value: unknown): AgentData | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as AgentData : undefined;
 }
 
-export function createAgentApi(baseUrl: string, accessToken: string, fetcher: typeof fetch = fetch): AgentApi {
+export function parseApiOrigin(baseUrl: string): URL {
   const base = new URL(baseUrl);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   if ((base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) ||
     base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
     throw new Error('The Pomodoso API URL must be an HTTPS origin (or local HTTP loopback).');
   }
+  return base;
+}
+
+export const agentTokenPattern = /^pmd_[a-fA-F0-9]{64}$/;
+
+export function createAgentApi(baseUrl: string, accessToken: string, fetcher: typeof fetch = fetch): AgentApi {
+  const base = parseApiOrigin(baseUrl);
   if (!accessToken || /\s/.test(accessToken)) throw new Error('Invalid Pomodoso access token.');
 
   return { async request(method, path, body) {

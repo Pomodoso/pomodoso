@@ -1,31 +1,58 @@
+import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-import { createAgentApi } from './agent-api.ts';
+import { agentTokenPattern, createAgentApi, parseApiOrigin } from './agent-api.ts';
+import { connect, savedToken } from './connection.ts';
 import { createPomodosoServer } from './tools.ts';
+
+const help = `Pomodoso MCP development server (stdio)
+  pomodoso-mcp [--profile <profile>]
+  pomodoso-mcp connect [--name <display name>] [--profile <profile>]
+
+Set POMODOSO_API_URL for a local or staging backend. A POMODOSO_AGENT_TOKEN supplied by your client overrides a saved profile.
+`;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  if (args.length === 1 && args[0] === '--help') {
-    process.stdout.write('Pomodoso MCP development server (stdio). Set POMODOSO_AGENT_TOKEN and optionally POMODOSO_API_URL.\n');
+  const pairing = args[0] === 'connect';
+  const { values } = parseArgs({ args: pairing ? args.slice(1) : args, options: {
+    help: { type: 'boolean' }, profile: { type: 'string' }, ...(pairing ? { name: { type: 'string' } } : {}),
+  } });
+  if (values.help) { process.stdout.write(help); return; }
+  const base = parseApiOrigin(process.env.POMODOSO_API_URL ?? 'https://api.pomodoso.com');
+  const profile = values.profile ?? 'default';
+  if (pairing) {
+    const interrupted = new AbortController();
+    const abort = () => interrupted.abort();
+    process.once('SIGINT', abort);
+    process.once('SIGTERM', abort);
+    try {
+      await connect({ baseUrl: base.origin, name: typeof values.name === 'string' ? values.name : 'Pomodoso MCP',
+        profile, signal: interrupted.signal, showCode: (url, code) => {
+          process.stderr.write(`Open ${url} and enter verification code ${code}. Waiting for approval…\n`);
+        },
+      });
+      process.stderr.write('Pomodoso is connected. Start your MCP client with the same profile and API URL.\n');
+    } catch {
+      process.stderr.write('Could not complete pairing. Check your API URL, config directory and profile, then try again.\n');
+      process.exitCode = 1;
+    } finally {
+      process.off('SIGINT', abort);
+      process.off('SIGTERM', abort);
+    }
     return;
   }
-  if (args.length) {
-    process.stderr.write('Unknown option. Run with --help.\n');
+  const token = process.env.POMODOSO_AGENT_TOKEN ?? await savedToken(base, profile);
+  if (!token || !agentTokenPattern.test(token)) {
+    process.stderr.write('Run pomodoso-mcp connect, or set POMODOSO_AGENT_TOKEN for the development backend.\n');
     process.exitCode = 2;
     return;
   }
-  const token = process.env.POMODOSO_AGENT_TOKEN;
-  if (!token || !/^pmd_[a-fA-F0-9]{64}$/.test(token)) {
-    process.stderr.write('Set POMODOSO_AGENT_TOKEN to an agent token for the development backend.\n');
-    process.exitCode = 2;
-    return;
-  }
-  const api = createAgentApi(process.env.POMODOSO_API_URL ?? 'https://api.pomodoso.com', token);
-  await createPomodosoServer(api).connect(new StdioServerTransport());
+  await createPomodosoServer(createAgentApi(base.origin, token)).connect(new StdioServerTransport());
 }
 
 // stdout belongs to MCP messages. Don't log exceptions or secrets.
 void main().catch(() => {
-  process.stderr.write('Could not start the Pomodoso MCP server. Check the API URL and transport.\n');
+  process.stderr.write('Could not start Pomodoso MCP. Check arguments (--help), API URL and credentials.\n');
   process.exitCode = 1;
 });
