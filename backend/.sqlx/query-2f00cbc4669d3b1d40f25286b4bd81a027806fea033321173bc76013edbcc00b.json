@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.workspace_id, t.updated_at, t.deleted_at\n         FROM task t JOIN workspace w ON w.id = t.workspace_id\n         JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1\n         WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND w.archived_at IS NULL AND t.id = $2\n         FOR UPDATE OF t FOR SHARE OF w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workspace_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "deleted_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "2f00cbc4669d3b1d40f25286b4bd81a027806fea033321173bc76013edbcc00b"
+}

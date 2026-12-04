@@ -769,6 +769,16 @@ mod tests {
         check_task_placement(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_recurring_completion(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_task_schedule(&server, &pool, *owner_id, task_id, &agent_bearer).await;
+        check_task_deletion(
+            &server,
+            &pool,
+            *owner_id,
+            task_id,
+            &agent_bearer,
+            owner,
+            &device,
+        )
+        .await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -891,6 +901,104 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_deletion(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        task: Uuid,
+        token: &str,
+        owner: &str,
+        device: &str,
+    ) {
+        use serde_json::json;
+        let task_path = format!("/agent/v1/tasks/{task}");
+        let item = server
+            .get(&task_path)
+            .add_header("authorization", token)
+            .await
+            .json::<serde_json::Value>();
+        let ws: Uuid = item["workspace_id"].as_str().unwrap().parse().unwrap();
+        let rev = item["updated_at"].as_str().unwrap().replace('+', "%2B");
+        let path = format!("{task_path}?expected_updated_at={rev}");
+        server
+            .delete(&path)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 18}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let stale = server
+            .delete(&format!(
+                "{task_path}?expected_updated_at=2020-01-01T00:00:00Z"
+            ))
+            .add_header("authorization", token)
+            .await;
+        stale.assert_status(StatusCode::CONFLICT);
+        stale.assert_json(&json!({"error":"task_changed"}));
+        let session = Uuid::new_v4();
+        sqlx::query("INSERT INTO pomodoro_session (id, workspace_id, task_id, mode, kind, status, started_at, ended_at, actual_duration_seconds) VALUES ($1,$2,$3,'stopwatch','focus','completed',now()-interval '5 minutes',now(),300)")
+            .bind(session).bind(ws).bind(task).execute(pool).await.unwrap();
+        let deleted = server
+            .delete(&path)
+            .add_header("authorization", token)
+            .await;
+        deleted.assert_status_ok();
+        let deleted = deleted.json::<serde_json::Value>();
+        assert_eq!(deleted["id"], json!(task));
+        assert!(!deleted["deleted_at"].is_null());
+        server
+            .delete(&path)
+            .add_header("authorization", token)
+            .await
+            .assert_json(&deleted);
+        server
+            .get(&task_path)
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        let history: i32 = sqlx::query_scalar("SELECT actual_duration_seconds FROM pomodoro_session WHERE id = $1 AND deleted_at IS NULL")
+            .bind(session).fetch_one(pool).await.unwrap();
+        assert_eq!(history, 300);
+        let since = item["updated_at"].as_str().unwrap().replace('+', "%2B");
+        server
+            .post("/sync/push")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .json(
+                &json!({"entities":[{"table":"task", "id":task, "updated_at":item["updated_at"],
+                "data":{"workspace_id":ws, "title":"Stale", "status":"todo"}}]}),
+            )
+            .await
+            .assert_status_ok();
+        let delta = server
+            .get(&format!("/sync/pull?since={since}"))
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .await;
+        delta.assert_status_ok();
+        let delta = delta.json::<serde_json::Value>();
+        let tombstone = delta["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entity| entity["id"] == json!(task))
+            .unwrap();
+        assert_eq!(tombstone["deleted_at"], deleted["deleted_at"]);
+        let order: serde_json::Value =
+            sqlx::query_scalar("SELECT backlog_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert!(!order.as_array().unwrap().contains(&json!(task)));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 18);
     }
 
     async fn check_task_schedule(
