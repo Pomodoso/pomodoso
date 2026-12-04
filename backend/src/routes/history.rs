@@ -101,6 +101,7 @@ pub async fn get_history(
         SELECT DATE(started_at AT TIME ZONE $4) as "day!", mode, actual_duration_seconds
         FROM pomodoro_session
         WHERE workspace_id = ANY($1)
+          AND deleted_at IS NULL
           AND status = 'completed'
           AND DATE(started_at AT TIME ZONE $4) BETWEEN $2 AND $3
         "#,

@@ -146,6 +146,8 @@ const T = '2026-08-24T10:00:00.000Z';
 test('a cursor round-trips within its own scope', () => {
   const scope = pullScope(USER_A, PROD);
   assert.equal(readPullCursor(writePullCursor(scope, T), scope), T);
+  assert.equal(readPullCursor(JSON.stringify({ scope, since: T }), scope), undefined,
+    'an older cursor may have skipped session tombstones and requires a full pull');
 });
 
 test('a cursor from another backend is discarded', () => {

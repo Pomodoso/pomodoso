@@ -36,6 +36,12 @@ test('adds a device header to limited sync without changing the existing Pro req
   ]);
 });
 
+test('requests time tombstones explicitly and retains the device header', async () => {
+  const { calls, client } = fixture('active');
+  await pullEntities(client, undefined, DEVICE, true);
+  assert.deepEqual(calls, [['GET', '/sync/pull?time_tombstones=true', { 'x-pomodoso-device': DEVICE }]]);
+});
+
 test('never acknowledges a failed final pull, then acknowledges only after a successful retry', async () => {
   const { calls, client } = fixture('draining');
   await assert.rejects(admitAgentSync(client, DEVICE, async () => { throw new Error('device storage unavailable'); }));

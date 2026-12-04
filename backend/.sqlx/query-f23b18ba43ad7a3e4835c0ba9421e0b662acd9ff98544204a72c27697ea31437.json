@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.deleted_at FROM pomodoro_session s\n         JOIN workspace w ON w.id = s.workspace_id\n         JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1\n         JOIN task t ON t.id = s.task_id AND t.workspace_id = w.id\n         WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND w.archived_at IS NULL\n           AND t.id = $2 AND t.deleted_at IS NULL AND s.id = $3 AND s.kind = 'focus'\n           AND s.status IN ('completed', 'interrupted')\n         FOR UPDATE OF s FOR SHARE OF t, w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "deleted_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f23b18ba43ad7a3e4835c0ba9421e0b662acd9ff98544204a72c27697ea31437"
+}

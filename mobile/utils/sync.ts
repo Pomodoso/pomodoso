@@ -1,6 +1,6 @@
 import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
 import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, readSyncEpoch, settingId, SYNC_EPOCH_KEY, writeExtra, writePullCursor, writeSyncEpoch, type SyncMode } from '@pomodoso/types';
-import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities, pushEntities, switchAgentSyncDevice, syncWithEpochRecovery, TokenApiClient, withSyncEpoch } from '@pomodoso/api';
+import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities as pullSyncEntities, pushEntities, switchAgentSyncDevice, syncWithEpochRecovery, TokenApiClient, withSyncEpoch } from '@pomodoso/api';
 import { and, asc, eq, inArray, isNull, not, or, lt, isNotNull } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
@@ -48,6 +48,8 @@ import { clearUnrecovered, HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVER
 // screen rather than the account.
 
 const SYNC_LAST_PULL_KEY = 'sync_last_pull';
+const pullEntities = (client: IApiClient, since?: string, deviceId?: string) =>
+  pullSyncEntities(client, since, deviceId, true);
 const DEVICE_ID_KEY = 'device_id';
 /** A timer running on some *other* device, as last announced. Local only —
  *  never pushed, since it describes someone else's session. */
@@ -305,12 +307,8 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
   //
   // active/paused still stay local — they have no endedAt and aren't
   // finished. Breaks stay local too (spec 6.1: not logged in reports).
-  // Already-deleted-but-never-synced sessions are simply never pushed —
-  // the backend's pomodoro_session table has no deleted_at column at all
-  // (confirmed via its pull SELECT, which hardcodes deleted_at: None), so
-  // there's nothing meaningful to push for a session soft-deleted after it
-  // already synced either; that's a known, extension-inherited gap, not
-  // introduced here.
+  // Finished focus sessions carry their tombstones too: once a session is
+  // deleted, an older device cannot bring back the same ID.
   const sessions = db
     .select()
     .from(pomodoroSession)
@@ -318,7 +316,6 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
       and(
         inArray(pomodoroSession.status, ['completed', 'interrupted']),
         eq(pomodoroSession.kind, 'focus'),
-        isNull(pomodoroSession.deletedAt),
         isNotNull(pomodoroSession.endedAt),
         or(isNull(pomodoroSession.syncedAt), lt(pomodoroSession.syncedAt, pomodoroSession.updatedAt)),
       ),
@@ -331,7 +328,7 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
     const startedAt = creditedStart(s);
     const durationSeconds = Math.round((new Date(s.endedAt!).getTime() - new Date(startedAt).getTime()) / 1000);
     entities.push(
-      toEntity('pomodoro_session', s.id, s.updatedAt, null, {
+      toEntity('pomodoro_session', s.id, s.updatedAt, s.deletedAt, {
         workspace_id: s.workspaceId,
         task_id: s.taskId,
         ticket_id: null,
@@ -796,7 +793,8 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
       // this into the owning task's embedded timeLogs) — a pulled session
       // is just a normal upsert-by-id.
       const existing = db.select().from(pomodoroSession).where(eq(pomodoroSession.id, id)).all()[0];
-      if (existing && existing.updatedAt >= updated_at) return;
+      if (!deleted_at && existing && (existing.deletedAt || existing.updatedAt >= updated_at)) return;
+      if (deleted_at && existing?.deletedAt && existing.updatedAt >= updated_at && existing.syncedAt) return;
       const workspaceId = (data.workspace_id as string | null) ?? existing?.workspaceId;
       if (!workspaceId) return;
       const startedAt = String(data.started_at ?? updated_at);
