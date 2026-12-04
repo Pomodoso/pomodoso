@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL\n                 AND (last_used_at IS NULL OR last_used_at <= now() - interval '5 minutes')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64bc486ba83c3e5f33da527a36a7edd7b43b9d8f2934d86fd30a039da4598064"
+}

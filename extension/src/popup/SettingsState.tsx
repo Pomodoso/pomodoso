@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { listAgentConnections, revokeAgentConnection, TokenApiClient } from '@pomodoso/api';
+import { AgentConnections } from '@pomodoso/ui';
 import type React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { DetectionRule, SoundSettings, SoundEvent, Entitlements } from '@pomodoso/types';
@@ -38,7 +40,7 @@ const PRESET_CATALOG = [
   { id: 'arxiv',   name: 'arXiv',  icon: '∂', urlPattern: 'arxiv\\.org\\/abs\\/',                             description: 'Papers on arxiv.org' },
 ];
 
-type SettingsPage = 'main' | 'task-detection' | 'task-statuses' | 'timer-defaults' | 'workspaces' | 'projects' | 'sounds' | 'general' | 'calendar' | 'data' | 'account';
+type SettingsPage = 'main' | 'task-detection' | 'task-statuses' | 'timer-defaults' | 'workspaces' | 'projects' | 'sounds' | 'general' | 'calendar' | 'data' | 'account' | 'agents';
 
 interface Workspace {
   id: string;
@@ -87,6 +89,10 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
 
   if (page === 'account') {
     return <AccountPage auth={auth} entitlements={entitlements} onSyncNow={onSyncNow} onBack={() => setPage('main')} />;
+  }
+
+  if (page === 'agents') {
+    return <AgentsPage auth={auth} enabled={entitlements.features.agents} onBack={() => setPage('main')} />;
   }
 
   if (page === 'calendar') {
@@ -169,6 +175,9 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
               description={auth.session ? (isPro ? 'Pro · syncing' : 'Free · upgrade for sync') : 'Sign in to sync across devices'}
               onClick={() => setPage('account')}
             />
+            {auth.session && entitlements.features.agents && (
+              <NavRow icon="◇" title="Agents" description="Manage agent access" onClick={() => setPage('agents')} />
+            )}
           </NavGroup>
           <NavGroup>
             <NavRow
@@ -945,6 +954,28 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
       <div style={{ display: 'flex', gap: 6 }}>
         <button onClick={save} disabled={!canSave} style={{ flex: 1, padding: '5px 0', background: canSave ? 'var(--color-accent)' : 'var(--color-border)', color: canSave ? '#fff' : 'var(--color-text-faint)', border: 'none', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 600, cursor: canSave ? 'pointer' : 'default' }}>Save</button>
         <button onClick={onCancel} style={{ padding: '5px 12px', background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: 12, color: 'var(--color-text-muted)', cursor: 'pointer' }}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boolean; onBack: () => void }) {
+  const token = auth.session?.access_token;
+  const actions = useMemo(() => {
+    const base = import.meta.env.VITE_API_URL as string | undefined;
+    if (!base || !token) return null;
+    const client = new TokenApiClient(base, token);
+    return {
+      load: (signal: AbortSignal) => listAgentConnections(client, signal),
+      revoke: (id: string) => revokeAgentConnection(client, id),
+    };
+  }, [token]);
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <SubPageHeader title="Agents" onBack={onBack} />
+      <div className="scroll-area" style={{ padding: 14, fontSize: 13 }}>
+        {auth.session && enabled && actions ? <AgentConnections key={auth.session.user.id} {...actions} />
+          : <p>Agent connections aren't available for this account.</p>}
       </div>
     </div>
   );

@@ -291,11 +291,6 @@ pub(super) async fn revoke_provider(
     user: Uuid,
     client: Uuid,
 ) -> Result<bool> {
-    let anon_key = state
-        .config
-        .agents_oauth_anon_key
-        .as_deref()
-        .ok_or(AppError::NotFound)?;
     let token = headers.get("authorization").ok_or(AppError::Unauthorized)?;
     let mut tx = state.pool.begin().await?;
     let lock = format!("pomodoso:agent-provider-revoke:{id}");
@@ -314,6 +309,9 @@ pub(super) async fn revoke_provider(
     if already {
         return Ok(true);
     }
+    let Some(anon_key) = state.config.agents_oauth_anon_key.as_deref() else {
+        return Ok(false);
+    };
     let url = format!(
         "{}/auth/v1/user/oauth/grants",
         state.config.supabase_url.trim_end_matches('/')

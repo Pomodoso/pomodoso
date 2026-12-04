@@ -2,6 +2,7 @@ export { getSupabaseClient } from './supabase.ts';
 export type { SupabaseClient, SupabaseAuthStorage, SupabaseClientOptions } from './supabase.ts';
 export { ApiClient, PublicApiClient, TokenApiClient, ApiError } from './client.ts';
 export type { IApiClient } from './client.ts';
+export * from './agents.ts';
 export * from './auth.ts';
 export * from './entitlements.ts';
 export * from './sync.ts';

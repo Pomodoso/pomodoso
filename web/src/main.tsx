@@ -9,6 +9,7 @@ import ResetPassword from './pages/ResetPassword.tsx'
 import AppCallback from './pages/AppCallback.tsx'
 import Dashboard from './pages/dashboard/Dashboard.tsx'
 import Billing from './pages/settings/Billing.tsx'
+import Agents from './pages/settings/Agents.tsx'
 import Pricing from './pages/Pricing.tsx'
 import Support from './pages/Support.tsx'
 import Goodbye from './pages/Goodbye.tsx'
@@ -113,6 +114,10 @@ export const routes: RouteRecord[] = [
             <Dashboard page="apps" />
           </ProtectedRoute>
         ),
+      },
+      {
+        path: 'settings/agents',
+        element: <ProtectedRoute><Agents /></ProtectedRoute>,
       },
       {
         path: 'settings/billing',

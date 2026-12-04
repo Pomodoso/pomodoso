@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, scopes, created_at,\n                  CASE WHEN oauth_client_id IS NULL THEN 'stdio' ELSE 'oauth' END AS \"transport!\",\n                  (revoked_at IS NOT NULL) AS \"provider_revocation_pending!\"\n           FROM agent WHERE user_id = $1 AND (revoked_at IS NULL OR\n             ($2 AND oauth_client_id IS NOT NULL AND oauth_provider_revoked_at IS NULL))\n           ORDER BY created_at DESC, id",
+  "query": "SELECT id, name, scopes, created_at, last_used_at,\n                  CASE WHEN oauth_client_id IS NULL THEN 'stdio' ELSE 'oauth' END AS \"transport!\",\n                  (revoked_at IS NOT NULL) AS \"provider_revocation_pending!\"\n           FROM agent WHERE user_id = $1 AND (revoked_at IS NULL OR\n             ($2 AND oauth_client_id IS NOT NULL AND oauth_provider_revoked_at IS NULL))\n           ORDER BY created_at DESC, id",
   "describe": {
     "columns": [
       {
@@ -25,11 +25,16 @@
       },
       {
         "ordinal": 4,
+        "name": "last_used_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
         "name": "transport!",
         "type_info": "Text"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "provider_revocation_pending!",
         "type_info": "Bool"
       }
@@ -45,9 +50,10 @@
       false,
       false,
       false,
+      true,
       null,
       null
     ]
   },
-  "hash": "165c8abc17bd3d0abdcba306036266a534ebc79b759fd50c73b79b6cb8785d8e"
+  "hash": "21126090155470bf8a90aadc92f5549490824dd21b6fc97ef67960a5d85ad35b"
 }
