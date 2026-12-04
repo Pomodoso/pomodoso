@@ -97,7 +97,8 @@ pomodoso/
 - **Don't** mix Rust and Node tooling in the same directory. Backend lives in `backend/` and uses Cargo only.
 - **Don't** introduce a state management library (Redux, Zustand, etc.) without strong justification. React state + TanStack Query is the default.
 - **Don't** put business logic in components. Components consume hooks; hooks consume `@pomodoso/types`.
-- **Don't** call third-party APIs from the client (extension, web or mobile); new external calls go through the backend. The one exception today is Google Calendar: the extension (`extension/src/calendarSync.ts`) and mobile (`mobile/utils/googleCalendar.ts`) call Google directly with the user's own OAuth token.
+- **Don't** call third-party APIs from the client (extension, web or mobile); new external calls go through the backend. The one exception today is Google Calendar: the extension (`extension/src/calendarSync.ts`) and mobile (`mobile/utils/googleCalendar.ts`) call Google directly with the user's own OAuth token. The OAuth token exchange is the exception's limit: the extension's client secret lives only in the backend (`POST /calendar/token`, `routes/calendar.rs`), because the Web Store bundle is public.
+- **Don't** put a secret in a client bundle (`VITE_*`, `EXPO_PUBLIC_*`): everything there ships to users and can be read. Only public identifiers (client ids, publishable keys) go in a client; anything that needs a secret goes through the backend.
 
 ## Extension and mobile parity
 
