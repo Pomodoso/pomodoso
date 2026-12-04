@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.workspace_id, p.name, p.color, p.end_date\n         FROM project p JOIN workspace w ON w.id = p.workspace_id\n         JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1\n         WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND p.deleted_at IS NULL\n           AND ($2::uuid IS NULL OR p.workspace_id = $2)\n           AND ($3::uuid IS NULL OR p.id > $3)\n         ORDER BY p.id LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "workspace_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "color",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "end_date",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d8a9a96a4b5c61a5959db2b60318392feb2484f3724c12a7e0872f42e3f78299"
+}
