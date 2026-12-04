@@ -71,6 +71,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             axum::routing::delete(revoke_agent).route_layer(auth),
         )
         .layer(DefaultBodyLimit::max(4096))
+        .merge(super::agent_context::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
 }
@@ -1135,6 +1136,84 @@ mod tests {
         assert_eq!(used, 2);
     }
 
+    async fn check_work_context(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        ws: Uuid,
+        foreign: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let archived = Uuid::new_v4();
+        sqlx::query("INSERT INTO workspace (id, owner_id, name, archived_at) VALUES ($1, $2, 'Archived', now())")
+            .bind(archived).bind(user).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO workspace_member (workspace_id, user_id) VALUES ($1, $2)")
+            .bind(archived)
+            .bind(user)
+            .execute(pool)
+            .await
+            .unwrap();
+        let workspaces = server
+            .get("/agent/v1/workspaces")
+            .add_header("authorization", token)
+            .await;
+        workspaces.assert_status_ok();
+        let workspaces = workspaces.json::<serde_json::Value>();
+        assert_eq!(workspaces["workspaces"].as_array().unwrap().len(), 1);
+        assert_eq!(workspaces["workspaces"][0]["id"], json!(ws));
+        let archived_list = server
+            .get("/agent/v1/workspaces?include_archived=true")
+            .add_header("authorization", token)
+            .await;
+        archived_list.assert_status_ok();
+        assert_eq!(
+            archived_list.json::<serde_json::Value>()["workspaces"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        for (workspace, name) in [(ws, "One"), (ws, "Two"), (foreign, "Private")] {
+            sqlx::query("INSERT INTO project (id, workspace_id, name) VALUES ($1, $2, $3)")
+                .bind(Uuid::new_v4())
+                .bind(workspace)
+                .bind(name)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query("INSERT INTO project (id, workspace_id, name, deleted_at) VALUES ($1, $2, 'Deleted', now())")
+            .bind(Uuid::new_v4()).bind(ws).execute(pool).await.unwrap();
+        let projects = server
+            .get("/agent/v1/projects?limit=1")
+            .add_header("authorization", token)
+            .await;
+        projects.assert_status_ok();
+        let first = projects.json::<serde_json::Value>();
+        let cursor = first["next_after_id"].as_str().unwrap();
+        assert_eq!(first["projects"][0]["id"], cursor);
+        let next = server
+            .get(&format!("/agent/v1/projects?limit=1&after_id={cursor}"))
+            .add_header("authorization", token)
+            .await;
+        next.assert_status_ok();
+        let next = next.json::<serde_json::Value>();
+        assert_eq!(next["projects"][0]["workspace_id"], json!(ws));
+        assert_ne!(next["projects"][0]["id"], cursor);
+        assert!(next["next_after_id"].is_null());
+        server
+            .get(&format!("/agent/v1/projects?workspace_id={foreign}"))
+            .add_header("authorization", token)
+            .await
+            .assert_json(&json!({"projects": [], "next_after_id": null}));
+        server
+            .get("/agent/v1/workspaces?limit=101")
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+    }
+
     async fn check_task_tools(
         server: &axum_test::TestServer,
         pool: &sqlx::PgPool,
@@ -1159,6 +1238,7 @@ mod tests {
                 .await
                 .unwrap();
         }
+        check_work_context(server, pool, user, ws, foreign_ws, token).await;
         let second = format!("pmd_{}", secret());
         sqlx::query("INSERT INTO agent (id, user_id, name, token_hash, scopes) VALUES ($1, $2, 'Write only', $3, ARRAY['tasks:write'])")
             .bind(Uuid::new_v4()).bind(user).bind(hash(&second)).execute(pool).await.unwrap();
