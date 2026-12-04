@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../lib/AuthContext.tsx';
 
 function initials(str: string): string {
   return str
@@ -11,7 +12,7 @@ function initials(str: string): string {
 }
 
 export interface SidebarProps {
-  active: 'today' | 'tasks' | 'projects' | 'habits' | 'history' | 'workspaces' | 'apps' | 'billing';
+  active: 'today' | 'tasks' | 'projects' | 'habits' | 'history' | 'workspaces' | 'apps' | 'billing' | 'agents';
   switcher?: ReactNode;
   userName: string;
   userEmail: string;
@@ -21,6 +22,8 @@ export interface SidebarProps {
 
 export function Sidebar({ active, switcher, userName, userEmail, isPro, onSignOut }: SidebarProps) {
   const userInitials = initials(userName || userEmail);
+  const { session, user, entitlements } = useAuth();
+  const showAgents = session && user?.id === session.user.id && entitlements.features.agents;
 
   return (
     <aside className="pomo-sidebar">
@@ -72,6 +75,11 @@ export function Sidebar({ active, switcher, userName, userEmail, isPro, onSignOu
         <i className="ti ti-plug" /> Integrations
         <span className="pomo-soon">Soon</span>
       </a>
+      {showAgents && (
+        <Link className={`pomo-nav-item ${active === 'agents' ? 'active' : ''}`} to="/settings/agents">
+          <i className="ti ti-robot" aria-hidden="true" /> Agents
+        </Link>
+      )}
       <Link className={`pomo-nav-item ${active === 'billing' ? 'active' : ''}`} to="/settings/billing">
         <i className="ti ti-credit-card" /> Plan &amp; devices
       </Link>

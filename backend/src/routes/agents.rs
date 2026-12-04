@@ -373,6 +373,7 @@ struct AgentInfo {
     name: String,
     scopes: Vec<String>,
     created_at: DateTime<Utc>,
+    last_used_at: Option<DateTime<Utc>>,
     transport: String,
     provider_revocation_pending: bool,
 }
@@ -390,7 +391,7 @@ async fn list_agents(
 ) -> Result<Response> {
     let agents = sqlx::query_as!(
         AgentInfo,
-        r#"SELECT id, name, scopes, created_at,
+        r#"SELECT id, name, scopes, created_at, last_used_at,
                   CASE WHEN oauth_client_id IS NULL THEN 'stdio' ELSE 'oauth' END AS "transport!",
                   (revoked_at IS NOT NULL) AS "provider_revocation_pending!"
            FROM agent WHERE user_id = $1 AND (revoked_at IS NULL OR
@@ -424,9 +425,7 @@ async fn revoke_agent(
     agent_sync::start_drain_if_last(&mut tx, auth.id).await?;
     tx.commit().await?;
     if let Some(client) = revoked.oauth_client_id {
-        if state.config.agents_oauth_anon_key.is_some()
-            && !oauth::revoke_provider(&state, &headers, id, auth.id, client).await?
-        {
+        if !oauth::revoke_provider(&state, &headers, id, auth.id, client).await? {
             return Ok(private_json(
                 StatusCode::ACCEPTED,
                 serde_json::json!({"provider_revocation_pending":true}),
@@ -606,12 +605,31 @@ mod tests {
         let token = response["token"].as_str().unwrap();
         assert!(token.starts_with("pmd_"));
         let agent_bearer = format!("Bearer {token}");
+        let connections = || async {
+            let response = server
+                .get("/agents")
+                .add_header("authorization", owner)
+                .await;
+            response.assert_status_ok();
+            response.json::<Vec<serde_json::Value>>()
+        };
+        let unused = connections().await;
+        assert_eq!(unused[0]["id"], json!(id));
+        assert!(unused[0]["last_used_at"].is_null());
         let identity = server
             .get("/agent/v1/whoami")
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
         identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
+        let used = connections().await[0]["last_used_at"].clone();
+        assert!(used.is_string());
+        server
+            .get("/agent/v1/whoami")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status_ok();
+        assert_eq!(connections().await[0]["last_used_at"], used);
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", owner)
@@ -1146,6 +1164,19 @@ mod tests {
             .await
             .assert_status_ok();
         let old_grant = format!("/agents/{agent_id}");
+        let mut unconfigured = state.clone();
+        std::sync::Arc::make_mut(&mut unconfigured.config).agents_oauth_anon_key = None;
+        let unconfigured_api =
+            axum_test::TestServer::new(router(unconfigured.clone()).with_state(unconfigured));
+        unconfigured_api
+            .delete(&old_grant)
+            .add_header("authorization", authorization)
+            .await
+            .assert_status(StatusCode::ACCEPTED);
+        assert_eq!(
+            provider_revocations.load(std::sync::atomic::Ordering::Relaxed),
+            0
+        );
         let pending = api
             .delete(&old_grant)
             .add_header("authorization", authorization)
@@ -1290,11 +1321,13 @@ mod tests {
             .add_header("authorization", &general)
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
+        // The fixture has no provider key: local access is revoked, but the
+        // provider revocation must still be shown as pending.
         server
             .delete(&format!("/agents/{agent_id}"))
             .add_header("authorization", owner)
             .await
-            .assert_status(StatusCode::NO_CONTENT);
+            .assert_status(StatusCode::ACCEPTED);
         server
             .get(who)
             .add_header("authorization", &token)

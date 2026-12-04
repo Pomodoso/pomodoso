@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS \"plan!\",\n                      s.feature_overrides\n               FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id\n               WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3 AND a.oauth_token_min_iat <= $4))",
+  "query": "SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS \"plan!\",\n                      s.feature_overrides,\n                      (a.last_used_at IS NULL OR a.last_used_at <= now() - interval '5 minutes') AS \"record_use!\"\n               FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id\n               WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3 AND a.oauth_token_min_iat <= $4))",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,11 @@
         "ordinal": 4,
         "name": "feature_overrides",
         "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "record_use!",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -42,8 +47,9 @@
       false,
       false,
       null,
-      true
+      true,
+      null
     ]
   },
-  "hash": "2381354b31d4431ad8385858fab86caf62e8f543773d18d67db7d7e48dcfaf7f"
+  "hash": "4f4fe9547b09d2c44130eab3aa6e751faa1d73afe7e8f51c16cfa5d665f22392"
 }

@@ -121,7 +121,8 @@ impl FromRequestParts<AppState> for AgentAuth {
         };
         let row = sqlx::query!(
             r#"SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS "plan!",
-                      s.feature_overrides
+                      s.feature_overrides,
+                      (a.last_used_at IS NULL OR a.last_used_at <= now() - interval '5 minutes') AS "record_use!"
                FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id
                WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3 AND a.oauth_token_min_iat <= $4))"#,
             token_hash.as_deref(), owner, client, issued,
@@ -135,6 +136,17 @@ impl FromRequestParts<AppState> for AgentAuth {
         let features = EntitlementFeatures::resolve(&row.plan, row.feature_overrides.as_ref());
         if !features.agents {
             return Err(AppError::Forbidden);
+        }
+        // Record successful authentication, not tool contents or metered uses.
+        // Recheck the cutoff in the update for concurrent requests.
+        if row.record_use {
+            sqlx::query!(
+                "UPDATE agent SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL
+                 AND (last_used_at IS NULL OR last_used_at <= now() - interval '5 minutes')",
+                row.id,
+            )
+            .execute(&state.pool)
+            .await?;
         }
         Ok(Self {
             id: row.id,
