@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE task SET deleted_at = clock_timestamp(), synced_at = clock_timestamp()\n               WHERE id = $1 RETURNING deleted_at AS \"deleted_at!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "deleted_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f853da63b1575b559a4471d4ac1a06078033ea2c9b3bb80cef86f93ed29926a7"
+}

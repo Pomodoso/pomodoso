@@ -48,6 +48,16 @@ impl Order {
             .any(|entry| entry == id)
     }
 
+    pub(super) fn forget_task(&mut self, id: &str) -> bool {
+        let mut removed = false;
+        for section in [&mut self.priority, &mut self.today, &mut self.backlog] {
+            let before = section.len();
+            section.retain(|entry| entry != id);
+            removed |= before != section.len();
+        }
+        removed
+    }
+
     pub(super) fn move_task(&mut self, id: &str, to: Placement, position: Option<u32>) {
         match to {
             Placement::Priority => {
