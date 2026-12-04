@@ -6,4 +6,5 @@ export const AGENT_SCOPES = [
   ['habits:write', 'Log habit progress'],
   ['reports:read', 'Read focus history (metered reports)'],
   ['apps:read', 'View installed Apps and their collection schemas'],
+  ['apps:records:read', 'Read data saved in installed App collections'],
 ] as const;

@@ -25,6 +25,27 @@ async function connected(t: TestContext, fetcher: typeof fetch) {
   } };
 }
 
+test('reads one app record page and projects titles without returning the manifest', async t => {
+  const session = await connected(t, async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, `/agent/v1/apps/${TASK}/records`);
+    assert.equal(init?.method, 'GET');
+    assert.deepEqual(Object.fromEntries(url.searchParams), { collection: 'notes', after_id: FIRST, day: '2026-03-05' });
+    return Response.json({ app_id: TASK, slug: 'my-app', collection: 'notes', next_after_id: SECOND,
+      manifest: { schema_version: 1, id: 'my-app', name: 'My App', version: '1.0.0',
+        collections: [{ key: 'notes', kind: 'daily', fields: [{ key: 'label', type: 'text' }] }],
+        views: [{ id: 'main', blocks: [{ type: 'text', text: 'Not returned' }] }] },
+      records: [{ id: SECOND, day: '2026-03-05', occurred_at: null, created_at: '2026-03-05T00:00:00Z',
+        updated_at: '2026-03-05T00:00:00Z', data: { label: 'My note', retired: 'ignored' } }],
+    });
+  });
+  const result = await session.call('list_records', { app_id: TASK, collection: 'notes', after_id: FIRST, day: '2026-03-05' });
+  assert.deepEqual(result.structuredContent, { app_id: TASK, collection: 'notes', next_after_id: SECOND,
+    records: [{ id: SECOND, day: '2026-03-05', occurred_at: null, created_at: '2026-03-05T00:00:00Z',
+      updated_at: '2026-03-05T00:00:00Z', title: 'My note', data: { label: 'My note' } }] });
+  assert.equal((await session.call('list_records', { app_id: TASK, collection: 'notes', limit: 21 })).isError, true);
+});
+
 test('client discovery exposes tools, and minutes are logged as independent stopwatch increments', async t => {
   const requests: unknown[] = [];
   const session = await connected(t, async (input, init) => {

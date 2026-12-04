@@ -40,6 +40,7 @@ const SCOPES: &[&str] = &[
     "meetings:write",
     "reports:read",
     "apps:read",
+    "apps:records:read",
     "apps:write",
 ];
 
@@ -1368,7 +1369,9 @@ mod tests {
         ] {
             sqlx::query("INSERT INTO plugin (id, user_id, slug, manifest, settings, enabled, deleted_at, installed_on)
                          VALUES ($1,$2,'test-app',$3,$4,$5,CASE WHEN $6 THEN now() END,'2026-03-05')")
-                .bind(id).bind(owner).bind(json!({"id":"test-app", "name":"Test App", "version":"1.0.0"}))
+                .bind(id).bind(owner).bind(json!({"id":"test-app", "name":"Test App", "version":"1.0.0",
+                    "collections":[{"key":"items","kind":"daily","fields":[{"key":"label","type":"text"}]},
+                    {"key":"other","kind":"item","fields":[{"key":"label","type":"text"}]}]}))
                 .bind(json!({"options:items.label":[{"value":"custom","label":"Custom"}], "unrelated":"secret-placeholder"}))
                 .bind(enabled).bind(removed).execute(pool).await.unwrap();
         }
@@ -1403,13 +1406,88 @@ mod tests {
             describe["option_overrides"],
             json!({"options:items.label":[{"value":"custom","label":"Custom"}]})
         );
+        server
+            .get(&format!("{list}/{}/records?collection=items", live[0]))
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'apps:records:read') WHERE id = $1 AND user_id = $2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
         for unavailable in [disabled, deleted, foreign] {
             server
                 .get(&format!("{list}/{unavailable}"))
                 .add_header("authorization", token)
                 .await
                 .assert_status_not_found();
+            server
+                .get(&format!("{list}/{unavailable}/records?collection=items"))
+                .add_header("authorization", token)
+                .await
+                .assert_status_not_found();
         }
+        let mut records = [Uuid::new_v4(), Uuid::new_v4()];
+        records.sort();
+        for (rid, installation, owner, collection, day, removed) in [
+            (records[0], live[0], user, "items", "2026-03-05", false),
+            (records[1], live[0], user, "items", "2026-03-06", false),
+            (Uuid::new_v4(), live[0], user, "items", "2026-03-05", true),
+            (Uuid::new_v4(), live[0], user, "other", "2026-03-05", false),
+            (Uuid::new_v4(), live[1], user, "items", "2026-03-05", false),
+            (records[0], foreign, other, "items", "2026-03-05", false),
+        ] {
+            sqlx::query(
+                "INSERT INTO plugin_record (id,user_id,plugin_id,collection,day,data,deleted_at)
+                VALUES ($1,$2,$3,$4,$5::text::date,$6,CASE WHEN $7 THEN now() END)",
+            )
+            .bind(rid)
+            .bind(owner)
+            .bind(installation)
+            .bind(collection)
+            .bind(day)
+            .bind(json!({"label":"Kept", "retired":"Ignore", "_position":5}))
+            .bind(removed)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+        let path = format!("{list}/{}/records", live[0]);
+        let first = server
+            .get(&format!("{path}?collection=items&limit=1"))
+            .add_header("authorization", token)
+            .await;
+        first.assert_header(CACHE_CONTROL, "no-store");
+        first.assert_status_ok();
+        let first = first.json::<Value>();
+        assert_eq!(first["next_after_id"], json!(records[0]));
+        assert_eq!(first["records"].as_array().unwrap().len(), 1);
+        assert_eq!(first["records"][0]["data"], json!({"label":"Kept"}));
+        let next = server
+            .get(&format!(
+                "{path}?collection=items&limit=1&after_id={}",
+                records[0]
+            ))
+            .add_header("authorization", token)
+            .await;
+        next.assert_status_ok();
+        let next = next.json::<Value>();
+        assert_eq!(next["records"][0]["id"], json!(records[1]));
+        assert!(next["next_after_id"].is_null());
+        let day = server
+            .get(&format!("{path}?collection=items&day=2026-03-05"))
+            .add_header("authorization", token)
+            .await;
+        day.assert_status_ok();
+        assert_eq!(day.json::<Value>()["records"].as_array().unwrap().len(), 1);
+        server
+            .get(&format!("{path}?collection=unknown"))
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        server
+            .get(&format!("{path}?collection=other&day=2026-03-05"))
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
     }
 
     async fn check_focus_history(
