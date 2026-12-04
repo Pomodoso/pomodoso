@@ -69,6 +69,16 @@ test('habit writes keep the explicit log revision and deletions advertise the de
   ]);
 });
 
+test('habit progress is opt-in and passed through without changing read metering', async t => {
+  const data = { date: '2026-03-07', habits: [{ id: FIRST, streak: { past_days: 1, including_date: 1 }, challenge: null }] };
+  const session = await connected(t, async (input, init) => {
+    assert.equal(String(input), 'http://127.0.0.1:8080/agent/v1/habits?date=2026-03-07&limit=2&include_progress=true');
+    assert.equal(init?.method, 'GET');
+    return Response.json(data);
+  });
+  assert.deepEqual((await session.call('list_habits', { date: data.date, limit: 2, include_progress: true })).structuredContent, data);
+});
+
 test('history forwards an inclusive workspace range and returns structured focus totals', async t => {
   const from = '2026-03-07', to = '2026-03-08';
   const data = { from, to, timezone: 'UTC', days: [

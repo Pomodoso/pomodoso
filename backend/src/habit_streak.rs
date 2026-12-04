@@ -21,7 +21,7 @@ use std::collections::HashMap;
 /// Ten years. A challenge longer than a year is unusual but not implausible,
 /// and the loop is a handful of hash lookups either way — this exists to bound
 /// it at all, not to be tight. Mirrors the clients' own 3650 cap.
-const MAX_LOOKBACK_DAYS: i64 = 3650;
+pub(crate) const MAX_LOOKBACK_DAYS: i64 = 3650;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HabitStreak {
