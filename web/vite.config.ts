@@ -1,7 +1,7 @@
 /// <reference types="vite-react-ssg" />
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -27,7 +27,7 @@ function writeAppShell() {
   writeFileSync(resolve(process.cwd(), 'dist/app-shell.html'), html)
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5180,
@@ -59,9 +59,10 @@ export default defineConfig({
     dirStyle: 'nested',
     // Prerender the public pages — dashboard/login/settings stay a
     // client-only SPA, served through the app-shell fallback below.
-    includedRoutes: () => ['/', '/apps', '/apps/build', '/apps/docs', '/apps/validate'],
+    includedRoutes: () => ['/', '/apps', '/apps/build', '/apps/docs', '/apps/validate',
+      ...(loadEnv(mode, process.cwd(), 'VITE_').VITE_MCP_LAUNCHED === 'true' ? ['/mcp'] : [])],
     onFinished: () => {
       writeAppShell()
     },
   },
-})
+}))

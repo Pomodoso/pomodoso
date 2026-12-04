@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/AuthContext.tsx'
 import { useCrisp } from '../lib/useCrisp.ts'
 import { Seo } from '../seo.tsx'
+import { MCP_FREE_FEATURE, MCP_LAUNCHED, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
 
 const CHROME_URL = 'https://chromewebstore.google.com/detail/pomodoso/kloaflkoffpkpldhaipegeabhhkijhbj'
 const EDGE_URL = 'https://microsoftedge.microsoft.com/addons/detail/efkjbpejobbkcngnabdmnoeabhaajblm'
@@ -57,6 +58,7 @@ export default function Landing() {
       <Hero authed={authed} store={store} />
       <FeatureCarousel />
       <Apps />
+      {MCP_LAUNCHED && <McpSection />}
       <HowItWorks />
       <Pricing authed={authed} store={store} />
       <FAQ />
@@ -79,7 +81,7 @@ function Nav({ authed, store }: { authed: boolean; store: Store }) {
             <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em', color: '#fff' }}>Pomodoso</span>
           </Link>
           <div className="lp-nav-links" style={{ display: 'flex', gap: 22 }}>
-            {[['#features', 'Features'], ['/apps', 'Apps'], ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
+            {[['#features', 'Features'], ['/apps', 'Apps'], ...(MCP_LAUNCHED ? [['/mcp', 'MCP']] : []), ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
               <a key={label} href={href} style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }} onMouseEnter={lnk} onMouseLeave={lnkOut}>{label}</a>
             ))}
           </div>
@@ -446,6 +448,21 @@ function HowItWorks() {
   )
 }
 
+function McpSection() {
+  return (
+    <section aria-labelledby="mcp-title" style={{ maxWidth: 880, margin: '0 auto', padding: '56px 20px' }}>
+      <div style={{ ...card, padding: 'clamp(24px, 5vw, 48px)' }}>
+        <p style={{ fontSize: 11, color: ACCENT, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase' }}>Pomodoso MCP</p>
+        <h2 id="mcp-title" style={{ fontSize: 'clamp(1.7rem, 3.5vw, 2.5rem)', margin: '10px 0' }}>Give your AI agent a place to track its work.</h2>
+        <p style={{ maxWidth: 570, color: 'rgba(255,255,255,0.68)', lineHeight: 1.65 }}>
+          Connect a compatible AI client to your Pomodoso account. Let it create tasks, log focus time as it works and look up progress. You choose the permissions and can revoke access at any time.
+        </p>
+        <Link to="/mcp" style={{ display: 'inline-block', marginTop: 16, color: ACCENT, fontWeight: 700 }}>Connect with MCP →</Link>
+      </div>
+    </section>
+  )
+}
+
 // ─── Pricing ──────────────────────────────────────────────────────────────────
 
 const FREE_FEATURES = [
@@ -459,6 +476,7 @@ const FREE_FEATURES = [
   'Data import and export',
   'Full history in the extension',
   '1 workspace - Local storage',
+  ...(MCP_LAUNCHED ? [MCP_FREE_FEATURE] : []),
 ]
 
 const PRO_FEATURES = [
@@ -468,6 +486,7 @@ const PRO_FEATURES = [
   'Full history in the extension and web',
   'Unlimited workspaces',
   'Private apps, just for you',
+  ...(MCP_LAUNCHED ? [MCP_PRO_FEATURE] : []),
   'No upgrade prompts',
 ]
 

@@ -46,6 +46,7 @@ export const routes: RouteRecord[] = [
       { path: 'refund', element: <Refund /> },
       { path: 'gdpr', element: <Gdpr /> },
       { path: 'pricing', element: <Pricing /> },
+      { path: 'mcp', lazy: () => import('./pages/Mcp.tsx').then((m) => ({ Component: m.default })) },
       { path: 'support', element: <Support /> },
       { path: 'agents/connect', lazy: () => import('./pages/agents/Connect.tsx').then((m) => ({ Component: m.default })) },
       // The public app directory. The app page and the build guide bring the
