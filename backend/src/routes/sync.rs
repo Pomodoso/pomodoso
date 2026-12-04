@@ -76,7 +76,7 @@ pub async fn push(
         .any(|e| e.table == "pomodoro_session" && e.deleted_at.is_some());
     // While agent writes are enabled, share their account lock: a device
     // must not write an order between the agent reading and updating it.
-    if features.sync && !deletes_time && !state.config.agents_enabled {
+    if features.sync && !deletes_time && !state.config.agents_available_for(auth.id) {
         require_current_epoch(&headers, epoch)?;
         return push_inner(&mut conn, auth, body, &features, false).await;
     }
@@ -85,7 +85,7 @@ pub async fn push(
     let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
     require_current_epoch(&headers, epoch)?;
     if !features.sync {
-        let device = limited_device(&state, &headers)?;
+        let device = limited_device(&state, auth.id, &headers)?;
         if !features.agents {
             return Err(AppError::Forbidden);
         }
@@ -1189,7 +1189,7 @@ pub async fn pull(
     Query(q): Query<PullQuery>,
 ) -> Result<Response> {
     let mut conn = state.pool.acquire().await?;
-    if !state.config.agents_enabled && !q.time_tombstones {
+    if !state.config.agents_available_for(auth.id) && !q.time_tombstones {
         let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
         if !features.sync {
             return Err(AppError::Forbidden);
@@ -1211,7 +1211,7 @@ pub async fn pull(
     let draining = if features.sync {
         false
     } else {
-        let device = limited_device(&state, &headers)?;
+        let device = limited_device(&state, auth.id, &headers)?;
         let phase = agent_sync::authorize_device(&mut tx, auth.id, device, true).await?;
         if phase != Phase::Draining && !features.agents {
             return Err(AppError::Forbidden);
@@ -1667,8 +1667,8 @@ pub async fn get_epoch(
         .into_response())
 }
 
-fn limited_device(state: &AppState, headers: &HeaderMap) -> Result<Uuid> {
-    if !state.config.agents_enabled {
+fn limited_device(state: &AppState, user: Uuid, headers: &HeaderMap) -> Result<Uuid> {
+    if !state.config.agents_available_for(user) {
         return Err(AppError::Forbidden);
     }
     let mut values = headers.get_all("x-pomodoso-device").iter();

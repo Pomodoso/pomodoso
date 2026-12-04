@@ -114,6 +114,9 @@ impl FromRequestParts<AppState> for AgentAuth {
                 state.config.supabase_url.trim_end_matches('/')
             );
             let (owner, client, issued) = oauth_binding(token, &state.jwks, &issuer, audience)?;
+            if !state.config.oauth_agent_available_for(owner, client) {
+                return Err(AppError::Unauthorized);
+            }
             (None, Some(owner), Some(client), Some(issued))
         };
         let row = sqlx::query!(
@@ -126,6 +129,9 @@ impl FromRequestParts<AppState> for AgentAuth {
         .fetch_optional(&state.pool)
         .await?
         .ok_or(AppError::Unauthorized)?;
+        if !state.config.agents_available_for(row.user_id) {
+            return Err(AppError::Unauthorized);
+        }
         let features = EntitlementFeatures::resolve(&row.plan, row.feature_overrides.as_ref());
         if !features.agents {
             return Err(AppError::Forbidden);

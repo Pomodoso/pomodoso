@@ -44,7 +44,9 @@ const SCOPES: &[&str] = &[
 ];
 
 pub fn router(state: AppState) -> Router<AppState> {
-    let auth = middleware::from_fn_with_state(state, require_auth);
+    let auth = tower::ServiceBuilder::new()
+        .layer(middleware::from_fn_with_state(state.clone(), require_auth))
+        .layer(middleware::from_fn_with_state(state, require_agent_account));
     Router::new()
         .route("/agent/v1/whoami", get(whoami))
         .route("/agents/pair", post(begin_pairing))
@@ -88,6 +90,18 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(super::agent_reports::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
+}
+
+async fn require_agent_account(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Result<Response> {
+    if !state.config.agents_available_for(auth.id) {
+        return Err(AppError::NotFound);
+    }
+    Ok(next.run(request).await)
 }
 
 // Anonymous endpoints share a per-process budget without collecting caller IPs.
@@ -308,6 +322,9 @@ async fn redeem_pairing(
     let Some(user) = grant.user_id else {
         return Ok((StatusCode::ACCEPTED, [(CACHE_CONTROL, "no-store")]).into_response());
     };
+    if !state.config.agents_available_for(user) {
+        return Err(AppError::NotFound);
+    }
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, user)
         .await
@@ -441,6 +458,8 @@ mod tests {
             agents_enabled: true,
             agents_oauth_audience: Some(crate::middleware::agent_auth::fixture::AUDIENCE.into()),
             agents_oauth_anon_key: None,
+            agents_pilot_user_id: None,
+            agents_oauth_pilot_client_id: None,
             supabase_jwt_secret: Some("fixture-secret".into()),
             supabase_service_role_key: None,
             stripe_secret_key: None,
@@ -953,10 +972,15 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
-        check_oauth_consent(consent_state, *other_id, other).await;
+        check_oauth_consent(consent_state, *other_id, other, owner).await;
     }
 
-    async fn check_oauth_consent(mut state: AppState, user: Uuid, authorization: &str) {
+    async fn check_oauth_consent(
+        mut state: AppState,
+        user: Uuid,
+        authorization: &str,
+        not_in_pilot: &str,
+    ) {
         use crate::middleware::agent_auth::fixture::{claims, sign};
         use axum::{
             extract::{Path, Query},
@@ -966,6 +990,8 @@ mod tests {
         let client = Uuid::new_v4();
         let agent_id = Uuid::new_v4();
         let wrong_user = Uuid::new_v4();
+        let wrong_client_request = Uuid::new_v4();
+        let wrong_client = Uuid::new_v4();
         let bad_redirect = Uuid::new_v4();
         let provider_approvals = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let approvals = provider_approvals.clone();
@@ -979,7 +1005,7 @@ mod tests {
                 async move {
                     assert_eq!(headers["authorization"], expected);
                     assert_eq!(headers["apikey"], "fixture-key");
-                    Json(json!({"authorization_id":id,"client":{"id":client,"name":"Remote OAuth"},"user":{"id":if id == wrong_user { Uuid::nil() } else { user }},"redirect_uri":callback,"scope":"openid"}))
+                    Json(json!({"authorization_id":id,"client":{"id":if id == wrong_client_request { wrong_client } else { client },"name":"Remote OAuth"},"user":{"id":if id == wrong_user { Uuid::nil() } else { user }},"redirect_uri":callback,"scope":"openid"}))
                 }
             }))
             .route("/auth/v1/oauth/authorizations/{id}/consent", post(move |Path(id): Path<Uuid>, Json(action): Json<Value>| {
@@ -1007,12 +1033,26 @@ mod tests {
         let mut config = (*state.config).clone();
         config.supabase_url = format!("http://{}", listener.local_addr().unwrap());
         config.agents_oauth_anon_key = Some("fixture-key".into());
+        config.agents_pilot_user_id = Some(user);
+        config.agents_oauth_pilot_client_id = Some(client);
         state.config = config.into();
         let provider = tokio::spawn(async move { axum::serve(listener, provider).await });
         let api = axum_test::TestServer::new(router(state.clone()).with_state(state.clone()));
         let path = format!("/agents/oauth/{}", Uuid::new_v4());
         let request = json!({"agent_id":agent_id,"client_id":client,"scopes":["tasks:read"],"consent_to_sync":true});
         api.get(&path).await.assert_status(StatusCode::UNAUTHORIZED);
+        api.get(&path)
+            .add_header("authorization", not_in_pilot)
+            .await
+            .assert_status_not_found();
+        api.get("/agents")
+            .add_header("authorization", not_in_pilot)
+            .await
+            .assert_status_not_found();
+        api.get(&format!("/agents/oauth/{wrong_client_request}"))
+            .add_header("authorization", authorization)
+            .await
+            .assert_status_not_found();
         api.get(&format!("/agents/oauth/{wrong_user}"))
             .add_header("authorization", authorization)
             .await
@@ -1089,6 +1129,15 @@ mod tests {
         old_claims["iat"] = json!(Utc::now().timestamp() - 30);
         let old_token = format!("Bearer {}", sign(&old_claims));
         let whoami = "/agent/v1/whoami";
+        let mut denied_claims = old_claims.clone();
+        denied_claims["client_id"] = json!(wrong_client);
+        // Even a previously created, active grant is excluded by the pilot.
+        sqlx::query("INSERT INTO agent (id, user_id, oauth_client_id, name, scopes) VALUES ($1,$2,$3,'Not in the pilot',ARRAY['tasks:read'])")
+            .bind(Uuid::new_v4()).bind(user).bind(wrong_client).execute(&state.pool).await.unwrap();
+        api.get(whoami)
+            .add_header("authorization", format!("Bearer {}", sign(&denied_claims)))
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
         api.get(whoami)
             .add_header("authorization", &old_token)
             .await

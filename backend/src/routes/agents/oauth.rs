@@ -180,6 +180,9 @@ async fn details(
     if detail.authorization_id != id
         || detail.user.id != auth.id
         || detail.client.id.is_nil()
+        || !state
+            .config
+            .oauth_agent_available_for(auth.id, detail.client.id)
         || name.is_empty()
         || name.chars().count() > 80
         || name.chars().any(char::is_control)
