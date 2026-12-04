@@ -1,6 +1,6 @@
-# Pomodoso MCP (development)
+# Pomodoso MCP
 
-This private workspace package contains the MCP tool definitions and a stdio executable for local testing. It is not published. Browser approval and the remote Supabase OAuth transport must also be ready before release.
+This workspace contains the shared MCP tool definitions and both transport bundles. For end-user setup, see [pomodoso.com/mcp](https://pomodoso.com/mcp) once the service is launched. The [release runbook](ops/release.md) in the source checkout covers paired deployment and publication. The commands below are for local development.
 
 ```sh
 pnpm --filter @pomodoso/mcp test
