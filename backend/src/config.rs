@@ -12,6 +12,8 @@ pub struct Config {
     // Off by default. When configured, only Supabase OAuth tokens minted for
     // this dedicated MCP resource are accepted by the agent API.
     pub agents_oauth_audience: Option<String>,
+    // Public Supabase anon/publishable key for user-bound consent calls.
+    pub agents_oauth_anon_key: Option<String>,
 
     // Optional — legacy HS256 fallback for local dev without JWKS
     pub supabase_jwt_secret: Option<String>,
@@ -51,6 +53,9 @@ impl Config {
             agents_oauth_audience: optional_mcp_audience(
                 std::env::var("AGENTS_OAUTH_AUDIENCE").ok(),
             )?,
+            agents_oauth_anon_key: std::env::var("AGENTS_OAUTH_ANON_KEY")
+                .ok()
+                .filter(|value| !value.is_empty()),
 
             stripe_secret_key: std::env::var("STRIPE_SECRET_KEY").ok(),
             stripe_webhook_secret: std::env::var("STRIPE_WEBHOOK_SECRET").ok(),
