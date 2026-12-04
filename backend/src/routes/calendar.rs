@@ -115,26 +115,15 @@ async fn exchange(
         &state.config.calendar_extension_ids,
     )?;
 
-    let caller_allowed = match caller_ip(headers) {
-        Some(ip) => {
-            static CALLERS: Mutex<Option<CallerWindow>> = Mutex::new(None);
-            let mut callers = CALLERS.lock().unwrap_or_else(|e| e.into_inner());
-            caller_call_allowed(&mut callers, ip, Instant::now())
-        }
-        // No address to go by (local development): the global cap still holds.
-        None => true,
+    let admitted = {
+        static LIMITS: Mutex<Option<Limits>> = Mutex::new(None);
+        let mut limits = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
+        limits
+            .get_or_insert_with(|| Limits::new(Instant::now()))
+            // No address to go by (local development): the global cap holds.
+            .admit(caller_ip(headers), Instant::now())
     };
-    if !caller_allowed {
-        return Err(AppError::TooManyRequests(
-            "too many calendar sign-ins; try again in a minute".into(),
-        ));
-    }
-    static WINDOW: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
-    let allowed = {
-        let mut window = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-        call_allowed(&mut window, Instant::now())
-    };
-    if !allowed {
+    if !admitted {
         return Err(AppError::TooManyRequests(
             "too many calendar sign-ins; try again in a minute".into(),
         ));
@@ -248,46 +237,61 @@ fn no_store(body: impl IntoResponse) -> Response {
 }
 
 /// The caller's address as Railway's edge saw it: `X-Real-IP`, which it
-/// sets, or else the last entry of `X-Forwarded-For`, the one the proxy
-/// appended (earlier entries are whatever the caller claimed).
+/// sets, or else the last `X-Forwarded-For` entry, the one the proxy appended
+/// (earlier entries, in any of the header's lines, are whatever the caller
+/// claimed).
 fn caller_ip(headers: &HeaderMap) -> Option<IpAddr> {
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    header("x-real-ip")
-        .and_then(|v| v.trim().parse().ok())
-        .or_else(|| {
-            header("x-forwarded-for")?
-                .rsplit(',')
-                .next()?
-                .trim()
-                .parse()
-                .ok()
-        })
+    let real = headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok());
+    real.or_else(|| {
+        headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .next_back()?
+            .trim()
+            .parse()
+            .ok()
+    })
 }
 
-/// One minute of calls per caller, in memory only: forgotten when the minute
-/// ends, never stored or logged.
-struct CallerWindow {
+/// One minute of calls, in memory only: in total and per caller. A caller's
+/// address is recorded only when its call is admitted, so the map holds at
+/// most CALLS_PER_MINUTE entries, all dropped when the minute ends; nothing
+/// is stored or logged.
+struct Limits {
     started: Instant,
-    calls: HashMap<IpAddr, u32>,
+    total: u32,
+    callers: HashMap<IpAddr, u32>,
 }
 
-fn caller_call_allowed(window: &mut Option<CallerWindow>, ip: IpAddr, now: Instant) -> bool {
-    let fresh = window
-        .as_ref()
-        .is_none_or(|w| now.duration_since(w.started) >= Duration::from_secs(60));
-    if fresh {
-        *window = Some(CallerWindow {
+impl Limits {
+    fn new(now: Instant) -> Self {
+        Self {
             started: now,
-            calls: HashMap::new(),
-        });
-    }
-    let calls = window.as_mut().map(|w| w.calls.entry(ip).or_insert(0));
-    match calls {
-        Some(n) if *n < CALLS_PER_CALLER_PER_MINUTE => {
-            *n += 1;
-            true
+            total: 0,
+            callers: HashMap::new(),
         }
-        _ => false,
+    }
+
+    fn admit(&mut self, caller: Option<IpAddr>, now: Instant) -> bool {
+        if now.duration_since(self.started) >= Duration::from_secs(60) {
+            *self = Self::new(now);
+        }
+        if self.total >= CALLS_PER_MINUTE {
+            return false;
+        }
+        if let Some(ip) = caller {
+            if self.callers.get(&ip).copied().unwrap_or(0) >= CALLS_PER_CALLER_PER_MINUTE {
+                return false;
+            }
+            *self.callers.entry(ip).or_insert(0) += 1;
+        }
+        self.total += 1;
+        true
     }
 }
 
@@ -311,23 +315,6 @@ fn passed(answer: &Value) -> Value {
         }
     }
     Value::Object(out)
-}
-
-/// A fixed one-minute window: when it started and how many calls it took.
-fn call_allowed(window: &mut Option<(Instant, u32)>, now: Instant) -> bool {
-    match window {
-        Some((started, count)) if now.duration_since(*started) < Duration::from_secs(60) => {
-            if *count >= CALLS_PER_MINUTE {
-                return false;
-            }
-            *count += 1;
-            true
-        }
-        _ => {
-            *window = Some((now, 1));
-            true
-        }
-    }
 }
 
 #[cfg(test)]
@@ -464,6 +451,10 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert("x-forwarded-for", "6.6.6.6, 203.0.113.7".parse().unwrap());
         assert_eq!(caller_ip(&h), Some("203.0.113.7".parse().unwrap()));
+        // Over several lines, the proxy's entry is still the last one.
+        h.append("x-forwarded-for", "203.0.113.8".parse().unwrap());
+        assert_eq!(caller_ip(&h), Some("203.0.113.8".parse().unwrap()));
+        h.remove("x-forwarded-for");
         h.insert("x-forwarded-for", "nonsense".parse().unwrap());
         assert_eq!(caller_ip(&h), None);
         assert_eq!(caller_ip(&HeaderMap::new()), None);
@@ -473,33 +464,32 @@ mod tests {
 
     #[test]
     fn each_caller_has_its_own_minute() {
-        let mut window = None;
         let t = Instant::now();
+        let mut limits = Limits::new(t);
         let a: IpAddr = "203.0.113.7".parse().unwrap();
         let b: IpAddr = "198.51.100.1".parse().unwrap();
         for _ in 0..CALLS_PER_CALLER_PER_MINUTE {
-            assert!(caller_call_allowed(&mut window, a, t));
+            assert!(limits.admit(Some(a), t));
         }
-        assert!(!caller_call_allowed(&mut window, a, t));
+        assert!(!limits.admit(Some(a), t));
         // Another caller isn't held back by the first.
-        assert!(caller_call_allowed(&mut window, b, t));
+        assert!(limits.admit(Some(b), t));
         // A new minute forgets everyone.
-        assert!(caller_call_allowed(
-            &mut window,
-            a,
-            t + Duration::from_secs(61)
-        ));
-        assert_eq!(window.as_ref().unwrap().calls.len(), 1);
+        assert!(limits.admit(Some(a), t + Duration::from_secs(61)));
+        assert_eq!(limits.callers.len(), 1);
     }
 
     #[test]
-    fn the_window_caps_calls_per_minute() {
-        let mut window = None;
+    fn the_global_cap_holds_and_refused_callers_leave_no_trace() {
         let t = Instant::now();
+        let mut limits = Limits::new(t);
         for _ in 0..CALLS_PER_MINUTE {
-            assert!(call_allowed(&mut window, t));
+            assert!(limits.admit(None, t));
         }
-        assert!(!call_allowed(&mut window, t));
-        assert!(call_allowed(&mut window, t + Duration::from_secs(61)));
+        assert!(!limits.admit(None, t));
+        // Refused by the global cap: its address isn't recorded.
+        assert!(!limits.admit(Some("203.0.113.9".parse().unwrap()), t));
+        assert!(limits.callers.is_empty());
+        assert!(limits.admit(None, t + Duration::from_secs(61)));
     }
 }
