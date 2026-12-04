@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use uuid::Uuid;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -14,6 +15,9 @@ pub struct Config {
     pub agents_oauth_audience: Option<String>,
     // Public Supabase anon/publishable key for user-bound consent calls.
     pub agents_oauth_anon_key: Option<String>,
+    /// A signed-in agent pilot permits just one account, with one OAuth client.
+    pub agents_pilot_user_id: Option<Uuid>,
+    pub agents_oauth_pilot_client_id: Option<Uuid>,
 
     // Optional — legacy HS256 fallback for local dev without JWKS
     pub supabase_jwt_secret: Option<String>,
@@ -56,6 +60,8 @@ impl Config {
             agents_oauth_anon_key: std::env::var("AGENTS_OAUTH_ANON_KEY")
                 .ok()
                 .filter(|value| !value.is_empty()),
+            agents_pilot_user_id: optional_id("AGENTS_PILOT_USER_ID")?,
+            agents_oauth_pilot_client_id: optional_id("AGENTS_OAUTH_PILOT_CLIENT_ID")?,
 
             stripe_secret_key: std::env::var("STRIPE_SECRET_KEY").ok(),
             stripe_webhook_secret: std::env::var("STRIPE_WEBHOOK_SECRET").ok(),
@@ -75,6 +81,16 @@ impl Config {
                 .filter(|s| !s.is_empty()),
         };
 
+        anyhow::ensure!(
+            cfg.agents_pilot_user_id.is_some() || cfg.agents_oauth_pilot_client_id.is_none(),
+            "AGENTS_OAUTH_PILOT_CLIENT_ID requires AGENTS_PILOT_USER_ID"
+        );
+        anyhow::ensure!(
+            cfg.agents_pilot_user_id.is_none()
+                || cfg.agents_oauth_audience.is_none()
+                || cfg.agents_oauth_pilot_client_id.is_some(),
+            "OAuth pilot requires AGENTS_OAUTH_PILOT_CLIENT_ID"
+        );
         if cfg.stripe_secret_key.is_none() {
             tracing::warn!("STRIPE_SECRET_KEY not set — billing endpoints will return 501");
         }
@@ -87,6 +103,33 @@ impl Config {
 
         Ok(cfg)
     }
+
+    pub fn agents_available_for(&self, user: Uuid) -> bool {
+        self.agents_enabled
+            && self
+                .agents_pilot_user_id
+                .is_none_or(|allowed| user == allowed)
+    }
+
+    pub fn oauth_agent_available_for(&self, user: Uuid, client: Uuid) -> bool {
+        self.agents_available_for(user)
+            && self
+                .agents_oauth_pilot_client_id
+                .is_none_or(|allowed| client == allowed)
+    }
+}
+
+fn optional_id(key: &str) -> Result<Option<Uuid>> {
+    let value = match std::env::var(key) {
+        Ok(value) if !value.is_empty() => value,
+        Ok(_) | Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("invalid {key}")),
+    };
+    let id: Uuid = value
+        .parse()
+        .with_context(|| format!("{key} must be a UUID"))?;
+    anyhow::ensure!(!id.is_nil(), "{key} must not be nil");
+    Ok(Some(id))
 }
 
 fn optional_mcp_audience(value: Option<String>) -> Result<Option<String>> {

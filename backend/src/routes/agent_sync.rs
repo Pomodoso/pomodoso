@@ -247,7 +247,7 @@ pub(super) async fn fill_entitlement(
     user: Uuid,
     features: &mut EntitlementFeatures,
 ) -> Result<()> {
-    if app.config.agents_enabled && !features.sync {
+    if app.config.agents_available_for(user) && !features.sync {
         let current = state(&mut *app.pool.acquire().await?, user).await?;
         features.agent_sync =
             current.phase == Phase::Draining || (features.agents && current.phase == Phase::Active);
