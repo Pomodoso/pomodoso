@@ -85,6 +85,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             axum::routing::delete(revoke_agent).route_layer(auth),
         )
         .layer(DefaultBodyLimit::max(4096))
+        .merge(super::agent_apps::router())
         .merge(super::agent_context::router())
         .merge(super::agent_habits::router())
         .merge(super::agent_reports::router())
@@ -868,6 +869,7 @@ mod tests {
         .await;
 
         check_focus_history(&server, &pool, *owner_id, *other_id, task_id, &agent_bearer).await;
+        check_app_discovery(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -1333,6 +1335,81 @@ mod tests {
             .add_header("authorization", &token)
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    async fn check_app_discovery(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        agent: Uuid,
+        token: &str,
+    ) {
+        use serde_json::{json, Value};
+        let list = "/agent/v1/apps";
+        server
+            .get(list)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'apps:read') WHERE id = $1 AND user_id = $2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        let mut live = [Uuid::new_v4(), Uuid::new_v4()];
+        live.sort();
+        let disabled = Uuid::new_v4();
+        let deleted = Uuid::new_v4();
+        let foreign = Uuid::new_v4();
+        for (id, owner, enabled, removed) in [
+            (live[0], user, true, false),
+            (live[1], user, true, false),
+            (disabled, user, false, false),
+            (deleted, user, true, true),
+            (foreign, other, true, false),
+        ] {
+            sqlx::query("INSERT INTO plugin (id, user_id, slug, manifest, settings, enabled, deleted_at, installed_on)
+                         VALUES ($1,$2,'test-app',$3,$4,$5,CASE WHEN $6 THEN now() END,'2026-03-05')")
+                .bind(id).bind(owner).bind(json!({"id":"test-app", "name":"Test App", "version":"1.0.0"}))
+                .bind(json!({"options:items.label":[{"value":"custom","label":"Custom"}], "unrelated":"secret-placeholder"}))
+                .bind(enabled).bind(removed).execute(pool).await.unwrap();
+        }
+        let first = server
+            .get(&format!("{list}?limit=1"))
+            .add_header("authorization", token)
+            .await;
+        first.assert_status_ok();
+        first.assert_header(CACHE_CONTROL, "no-store");
+        let first = first.json::<Value>();
+        assert_eq!(first["apps"][0]["app_id"], json!(live[0]));
+        assert_eq!(first["next_after_id"], json!(live[0]));
+        assert!(first["apps"][0].get("manifest").is_none());
+        let second = server
+            .get(&format!("{list}?limit=1&after_id={}", live[0]))
+            .add_header("authorization", token)
+            .await;
+        second.assert_status_ok();
+        let second = second.json::<Value>();
+        assert_eq!(second["apps"].as_array().unwrap().len(), 1);
+        assert_eq!(second["apps"][0]["app_id"], json!(live[1]));
+        assert!(second["next_after_id"].is_null());
+        let describe = server
+            .get(&format!("{list}/{}", live[0]))
+            .add_header("authorization", token)
+            .await;
+        describe.assert_status_ok();
+        let describe = describe.json::<Value>();
+        assert_eq!(describe["manifest"]["id"], "test-app");
+        assert!(describe.get("settings").is_none());
+        assert_eq!(
+            describe["option_overrides"],
+            json!({"options:items.label":[{"value":"custom","label":"Custom"}]})
+        );
+        for unavailable in [disabled, deleted, foreign] {
+            server
+                .get(&format!("{list}/{unavailable}"))
+                .add_header("authorization", token)
+                .await
+                .assert_status_not_found();
+        }
     }
 
     async fn check_focus_history(

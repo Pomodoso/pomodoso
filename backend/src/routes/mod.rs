@@ -1,4 +1,5 @@
 pub mod account;
+mod agent_apps;
 mod agent_context;
 mod agent_habits;
 mod agent_reports;

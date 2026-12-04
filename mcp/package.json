@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pomodoso/types": "workspace:*",
     "zod": "^4.6.7",
     "@types/node": "^22.0.0",
     "esbuild": "0.25.12",

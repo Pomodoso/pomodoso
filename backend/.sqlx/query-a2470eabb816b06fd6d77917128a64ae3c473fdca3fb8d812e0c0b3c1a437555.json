@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT slug, manifest,\n                  COALESCE((SELECT jsonb_object_agg(option.key, option.value)\n                            FROM jsonb_each(CASE WHEN jsonb_typeof(settings) = 'object'\n                                                 THEN settings ELSE '{}'::jsonb END) option\n                            WHERE option.key LIKE 'options:%'), '{}'::jsonb) AS \"option_overrides!\"\n           FROM plugin WHERE user_id = $1 AND id = $2 AND enabled AND deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slug",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "manifest",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "option_overrides!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a2470eabb816b06fd6d77917128a64ae3c473fdca3fb8d812e0c0b3c1a437555"
+}
