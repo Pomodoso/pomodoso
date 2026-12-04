@@ -35,6 +35,9 @@ jobs:
       - name: Type-check
         run: pnpm typecheck
 
+      - name: Check MCP install metadata
+        run: node mcp/ops/check-release.mjs
+
       - name: Build web (tsc -b + vite)
         run: pnpm --filter web build
 

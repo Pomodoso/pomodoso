@@ -1,0 +1,9 @@
+{
+  "name": "pomodoso",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to Pomodoso tasks, focus history and habits.",
+  "author": { "name": "Pomodoso", "url": "https://pomodoso.com" },
+  "homepage": "https://pomodoso.com/mcp",
+  "repository": "https://github.com/Pomodoso/pomodoso-mcp",
+  "keywords": ["pomodoro", "focus", "tasks", "habits", "mcp"]
+}

@@ -1,7 +1,11 @@
 {
   "name": "@pomodoso/mcp",
+  "mcpName": "io.github.Pomodoso/pomodoso",
   "version": "0.1.0",
   "private": true,
+  "description": "Connect MCP clients to your Pomodoso tasks, focus history and habits.",
+  "repository": { "type": "git", "url": "git+https://github.com/Pomodoso/pomodoso.git", "directory": "mcp" },
+  "files": ["dist/cli.cjs"],
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -16,11 +20,9 @@
     "test": "pnpm run build && pnpm run build:remote && node --experimental-strip-types --test src/*.test.ts",
     "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
   },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7",
     "@types/node": "^22.0.0",
     "esbuild": "0.25.12",
     "playwright-core": "1.65.2",
