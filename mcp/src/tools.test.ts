@@ -48,6 +48,27 @@ test('client discovery exposes tools, and minutes are logged as independent stop
   assert.equal(requests.length, 2);
 });
 
+test('habit writes keep the explicit log revision and deletions advertise the destructive work', async t => {
+  const requests: Array<{ url: string; method: string | undefined; body: BodyInit | null | undefined }> = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push({ url: String(input), method: init?.method, body: init?.body });
+    return Response.json({ ok: true });
+  });
+  const tools = (await session.client.listTools()).tools;
+  assert.ok(tools.find(tool => tool.name === 'delete_task')?.annotations?.destructiveHint);
+  assert.ok(tools.find(tool => tool.name === 'delete_time_entry')?.annotations?.destructiveHint);
+  const habit = { habit_id: FIRST, date: '2026-03-07', value: 3 };
+  assert.equal((await session.call('log_habit', habit)).isError, true);
+  assert.equal((await session.call('log_habit', { ...habit, expected_updated_at: null })).isError, undefined);
+  assert.equal((await session.call('delete_task', { task_id: TASK, expected_updated_at: '2026-03-07T08:30:01.123456+01:00' })).isError, undefined);
+  assert.equal((await session.call('delete_time_entry', { task_id: TASK, entry_id: SECOND })).isError, undefined);
+  assert.deepEqual(requests, [
+    { url: `http://127.0.0.1:8080/agent/v1/habits/${FIRST}/log`, method: 'PUT', body: JSON.stringify({ date: habit.date, value: 3, expected_updated_at: null }) },
+    { url: `http://127.0.0.1:8080/agent/v1/tasks/${TASK}?expected_updated_at=2026-03-07T08%3A30%3A01.123456%2B01%3A00`, method: 'DELETE', body: undefined },
+    { url: `http://127.0.0.1:8080/agent/v1/tasks/${TASK}/time/${SECOND}`, method: 'DELETE', body: undefined },
+  ]);
+});
+
 test('quota errors are surfaced but unexpected upstream bodies are not', async t => {
   let count = 0;
   const session = await connected(t, async () => ++count === 1
