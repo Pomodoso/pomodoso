@@ -74,7 +74,9 @@ pub async fn push(
         .entities
         .iter()
         .any(|e| e.table == "pomodoro_session" && e.deleted_at.is_some());
-    if features.sync && !deletes_time {
+    // While agent writes are enabled, share their account lock: a device
+    // must not write an order between the agent reading and updating it.
+    if features.sync && !deletes_time && !state.config.agents_enabled {
         require_current_epoch(&headers, epoch)?;
         return push_inner(&mut conn, auth, body, &features, false).await;
     }
@@ -101,7 +103,7 @@ async fn push_inner(
     features: &crate::models::EntitlementFeatures,
     savepoints: bool,
 ) -> Result<Json<Value>> {
-    // Legacy pushes skip a bad entity and keep processing. In a limited
+    // Legacy pushes skip a bad entity and keep processing. In a locked
     // transaction a failed SQL statement would otherwise poison the entire
     // batch, so isolate that same per-entity behavior with a savepoint.
     macro_rules! attempt {

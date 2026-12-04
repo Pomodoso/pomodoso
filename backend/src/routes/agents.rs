@@ -579,6 +579,13 @@ mod tests {
             .add_header("authorization", other)
             .await
             .assert_status_ok();
+        let pro_push = server
+            .post("/sync/push")
+            .add_header("authorization", other)
+            .json(&json!({"entities":[]}))
+            .await;
+        pro_push.assert_status_ok();
+        pro_push.assert_json(&json!({"accepted":0}));
         sqlx::query("INSERT INTO agent_sync (user_id, sync_epoch) VALUES ($1, 1)")
             .bind(other_id)
             .execute(&pool)
@@ -759,6 +766,7 @@ mod tests {
         .await;
         check_task_notes(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_task_status(&server, &pool, *owner_id, task_id, &agent_bearer).await;
+        check_task_placement(&server, &pool, *owner_id, task_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -881,6 +889,112 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_placement(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        resolved: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM task WHERE id = $1")
+            .bind(resolved)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let first = resolved;
+        let second: Uuid =
+            sqlx::query_scalar("SELECT id FROM task WHERE workspace_id = $1 AND id <> $2")
+                .bind(ws)
+                .bind(first)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        sqlx::query(
+            "INSERT INTO user_setting (user_id, key, value) VALUES ($1, 'max_priorities', '1')",
+        )
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 14}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let first_path = format!("/agent/v1/tasks/{first}/placement");
+        let second_path = format!("/agent/v1/tasks/{second}/placement");
+        let priority = json!({"to":"priority"});
+        server
+            .post(&format!("/agent/v1/tasks/{resolved}/placement"))
+            .add_header("authorization", token)
+            .json(&priority)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        sqlx::query("UPDATE task SET status = 'todo', completed_at = NULL, extra = extra || $3 WHERE id IN ($1, $2)")
+            .bind(first).bind(second).bind(json!({"scheduledFor":"2099-12-01"})).execute(pool).await.unwrap();
+        let first_move = server
+            .post(&first_path)
+            .add_header("authorization", token)
+            .json(&priority)
+            .await;
+        first_move.assert_status_ok();
+        let placed = first_move.json::<serde_json::Value>();
+        assert_eq!(placed["placement"], "priority");
+        assert!(placed["task"]["extra"]["scheduledFor"].is_null());
+        server
+            .post(&first_path)
+            .add_header("authorization", token)
+            .json(&priority)
+            .await
+            .assert_json(&placed);
+        let cap = server
+            .post(&second_path)
+            .add_header("authorization", token)
+            .json(&priority)
+            .await;
+        cap.assert_status(StatusCode::CONFLICT);
+        cap.assert_json(&json!({"error":"priority_limit_reached"}));
+        server
+            .post(&first_path)
+            .add_header("authorization", token)
+            .json(&json!({"to":"today", "position":0}))
+            .await
+            .assert_status_ok();
+        server
+            .post(&second_path)
+            .add_header("authorization", token)
+            .json(&priority)
+            .await
+            .assert_status_ok();
+        let order: serde_json::Value =
+            sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(order[0], json!(first));
+        server
+            .post(&first_path)
+            .add_header("authorization", token)
+            .json(&json!({"to":"backlog", "position":0}))
+            .await
+            .assert_status_ok();
+        let (p, t, b): (serde_json::Value, serde_json::Value, serde_json::Value) = sqlx::query_as(
+            "SELECT priority_ids, today_ids, backlog_ids FROM task_order WHERE workspace_id = $1",
+        )
+        .bind(ws)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(p, json!([second]));
+        assert!(t.as_array().unwrap().iter().all(|id| id != &json!(first)));
+        assert_eq!(b, json!([first]));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 13);
     }
 
     async fn check_task_status(
