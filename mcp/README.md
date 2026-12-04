@@ -14,6 +14,8 @@ Once browser approval is available on the test backend, run `node mcp/dist/cli.c
 
 The executable reserves stdout for MCP messages; diagnostics go to stderr. This package does not enable agents on any backend.
 
+`history` reads focus seconds and completed pomodoros per account-local day for an inclusive range of 1–31 dates, optionally in one workspace. Approve the `reports:read` permission first; each successful report counts toward the Free quota. This is focus history, not the full daily or weekly report.
+
 ## Remote HTTP (development)
 
 Build with `pnpm --filter @pomodoso/mcp build:remote`. Before running `node mcp/dist/remote.cjs`, set `POMODOSO_MCP_RESOURCE` to the canonical `/mcp` resource URL, `POMODOSO_OAUTH_ISSUER` to the Supabase OAuth issuer URL (including `/auth/v1`), and `POMODOSO_API_URL` to the Pomodoso API origin. The service defaults to listening on `127.0.0.1:8081` (`HOST` and `PORT` override the bind address). `/health` is a liveness probe, not an OAuth readiness check.

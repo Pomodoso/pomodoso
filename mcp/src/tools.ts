@@ -45,6 +45,12 @@ export function createPomodosoServer(api: AgentApi): McpServer {
     inputSchema: { limit: pageSize, after_id: uuid.optional(), include_archived: z.boolean().optional() },
   }, input => call(api.request('GET', path('workspaces', input))));
 
+  server.registerTool('history', {
+    description: 'Read daily focus seconds and completed pomodoros over 1–31 inclusive calendar days in the account time zone. Days without work are included. Requires reports:read and counts as one metered report.',
+    annotations: readOnly,
+    inputSchema: { from: z.iso.date(), to: z.iso.date(), workspace_id: uuid.optional() },
+  }, input => call(api.request('GET', path('focus-history', input))));
+
   server.registerTool('list_projects', {
     description: 'List projects in the account, optionally within one workspace.', annotations: readOnly,
     inputSchema: { limit: pageSize, after_id: uuid.optional(), workspace_id: uuid.optional() },

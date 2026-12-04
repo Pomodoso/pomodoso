@@ -4,4 +4,5 @@ export const AGENT_SCOPES = [
   ['tasks:read', 'Read tasks, projects and workspaces'], ['tasks:write', 'Create, edit and delete tasks'],
   ['time:write', 'Log focus time and delete time entries'], ['habits:read', 'Read habits and daily progress'],
   ['habits:write', 'Log habit progress'],
+  ['reports:read', 'Read focus history (metered reports)'],
 ] as const;
