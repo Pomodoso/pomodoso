@@ -1,0 +1,54 @@
+export type AgentData = Record<string, unknown>;
+
+export interface AgentApi {
+  request(method: 'GET' | 'POST' | 'PATCH', path: string, body?: AgentData): Promise<AgentData>;
+}
+
+export class AgentApiError extends Error {
+  constructor(message: string) { super(message); }
+}
+
+function asObject(value: unknown): AgentData | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as AgentData : undefined;
+}
+
+export function createAgentApi(baseUrl: string, accessToken: string, fetcher: typeof fetch = fetch): AgentApi {
+  const base = new URL(baseUrl);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  if ((base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) ||
+    base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
+    throw new Error('The Pomodoso API URL must be an HTTPS origin (or local HTTP loopback).');
+  }
+  if (!accessToken || /\s/.test(accessToken)) throw new Error('Invalid Pomodoso access token.');
+
+  return { async request(method, path, body) {
+    const url = new URL(path, base);
+    if (url.origin !== base.origin || !url.pathname.startsWith('/agent/v1/') || url.hash) {
+      throw new AgentApiError('Invalid Pomodoso agent route.');
+    }
+    let response: Response;
+    try {
+      response = await fetcher(url, {
+        method,
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json',
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch { throw new AgentApiError('Could not reach the Pomodoso API.'); }
+    const data = asObject(await response.json().catch(() => undefined));
+    if (!response.ok) {
+      // Do not surface arbitrary server responses (which can include debug
+      // details or user data). A stable error code is enough for the caller.
+      const code = typeof data?.error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.error) ? `: ${data.error}` : '';
+      throw new AgentApiError(`Pomodoso API error (${response.status}${code}).`);
+    }
+    if (!data) throw new AgentApiError('Pomodoso returned an unexpected response.');
+    return data;
+  } };
+}
