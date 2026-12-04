@@ -758,6 +758,7 @@ mod tests {
         )
         .await;
         check_task_notes(&server, &pool, *owner_id, task_id, &agent_bearer).await;
+        check_task_status(&server, &pool, *owner_id, task_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -880,6 +881,115 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_status(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM task WHERE id = $1")
+            .bind(task)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let neighbor = Uuid::new_v4();
+        sqlx::query("INSERT INTO task_order (workspace_id, today_ids) VALUES ($1, $2)")
+            .bind(ws)
+            .bind(json!([neighbor, task]))
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO user_setting (user_id, key, value) VALUES ($1, 'task_statuses', $2)").bind(user)
+            .bind(json!({"hidden": ["in_progress"], "custom": [{"id":"review","base":"in_progress","label":"In review"}]}))
+            .execute(pool).await.unwrap();
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 12}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let options = server
+            .get("/agent/v1/task-statuses")
+            .add_header("authorization", token)
+            .await;
+        options.assert_status_ok();
+        assert_eq!(
+            options.json::<serde_json::Value>()["statuses"][1],
+            json!({"base":"in_progress", "label":"In review", "status_id":"review"})
+        );
+        let task_path = format!("/agent/v1/tasks/{task}");
+        let path = format!("{task_path}/status");
+        let raw = server
+            .get(&task_path)
+            .add_header("authorization", token)
+            .await
+            .json::<serde_json::Value>();
+        let old_rev = &raw["updated_at"];
+        let hidden = json!({"status":"in_progress", "expected_updated_at":old_rev});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&hidden)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        let review = json!({"status_id":"review", "expected_updated_at":old_rev});
+        let changed = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&review)
+            .await;
+        changed.assert_status_ok();
+        let change = changed.json::<serde_json::Value>();
+        assert_eq!(change["status"], "in_progress");
+        assert_eq!(change["extra"]["statusId"], "review");
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&review)
+            .await
+            .assert_json(&change);
+        let order: serde_json::Value =
+            sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(order, json!([task, neighbor]));
+        let stale = json!({"status":"done", "expected_updated_at":old_rev});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&stale)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let done = json!({"status":"done", "expected_updated_at":change["updated_at"]});
+        let resolved = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&done)
+            .await;
+        resolved.assert_status_ok();
+        assert!(resolved.json::<serde_json::Value>()["extra"]["statusId"].is_null());
+        let finished: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT completed_at FROM task WHERE id = $1")
+                .bind(task)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert!(finished.is_some());
+        let order: serde_json::Value =
+            sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(order, json!([neighbor, task]));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 9);
     }
 
     async fn check_task_notes(

@@ -19,11 +19,15 @@ use crate::{
 
 use super::agent_tools;
 
+mod status;
+
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/agent/v1/tasks", get(list).post(create))
         .route("/agent/v1/tasks/{id}", get(get_task).patch(update_task))
         .route("/agent/v1/tasks/{id}/notes", post(append_note))
+        .route("/agent/v1/tasks/{id}/status", post(status::set_status))
+        .route("/agent/v1/task-statuses", get(status::list_statuses))
         .layer(DefaultBodyLimit::max(32 * 1024))
 }
 
