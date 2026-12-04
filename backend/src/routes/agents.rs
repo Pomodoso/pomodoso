@@ -73,6 +73,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .layer(DefaultBodyLimit::max(4096))
         .merge(super::agent_context::router())
         .merge(super::agent_habits::router())
+        .merge(super::agent_reports::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
 }
@@ -483,7 +484,7 @@ mod tests {
         let pair_path = format!("/agents/pair/{pair_id}");
         let token_path = format!("{pair_path}/token");
         let poll_body = json!({"pair_secret": data["pair_secret"]});
-        let approved = json!({"code": data["code"], "scopes": ["habits:read", "habits:write", "tasks:read", "tasks:write", "time:write"], "consent_to_sync": true});
+        let approved = json!({"code": data["code"], "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "consent_to_sync": true});
         server
             .get(&pair_path)
             .await
@@ -553,7 +554,7 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
         server
             .get("/agent/v1/whoami")
             .add_header("authorization", owner)
@@ -791,6 +792,7 @@ mod tests {
         )
         .await;
 
+        check_focus_history(&server, &pool, *owner_id, *other_id, task_id, &agent_bearer).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
             .bind(json!({"agents": false}))
@@ -912,6 +914,61 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_focus_history(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let owned: Uuid = sqlx::query_scalar("SELECT workspace_id FROM task WHERE id = $1")
+            .bind(task)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let foreign: Uuid =
+            sqlx::query_scalar("SELECT id FROM workspace WHERE owner_id = $1 LIMIT 1")
+                .bind(other)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        sqlx::query("INSERT INTO user_setting (user_id, key, value) VALUES ($1,'timezone','\"America/Los_Angeles\"') ON CONFLICT (user_id,key) DO UPDATE SET value = EXCLUDED.value")
+            .bind(user).execute(pool).await.unwrap();
+        for (ws, mode, status, seconds, deleted) in [
+            (owned, "stopwatch", "completed", 300, false),
+            (owned, "pomodoro", "interrupted", 120, false),
+            (owned, "pomodoro", "completed", 1500, false),
+            (owned, "stopwatch", "completed", 700, true),
+            (foreign, "stopwatch", "completed", 7200, false),
+        ] {
+            sqlx::query("INSERT INTO pomodoro_session (id,workspace_id,mode,kind,status,started_at,actual_duration_seconds,deleted_at) VALUES ($1,$2,$3,'focus',$4,'2025-01-03T02:00:00Z',$5,CASE WHEN $6 THEN now() END)")
+                .bind(Uuid::new_v4()).bind(ws).bind(mode).bind(status).bind(seconds).bind(deleted).execute(pool).await.unwrap();
+        }
+        let url = "/agent/v1/focus-history?from=2025-01-02&to=2025-01-03";
+        server
+            .get(&format!("{url}&workspace_id={foreign}"))
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        server
+            .get(url)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 21}' WHERE user_id = $1").bind(user).execute(pool).await.unwrap();
+        server.get(url).add_header("authorization", token).await.assert_json(&json!({
+            "timezone":"America/Los_Angeles", "from":"2025-01-02", "to":"2025-01-03",
+            "days":[{"date":"2025-01-02","focus_seconds":1920,"pomodoros":1}, {"date":"2025-01-03","focus_seconds":0,"pomodoros":0}]
+        }));
+        server
+            .get(url)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
     }
 
     async fn check_habit_tools(
