@@ -1063,9 +1063,13 @@ async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEnti
     Ok(())
 }
 
+/// Settings that hold a device's credentials (Google Calendar's tokens). No
+/// client syncs them; if one ever tried, they'd still never be stored here.
+const DEVICE_ONLY_SETTINGS: &[&str] = &["calendar_connections", "auth_session"];
+
 async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let key = e.data["key"].as_str().unwrap_or("").to_owned();
-    if key.is_empty() {
+    if key.is_empty() || DEVICE_ONLY_SETTINGS.contains(&key.as_str()) {
         return Ok(());
     }
 

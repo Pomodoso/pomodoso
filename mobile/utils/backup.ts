@@ -30,6 +30,9 @@ const WORKSPACE_SCOPED_TABLES = new Set(['task', 'project', 'pomodoroSession', '
 //   - welcome_seen is this device's answer to the welcome screen; a restore
 //     must neither erase it nor answer it from another device.
 const EXCLUDED_SETTINGS = new Set([
+  // Google Calendar's access and refresh tokens: never in a file the user
+  // keeps anywhere; a restored device connects Calendar again.
+  'calendar_connections',
   'device_id',
   'sync_last_pull',
   'sync_choice',

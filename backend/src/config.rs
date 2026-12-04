@@ -25,6 +25,11 @@ pub struct Config {
     // Optional — emails won't send without this
     pub postmark_server_token: Option<String>,
     pub postmark_from_email: Option<String>,
+
+    // Optional — Google Calendar sign-in (the extension's OAuth client). The
+    // secret lives only here, never in a client bundle.
+    pub google_calendar_client_id: Option<String>,
+    pub google_calendar_client_secret: Option<String>,
 }
 
 impl Config {
@@ -59,6 +64,12 @@ impl Config {
             postmark_from_email: std::env::var("POSTMARK_FROM_EMAIL")
                 .ok()
                 .filter(|s| !s.is_empty()),
+            google_calendar_client_id: std::env::var("GOOGLE_CALENDAR_CLIENT_ID")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            google_calendar_client_secret: std::env::var("GOOGLE_CALENDAR_CLIENT_SECRET")
+                .ok()
+                .filter(|s| !s.is_empty()),
         };
 
         if cfg.stripe_secret_key.is_none() {
@@ -66,6 +77,9 @@ impl Config {
         }
         if cfg.supabase_service_role_key.is_none() {
             tracing::warn!("SUPABASE_SERVICE_ROLE_KEY not set — account deletion will fail");
+        }
+        if cfg.google_calendar_client_id.is_none() || cfg.google_calendar_client_secret.is_none() {
+            tracing::warn!("GOOGLE_CALENDAR_CLIENT_ID/SECRET not set — Calendar sign-in will fail");
         }
         if cfg.postmark_server_token.is_none() {
             tracing::warn!("POSTMARK_SERVER_TOKEN not set — emails will not be sent");

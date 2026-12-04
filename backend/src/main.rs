@@ -107,6 +107,9 @@ async fn main() -> anyhow::Result<()> {
         )
         // The anonymous form Chrome opens after the extension is removed.
         .route("/feedback/uninstall", post(routes::feedback::uninstall))
+        // Google Calendar's token exchange: adds the client secret, which
+        // stays on the server. Public, like Calendar (Free, works signed out).
+        .route("/calendar/token", post(routes::calendar::token))
         .route("/webhooks/stripe", post(routes::billing::stripe_webhook))
         // App Store Server Notifications. No auth layer and none needed: the
         // body is a JWS signed by Apple, and the signature is the credential.

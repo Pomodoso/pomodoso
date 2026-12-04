@@ -11,6 +11,10 @@ import type { HabitRow, HabitHistoryRow, ProjectRow, WorkspaceRow } from './db';
 // device's data. Importing it would answer the question on behalf of a profile that
 // was never asked — and answering 'cloud' would wipe the rows just restored.
 const EXCLUDED_SETTINGS = new Set([
+  // Google's access and refresh tokens: a backup is a file the user keeps
+  // anywhere, and a restore on another device means connecting Calendar
+  // again there. Which calendars to show (calendar_lists) still travels.
+  'calendar_connections',
   'calendar_last_synced',
   'auth_session',
   'entitlements',

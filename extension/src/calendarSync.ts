@@ -1,9 +1,12 @@
 import { db, now, type MeetingRow, type MeetingTrackMode } from './db';
 
-// Desktop app OAuth2 credentials — safe to embed (Google explicitly allows this for installed apps).
-// Set VITE_GOOGLE_CLIENT_ID / VITE_GOOGLE_CLIENT_SECRET in .env.development or .env.production.
+// The OAuth client's id is public and opens Google's consent screen from here.
+// Its secret never ships in the extension (the Web Store zip is public, and
+// Google flags a secret found in it): the two token calls that need it go
+// through the backend, POST /calendar/token, which adds the secret and keeps
+// nothing. The tokens themselves stay in this device's storage, as before.
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-const CLIENT_SECRET = import.meta.env.VITE_GOOGLE_CLIENT_SECRET;
+const API_URL = import.meta.env.VITE_API_URL as string | undefined;
 
 const CALENDAR_SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
@@ -47,40 +50,26 @@ async function deleteFromRecord(key: string, wsId: string): Promise<void> {
 
 // ─── OAuth2 — launchWebAuthFlow ───────────────────────────────────────────────
 
-async function exchangeCodeForTokens(code: string): Promise<{ access_token: string; refresh_token: string; expires_in: number }> {
-  const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org`;
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+/** Google's token endpoint, by way of the backend (which adds the client secret). */
+async function tokenRequest<T>(body: Record<string, string>): Promise<T> {
+  if (!API_URL) throw new Error('No server configured for Google Calendar');
+  const res = await fetch(`${API_URL}/calendar/token`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code,
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
-      redirect_uri: redirectUri,
-      grant_type: 'authorization_code',
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data: any = await res.json();
-  if (data.error) throw new Error(data.error_description ?? data.error);
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok || data.error) throw new Error(data.error ?? `Google Calendar sign-in failed (${res.status})`);
   return data;
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<{ access_token: string; expires_in: number }> {
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      refresh_token: refreshToken,
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
-      grant_type: 'refresh_token',
-    }),
-  });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data: any = await res.json();
-  if (data.error) throw new Error(data.error_description ?? data.error);
-  return data;
+function exchangeCodeForTokens(code: string): Promise<{ access_token: string; refresh_token: string; expires_in: number }> {
+  const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org`;
+  return tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
+}
+
+function refreshAccessToken(refreshToken: string): Promise<{ access_token: string; expires_in: number }> {
+  return tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken });
 }
 
 // Returns a valid access token for the given workspace, refreshing if needed.
