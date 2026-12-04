@@ -15,8 +15,7 @@ function getToken(): string | null {
   }
 }
 
-async function authedFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken();
+async function authedFetch<T>(path: string, init: RequestInit = {}, token = getToken()): Promise<T> {
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
