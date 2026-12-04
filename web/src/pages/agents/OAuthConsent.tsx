@@ -59,8 +59,10 @@ function Consent({ id, token, email }: { id: string; token: string; email: strin
       window.location.replace(destination.href);
     } catch (failure) {
       if (controller.signal.aborted) return;
-      setError(failure instanceof ApiError && failure.status === 409
-        ? 'This client is already known to Pomodoso. Start a new connection from your MCP client.'
+      const code = failure instanceof ApiError && failure.status === 409 ? failure.message : '';
+      setError(code === 'oauth_revocation_cooling_down' ? 'The previous connection was just revoked. Wait a few seconds and try again.'
+        : code === 'oauth_provider_revocation_pending' ? 'The previous connection is blocked in Pomodoso, but its OAuth revocation is still pending. Finish revoking it before connecting again.'
+        : code === 'oauth_grant_exists' ? 'This client is already connected to Pomodoso.'
         : 'Pomodoso couldn’t complete the request. Check the connection and try again.');
       request.current = null;
       setSaving(false);

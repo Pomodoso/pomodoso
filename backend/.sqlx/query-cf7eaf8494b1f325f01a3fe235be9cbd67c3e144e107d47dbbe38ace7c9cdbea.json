@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(BOOL_OR(revoked_at IS NULL), FALSE) AS \"active!\",\n        COALESCE(BOOL_OR(revoked_at IS NOT NULL AND oauth_provider_revoked_at IS NULL), FALSE) AS \"pending!\",\n        COALESCE(MAX(FLOOR(EXTRACT(EPOCH FROM oauth_provider_revoked_at))::bigint + 1), 0) AS \"minimum_iat!\"\n        FROM agent WHERE user_id = $1 AND oauth_client_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 1,
+        "name": "pending!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "minimum_iat!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "cf7eaf8494b1f325f01a3fe235be9cbd67c3e144e107d47dbbe38ace7c9cdbea"
+}

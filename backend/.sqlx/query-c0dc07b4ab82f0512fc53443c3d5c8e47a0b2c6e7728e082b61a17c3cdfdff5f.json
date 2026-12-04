@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent SET oauth_provider_revoked_at = clock_timestamp() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0dc07b4ab82f0512fc53443c3d5c8e47a0b2c6e7728e082b61a17c3cdfdff5f"
+}

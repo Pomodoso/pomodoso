@@ -27,6 +27,9 @@ pub(crate) fn hash(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 
+/// Maximum clock lead allowed for the issuer's whole-second `iat` claim.
+pub(crate) const OAUTH_IAT_CLOCK_SKEW: i64 = 5;
+
 #[derive(Deserialize)]
 struct OAuthAgentClaims {
     sub: Uuid,
@@ -35,7 +38,12 @@ struct OAuthAgentClaims {
     iat: u64,
 }
 
-fn oauth_binding(token: &str, jwks: &JwkSet, issuer: &str, audience: &str) -> Result<(Uuid, Uuid)> {
+fn oauth_binding(
+    token: &str,
+    jwks: &JwkSet,
+    issuer: &str,
+    audience: &str,
+) -> Result<(Uuid, Uuid, i64)> {
     if token.len() > 8192 {
         return Err(AppError::Unauthorized);
     }
@@ -68,13 +76,13 @@ fn oauth_binding(token: &str, jwks: &JwkSet, issuer: &str, audience: &str) -> Re
         .map_err(|_| AppError::Unauthorized)?
         .claims;
     if claims.role != "authenticated"
-        || claims.iat > (chrono::Utc::now().timestamp() as u64).saturating_add(5)
+        || claims.iat > (chrono::Utc::now().timestamp() + OAUTH_IAT_CLOCK_SKEW) as u64
         || claims.sub.is_nil()
         || claims.client_id.is_nil()
     {
         return Err(AppError::Unauthorized);
     }
-    Ok((claims.sub, claims.client_id))
+    Ok((claims.sub, claims.client_id, claims.iat as i64))
 }
 
 impl FromRequestParts<AppState> for AgentAuth {
@@ -90,11 +98,11 @@ impl FromRequestParts<AppState> for AgentAuth {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
             .ok_or(AppError::Unauthorized)?;
-        let (token_hash, owner, client) = if let Some(secret) = token.strip_prefix("pmd_") {
+        let (token_hash, owner, client, issued) = if let Some(secret) = token.strip_prefix("pmd_") {
             if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(AppError::Unauthorized);
             }
-            (Some(hash(token)), None, None)
+            (Some(hash(token)), None, None, None)
         } else {
             let audience = state
                 .config
@@ -105,15 +113,15 @@ impl FromRequestParts<AppState> for AgentAuth {
                 "{}/auth/v1",
                 state.config.supabase_url.trim_end_matches('/')
             );
-            let (owner, client) = oauth_binding(token, &state.jwks, &issuer, audience)?;
-            (None, Some(owner), Some(client))
+            let (owner, client, issued) = oauth_binding(token, &state.jwks, &issuer, audience)?;
+            (None, Some(owner), Some(client), Some(issued))
         };
         let row = sqlx::query!(
             r#"SELECT a.id, a.user_id, a.scopes, COALESCE(s.plan, 'free') AS "plan!",
                       s.feature_overrides
                FROM agent a LEFT JOIN subscription s ON s.user_id = a.user_id
-               WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3))"#,
-            token_hash.as_deref(), owner, client,
+               WHERE a.revoked_at IS NULL AND (a.token_hash = $1 OR (a.user_id = $2 AND a.oauth_client_id = $3 AND a.oauth_token_min_iat <= $4))"#,
+            token_hash.as_deref(), owner, client, issued,
         )
         .fetch_optional(&state.pool)
         .await?
@@ -168,7 +176,7 @@ pub(crate) mod fixture {
         let correct = claims(user, client);
         assert_eq!(
             oauth_binding(&sign(&correct), &jwks, ISSUER, AUDIENCE).unwrap(),
-            (user, client)
+            (user, client, correct["iat"].as_i64().unwrap())
         );
         let now = chrono::Utc::now().timestamp();
         for (claim, value) in [

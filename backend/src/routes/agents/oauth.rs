@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{AppError, Result},
-    middleware::auth::AuthUser,
+    middleware::{agent_auth::OAUTH_IAT_CLOCK_SKEW, auth::AuthUser},
     AppState,
 };
 
@@ -115,6 +115,10 @@ async fn provider_json<T: DeserializeOwned>(request: reqwest::RequestBuilder) ->
         400 | 401 | 403 | 404 | 409 | 410 => return Err(AppError::NotFound),
         _ => return Err(unavailable()),
     }
+    read_provider_json(&mut response).await
+}
+
+async fn read_provider_json<T: DeserializeOwned>(response: &mut reqwest::Response) -> Result<T> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
         if bytes.len() + chunk.len() > 16 * 1024 {
@@ -226,12 +230,13 @@ pub(super) async fn approve(
         return Err(AppError::NotFound);
     }
 
-    {
+    let minimum_iat = {
         let mut tx = state.pool.begin().await?;
         agent_sync::lock_account(&mut tx, auth.id).await?;
-        check_grant(&mut tx, auth.id, info.client_id).await?;
+        let minimum_iat = check_grant(&mut tx, auth.id, info.client_id).await?;
         tx.commit().await?;
-    }
+        minimum_iat
+    };
     // Never hold the sync lock across a network request. Supabase authorizes
     // this user's pending request; only return its authorization code once
     // the local grant and sync activation are committed together.
@@ -240,10 +245,12 @@ pub(super) async fn approve(
     verify_redirect(&registered, &approved.redirect_url, true)?;
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
-    check_grant(&mut tx, auth.id, info.client_id).await?;
+    if check_grant(&mut tx, auth.id, info.client_id).await? != minimum_iat {
+        return Err(AppError::Conflict("oauth_grant_changed".into()));
+    }
     let result = sqlx::query!(
-        "INSERT INTO agent (id, user_id, oauth_client_id, name, scopes) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
-        body.agent_id, auth.id, info.client_id, info.client_name, &body.scopes,
+        "INSERT INTO agent (id, user_id, oauth_client_id, name, scopes, oauth_token_min_iat) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
+        body.agent_id, auth.id, info.client_id, info.client_name, &body.scopes, minimum_iat,
     ).execute(&mut *tx).await?;
     if result.rows_affected() != 1 {
         return Err(AppError::Conflict("oauth_grant_exists".into()));
@@ -267,17 +274,100 @@ pub(super) async fn deny(
     Ok(private_json(StatusCode::OK, denied))
 }
 
-async fn check_grant(conn: &mut sqlx::PgConnection, user: Uuid, client: Uuid) -> Result<()> {
+pub(super) async fn revoke_provider(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Uuid,
+    user: Uuid,
+    client: Uuid,
+) -> Result<bool> {
+    let anon_key = state
+        .config
+        .agents_oauth_anon_key
+        .as_deref()
+        .ok_or(AppError::NotFound)?;
+    let token = headers.get("authorization").ok_or(AppError::Unauthorized)?;
+    let mut tx = state.pool.begin().await?;
+    let lock = format!("pomodoso:agent-provider-revoke:{id}");
+    // Serialize only provider calls for this tombstone, not account sync.
+    let locked = sqlx::query_scalar!(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS \"locked!\"",
+        lock
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !locked {
+        return Ok(false);
+    }
+    let already = sqlx::query_scalar!("SELECT (oauth_provider_revoked_at IS NOT NULL) AS \"confirmed!\" FROM agent WHERE id = $1 AND user_id = $2 AND oauth_client_id = $3 AND revoked_at IS NOT NULL", id, user, client)
+        .fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    if already {
+        return Ok(true);
+    }
+    let url = format!(
+        "{}/auth/v1/user/oauth/grants",
+        state.config.supabase_url.trim_end_matches('/')
+    );
+    let Ok(mut response) = PROVIDER
+        .delete(url)
+        .query(&[("client_id", client)])
+        .header("authorization", token)
+        .header("apikey", anon_key)
+        .send()
+        .await
+    else {
+        return Ok(false);
+    };
+    let confirmed = match response.status().as_u16() {
+        204 => true,
+        // Supabase's exact idempotent response, not a generic proxy or 404.
+        404 => read_provider_json::<serde_json::Value>(&mut response)
+            .await
+            .ok()
+            .is_some_and(|body| body["error_code"] == "oauth_consent_not_found"),
+        _ => false,
+    };
+    if !confirmed {
+        return Ok(false);
+    }
+    sqlx::query!(
+        "UPDATE agent SET oauth_provider_revoked_at = clock_timestamp() WHERE id = $1",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn check_grant(conn: &mut sqlx::PgConnection, user: Uuid, client: Uuid) -> Result<i64> {
     let (features, _) = agent_sync::sync_features(conn, user).await?;
     if !features.agents {
         return Err(AppError::Forbidden);
     }
-    let exists = sqlx::query_scalar!("SELECT EXISTS(SELECT 1 FROM agent WHERE user_id = $1 AND oauth_client_id = $2) AS \"exists!\"", user, client)
-        .fetch_one(conn).await?;
-    if exists {
+    let history = sqlx::query!(r#"SELECT COALESCE(BOOL_OR(revoked_at IS NULL), FALSE) AS "active!",
+        COALESCE(BOOL_OR(revoked_at IS NOT NULL AND oauth_provider_revoked_at IS NULL), FALSE) AS "pending!",
+        COALESCE(MAX(FLOOR(EXTRACT(EPOCH FROM oauth_provider_revoked_at))::bigint + 1), 0) AS "minimum_iat!"
+        FROM agent WHERE user_id = $1 AND oauth_client_id = $2"#, user, client).fetch_one(conn).await?;
+    if history.active {
         return Err(AppError::Conflict("oauth_grant_exists".into()));
     }
-    Ok(())
+    if history.pending {
+        return Err(AppError::Conflict(
+            "oauth_provider_revocation_pending".into(),
+        ));
+    }
+    if history.minimum_iat == 0 {
+        return Ok(0);
+    }
+    // Exclude the whole revocation second and the permitted issuer clock
+    // lead. Wait until even an issuer behind us by that margin can mint a
+    // fresh acceptable token, before consuming the new authorization code.
+    let cutoff = history.minimum_iat + OAUTH_IAT_CLOCK_SKEW;
+    if chrono::Utc::now().timestamp() < cutoff + OAUTH_IAT_CLOCK_SKEW {
+        return Err(AppError::Conflict("oauth_revocation_cooling_down".into()));
+    }
+    Ok(cutoff)
 }
 
 #[cfg(test)]
