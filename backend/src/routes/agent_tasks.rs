@@ -20,6 +20,7 @@ use crate::{
 use super::agent_tools;
 
 mod placement;
+mod recurrence;
 mod status;
 
 pub(super) fn router() -> Router<AppState> {

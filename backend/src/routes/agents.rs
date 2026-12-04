@@ -767,6 +767,7 @@ mod tests {
         check_task_notes(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_task_status(&server, &pool, *owner_id, task_id, &agent_bearer).await;
         check_task_placement(&server, &pool, *owner_id, task_id, &agent_bearer).await;
+        check_recurring_completion(&server, &pool, *owner_id, task_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -889,6 +890,71 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_recurring_completion(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other_task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM task WHERE id = $1")
+            .bind(other_task)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let task: Uuid =
+            sqlx::query_scalar("SELECT id FROM task WHERE workspace_id = $1 AND id <> $2")
+                .bind(ws)
+                .bind(other_task)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let end = Utc::now().date_naive().pred_opt().unwrap();
+        let start = end.pred_opt().unwrap();
+        sqlx::query("UPDATE task SET status = 'in_progress', extra = extra || $2 WHERE id = $1")
+            .bind(task).bind(json!({"recurrence":{"freq":"daily", "startDate":start, "endDate":end}, "completedDates":[start]}))
+            .execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO user_setting (user_id, key, value) VALUES ($1,'auto_sort_by_status','false')")
+            .bind(user).execute(pool).await.unwrap();
+        let path = format!("/agent/v1/tasks/{task}");
+        let raw = server
+            .get(&path)
+            .add_header("authorization", token)
+            .await
+            .json::<serde_json::Value>();
+        let req = json!({"status":"done", "expected_updated_at":raw["updated_at"]});
+        let set_path = format!("{path}/status");
+        let result = server
+            .post(&set_path)
+            .add_header("authorization", token)
+            .json(&req)
+            .await;
+        result.assert_status_ok();
+        let result = result.json::<serde_json::Value>();
+        assert_eq!(result["status"], "todo");
+        assert_eq!(result["extra"]["completedDates"], json!([start, end]));
+        server
+            .post(&set_path)
+            .add_header("authorization", token)
+            .json(&req)
+            .await
+            .assert_json(&result);
+        let order: serde_json::Value =
+            sqlx::query_scalar("SELECT priority_ids FROM task_order WHERE workspace_id = $1")
+                .bind(ws)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(order, json!([]));
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 14);
     }
 
     async fn check_task_placement(
