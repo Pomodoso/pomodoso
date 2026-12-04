@@ -16,7 +16,7 @@ The executable reserves stdout for MCP messages; diagnostics go to stderr. This 
 
 `history` reads focus seconds and completed pomodoros per account-local day for an inclusive range of 1–31 dates, optionally in one workspace. Approve the `reports:read` permission first; each successful report counts toward the Free quota. This is focus history, not the full daily or weekly report.
 
-`list_apps` and `describe_app` are unmetered reads for enabled installations that have synced to the connected account. Approve `apps:read`; pass the installed `app_id`, not the directory slug. `describe_app` returns advisory schemas and the installation’s effective select options without reading app records. It does not write or run apps.
+`list_apps`, `describe_app` and `list_records` are unmetered reads for enabled installations that have synced to the connected account. Approve `apps:read` for discovery and `apps:records:read` for saved records; pass the installed `app_id`, not the directory slug. `describe_app` returns advisory schemas and the installation’s effective select options. Then pass a collection key to `list_records`, optionally with an exact `day` for daily collections. Records are paginated by ID (up to 20 per page; pass `next_after_id` as `after_id`). These tools do not write or run apps.
 
 ## Remote HTTP (development)
 

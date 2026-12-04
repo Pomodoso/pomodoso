@@ -20,6 +20,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/agent/v1/apps", get(list))
         .route("/agent/v1/apps/{id}", get(describe))
+        .route("/agent/v1/apps/{id}/records", get(list_records))
 }
 
 #[derive(Deserialize)]
@@ -68,6 +69,96 @@ async fn list(
     Ok((
         [(CACHE_CONTROL, "no-store")],
         Json(json!({"apps": apps, "next_after_id": next})),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct RecordPage {
+    collection: String,
+    after_id: Option<Uuid>,
+    day: Option<chrono::NaiveDate>,
+    limit: Option<i64>,
+}
+
+async fn list_records(
+    State(state): State<AppState>,
+    agent: AgentAuth,
+    Path(id): Path<Uuid>,
+    Query(page): Query<RecordPage>,
+) -> Result<Response> {
+    let limit = page.limit.unwrap_or(10);
+    let mut key = page.collection.bytes();
+    let valid_key = page.collection.len() <= 40
+        && key.next().is_some_and(|c| c.is_ascii_lowercase())
+        && key.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_');
+    if !(1..=20).contains(&limit) || !valid_key {
+        return Err(AppError::BadRequest(
+            "Expected a collection key and a limit from 1 to 20".into(),
+        ));
+    }
+    let (mut tx, _) = agent_tools::begin(&state, &agent, "apps:records:read").await?;
+    let app = sqlx::query!(
+        "SELECT slug, manifest FROM plugin WHERE user_id = $1 AND id = $2 AND enabled AND deleted_at IS NULL",
+        agent.user_id, id,
+    ).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+    let collection = app.manifest["collections"]
+        .as_array()
+        .and_then(|cs| {
+            cs.iter()
+                .find(|c| c["key"].as_str() == Some(page.collection.as_str()))
+        })
+        .ok_or(AppError::NotFound)?;
+    if page.day.is_some() && collection["kind"] != "daily" {
+        return Err(AppError::BadRequest(
+            "day can only filter a daily collection".into(),
+        ));
+    }
+    let fields = collection["fields"].as_array().ok_or(AppError::NotFound)?;
+    let mut rows = sqlx::query!(
+        r#"SELECT id, day, occurred_at, data, created_at, updated_at
+           FROM plugin_record WHERE user_id = $1 AND plugin_id = $2 AND collection = $3
+             AND deleted_at IS NULL AND ($4::uuid IS NULL OR id > $4)
+             AND ($5::date IS NULL OR day = $5) ORDER BY id LIMIT $6"#,
+        agent.user_id,
+        id,
+        page.collection,
+        page.after_id,
+        page.day,
+        limit + 1,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let next = if rows.len() > limit as usize {
+        rows.pop();
+        rows.last().map(|r| r.id)
+    } else {
+        None
+    };
+    tx.commit().await?;
+    let records = rows
+        .into_iter()
+        .map(|r| {
+            // Omit retired data keys and reserved bookkeeping, including _position.
+            let data = fields
+                .iter()
+                .filter_map(|f| {
+                    let key = f["key"].as_str()?;
+                    if key.starts_with('_') {
+                        return None;
+                    }
+                    r.data.get(key).map(|value| (key.to_owned(), value.clone()))
+                })
+                .collect::<serde_json::Map<_, _>>();
+            json!({"id": r.id, "day": r.day, "occurred_at": r.occurred_at, "data": data,
+            "created_at": r.created_at, "updated_at": r.updated_at})
+        })
+        .collect::<Vec<_>>();
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        Json(json!({"app_id": id, "slug": app.slug,
+        "collection": page.collection, "manifest": app.manifest, "records": records,
+        "next_after_id": next})),
     )
         .into_response())
 }

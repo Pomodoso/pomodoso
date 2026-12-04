@@ -1,4 +1,4 @@
-import { fieldLabel, fieldOptions, missingFields, validatePluginData, type PluginCollection, type PluginField } from '@pomodoso/types/plugins';
+import { fieldLabel, fieldOptions, missingFields, recordTitle, validatePluginData, type PluginCollection, type PluginField } from '@pomodoso/types/plugins';
 import { AgentApiError, type AgentData } from './agent-api.ts';
 
 type Schema = Record<string, unknown>;
@@ -43,12 +43,16 @@ function recordSchema(collection: PluginCollection, overrides: AgentData) {
 
 /** Interpret only validated catalog data. Do not copy raw manifests, render
  * views, or pass generic app settings or hooks to the MCP caller. */
-export function describeApp(data: AgentData): AgentData {
+function installedManifest(data: AgentData) {
   const parsed = validatePluginData(data.manifest);
   if (!parsed.ok || parsed.manifest.id !== data.slug) {
     throw new AgentApiError('This installation has an unsupported Pomodoso App manifest.');
   }
-  const m = parsed.manifest;
+  return parsed.manifest;
+}
+
+export function describeApp(data: AgentData): AgentData {
+  const m = installedManifest(data);
   const options = typeof data.option_overrides === 'object' && data.option_overrides !== null && !Array.isArray(data.option_overrides)
     ? data.option_overrides as AgentData : {};
   return {
@@ -61,4 +65,24 @@ export function describeApp(data: AgentData): AgentData {
     computed_keys: Object.keys(m.computed ?? {}),
     has_today_widget: m.today !== undefined,
   };
+}
+
+function object(input: unknown): AgentData {
+  if (typeof input === 'object' && input !== null && !Array.isArray(input)) return input as AgentData;
+  throw new AgentApiError('Invalid app records response.');
+}
+
+export function appRecords(data: AgentData): AgentData {
+  const manifest = installedManifest(data);
+  const collection = manifest.collections.find(c => c.key === data.collection);
+  if (!collection || !Array.isArray(data.records)) throw new AgentApiError('Invalid app records response.');
+  const records = data.records.map((value: unknown) => {
+    const { id, day, occurred_at, created_at, updated_at, data: input } = object(value);
+    if (typeof id !== 'string' || typeof created_at !== 'string') throw new AgentApiError('Invalid app record.');
+    const row = object(input);
+    const fields = Object.fromEntries(collection.fields.filter(f => Object.hasOwn(row, f.key)).map(f => [f.key, row[f.key]]));
+    return { id, day, occurred_at, created_at, updated_at, data: fields,
+      title: recordTitle(manifest, { id, collection: collection.key, created_at, data: fields }) };
+  });
+  return { app_id: data.app_id, collection: collection.key, records, next_after_id: data.next_after_id };
 }
