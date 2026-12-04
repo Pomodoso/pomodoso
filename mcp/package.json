@@ -3,12 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "bin": { "pomodoso-mcp": "dist/cli.cjs" },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "pomodoso-mcp": "dist/cli.cjs"
+  },
   "scripts": {
     "build": "esbuild src/cli.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/cli.cjs --banner:js=\"#!/usr/bin/env node\"",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm run build && node --experimental-strip-types --test src/*.test.ts"
+    "test": "pnpm run build && node --experimental-strip-types --test src/*.test.ts",
+    "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -17,6 +22,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "esbuild": "0.25.12",
+    "playwright-core": "1.65.2",
     "typescript": "^5.5.0"
   }
 }
