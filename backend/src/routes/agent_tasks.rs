@@ -2,12 +2,13 @@ use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header::CACHE_CONTROL, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -22,6 +23,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/agent/v1/tasks", get(list).post(create))
         .route("/agent/v1/tasks/{id}", get(get_task).patch(update_task))
+        .route("/agent/v1/tasks/{id}/notes", post(append_note))
         .layer(DefaultBodyLimit::max(32 * 1024))
 }
 
@@ -262,20 +264,7 @@ async fn update_task(
         .map(task_description)
         .transpose()?;
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
-    let current = sqlx::query_as!(
-        TaskRow,
-        "SELECT t.id, t.workspace_id, t.title, t.status, t.notes, t.project_id, t.parent_id,
-                t.ticket_id, t.extra, t.created_at, t.updated_at
-         FROM task t JOIN workspace w ON w.id = t.workspace_id
-         JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1
-         WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND w.archived_at IS NULL
-           AND t.id = $2 AND t.deleted_at IS NULL FOR UPDATE OF t FOR SHARE OF w",
-        agent.user_id,
-        id,
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let current = lock_task(&mut tx, agent.user_id, id).await?;
     let mut extra = current.extra.clone();
     if let Some(text) = description {
         // Sync stores other independently edited task fields in this object.
@@ -298,12 +287,113 @@ async fn update_task(
         return Err(AppError::Conflict("task_changed".into()));
     }
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-    let task = sqlx::query_as!(TaskRow,
-        "UPDATE task SET title = $2, extra = $3, synced_at = clock_timestamp()
-         WHERE id = $1
-         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        id, title, extra,
-    ).fetch_one(&mut *tx).await?;
+    let task = update_task_details(&mut tx, id, title, &extra, &current.notes).await?;
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddTaskNote {
+    id: Uuid,
+    content: String,
+}
+
+async fn append_note(
+    State(state): State<AppState>,
+    agent: AgentAuth,
+    Path(id): Path<Uuid>,
+    Json(body): Json<AddTaskNote>,
+) -> Result<Response> {
+    let content = body.content.trim();
+    if body.id.is_nil()
+        || body.id == id
+        || content.is_empty()
+        || content.chars().count() > 6000
+        || content.contains('\0')
+    {
+        return Err(AppError::BadRequest(
+            "a unique note id and 1 to 6000 characters without NUL are required".into(),
+        ));
+    }
+    let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
+    let task = lock_task(&mut tx, agent.user_id, id).await?;
+    let mut extra = task.extra;
+    let fields = extra
+        .as_object_mut()
+        .ok_or_else(|| AppError::Conflict("task metadata is not editable".into()))?;
+    let notes = fields.entry("noteEntries").or_insert_with(|| json!([]));
+    if notes.is_null() {
+        *notes = json!([]);
+    }
+    let notes = notes
+        .as_array_mut()
+        .ok_or_else(|| AppError::Conflict("task notes are not editable".into()))?;
+    let note_id = body.id.to_string();
+    if let Some(existing) = notes
+        .iter()
+        .find(|note| note["id"].as_str() == Some(&note_id))
+    {
+        if existing["content"].as_str() != Some(content) {
+            return Err(AppError::Conflict("note_id_already_used".into()));
+        }
+        let existing = existing.clone();
+        tx.commit().await?;
+        return Ok(([(CACHE_CONTROL, "no-store")], Json(existing)).into_response());
+    }
+    // The extension's older free-text note is visible only until the first
+    // structured note exists. Convert it before appending, just as the client
+    // does. The task UUID is reserved in this note list for that legacy entry.
+    let legacy = if notes.is_empty() && !task.notes.is_empty() {
+        notes.push(json!({"id": id, "createdAt": task.updated_at, "content": task.notes}));
+        ""
+    } else {
+        &task.notes
+    };
+    let created = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
+        .fetch_one(&mut *tx)
+        .await?;
+    let note = json!({"id": body.id, "createdAt": created, "content": content});
+    notes.push(note.clone());
+    agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
+    update_task_details(&mut tx, id, &task.title, &extra, legacy).await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        [(CACHE_CONTROL, "no-store")],
+        Json(note),
+    )
+        .into_response())
+}
+
+async fn lock_task(conn: &mut PgConnection, user: Uuid, id: Uuid) -> Result<TaskRow> {
+    sqlx::query_as!(
+        TaskRow,
+        "SELECT t.id, t.workspace_id, t.title, t.status, t.notes, t.project_id, t.parent_id,
+                t.ticket_id, t.extra, t.created_at, t.updated_at
+         FROM task t JOIN workspace w ON w.id = t.workspace_id
+         JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1
+         WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND w.archived_at IS NULL
+           AND t.id = $2 AND t.deleted_at IS NULL FOR UPDATE OF t FOR SHARE OF w",
+        user,
+        id,
+    )
+    .fetch_optional(conn)
+    .await?
+    .ok_or(AppError::NotFound)
+}
+
+async fn update_task_details(
+    conn: &mut PgConnection,
+    id: Uuid,
+    title: &str,
+    extra: &Value,
+    notes: &str,
+) -> Result<TaskRow> {
+    Ok(sqlx::query_as!(TaskRow,
+        "UPDATE task SET title = $2, extra = $3, notes = $4, synced_at = clock_timestamp()
+         WHERE id = $1
+         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
+        id, title, extra, notes,
+    ).fetch_one(conn).await?)
 }

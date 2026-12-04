@@ -757,6 +757,7 @@ mod tests {
             &sessions,
         )
         .await;
+        check_task_notes(&server, &pool, *owner_id, task_id, &agent_bearer).await;
 
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -879,6 +880,72 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+    }
+
+    async fn check_task_notes(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        task: Uuid,
+        token: &str,
+    ) {
+        use serde_json::json;
+        let task_path = format!("/agent/v1/tasks/{task}");
+        let path = format!("{task_path}/notes");
+        sqlx::query("UPDATE task SET notes = 'Older note' WHERE id = $1")
+            .bind(task)
+            .execute(pool)
+            .await
+            .unwrap();
+        let a = json!({"id": Uuid::new_v4(), "content": "First update"});
+        let b = json!({"id": Uuid::new_v4(), "content": "Second update"});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&a)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 7}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        let (first, second) = tokio::join!(
+            server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(&a),
+            server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(&b),
+        );
+        first.assert_status(StatusCode::CREATED);
+        second.assert_status(StatusCode::CREATED);
+        let replay = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&a)
+            .await;
+        replay.assert_status_ok();
+        replay.assert_json(&first.json::<serde_json::Value>());
+        let changed = json!({"id": a["id"], "content": "Not the first update"});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&changed)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let response = server
+            .get(&task_path)
+            .add_header("authorization", token)
+            .await;
+        response.assert_status_ok();
+        let updated = response.json::<serde_json::Value>();
+        assert_eq!(updated["notes"], "");
+        assert_eq!(updated["extra"]["links"], json!(["https://example.com/"]));
+        let entries = updated["extra"]["noteEntries"].as_array().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0]["content"], "Older note");
+        assert!(entries[1..].iter().any(|entry| entry["id"] == a["id"]));
+        assert!(entries[1..].iter().any(|entry| entry["id"] == b["id"]));
     }
 
     #[allow(clippy::too_many_arguments)] // shared integration fixture
