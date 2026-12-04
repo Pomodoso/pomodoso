@@ -1,3 +1,10 @@
 {
+  "headers": [{
+    "source": "/agents/connect",
+    "headers": [
+      { "key": "Referrer-Policy", "value": "no-referrer" },
+      { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+    ]
+  }],
   "rewrites": [{ "source": "/:path*", "destination": "/app-shell.html" }]
 }

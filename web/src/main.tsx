@@ -47,6 +47,7 @@ export const routes: RouteRecord[] = [
       { path: 'gdpr', element: <Gdpr /> },
       { path: 'pricing', element: <Pricing /> },
       { path: 'support', element: <Support /> },
+      { path: 'agents/connect', lazy: () => import('./pages/agents/Connect.tsx').then((m) => ({ Component: m.default })) },
       // The public app directory. The app page and the build guide bring the
       // plugin validator and components (zod, yaml), so they load on their own;
       // so do the docs, which render every block live.
