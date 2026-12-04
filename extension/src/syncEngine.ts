@@ -132,7 +132,13 @@ async function localSyncEpoch(scope: string): Promise<number> {
 async function resetSyncMetadata(scope: string, epoch: number): Promise<void> {
   await db.transaction('rw', [...CONTENT_TABLES.map(t => db.table(t)), db.settings], async () => {
     if (await localSyncEpoch(scope) >= epoch) return;
-    for (const name of CONTENT_TABLES) await db.table(name).toCollection().modify({ syncedAt: undefined });
+    for (const name of CONTENT_TABLES) {
+      if (name !== 'tasks') await db.table(name).toCollection().modify({ syncedAt: undefined });
+    }
+    await db.tasks.toCollection().modify(task => {
+      delete task.syncedAt;
+      for (const log of task.deletedTimeLogs ?? []) delete log.syncedAt;
+    });
     const keys = (await db.settings.toCollection().primaryKeys()) as string[];
     await db.settings.bulkDelete(keys.filter(key => key === SYNC_LAST_PULL_KEY || key.endsWith('_synced_at')));
     await db.settings.put({ key: SYNC_EPOCH_KEY, value: writeSyncEpoch(scope, epoch) });
@@ -324,9 +330,25 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
 
   // Tasks + their time logs (pomodoro sessions)
   const deviceId = await getDeviceId();
-  const tasks = await db.tasks
-    .filter(t => !t.syncedAt || t.syncedAt < t.updatedAt)
-    .toArray();
+  const taskRows = await db.tasks.toArray();
+  const tasks = taskRows.filter(t => !t.syncedAt || t.syncedAt < t.updatedAt);
+  const sentTimeDeletes = new Map<string, Set<string>>();
+  for (const t of taskRows) {
+    for (const log of t.deletedTimeLogs ?? []) {
+      if (log.syncedAt || !UUID_RE.test(log.id)) continue;
+      const ids = sentTimeDeletes.get(t.id) ?? new Set<string>();
+      ids.add(log.id);
+      sentTimeDeletes.set(t.id, ids);
+      entities.push(toEntity('pomodoro_session', log.id, log.deletedAt, log.deletedAt, {
+        workspace_id: wsOf(t.workspaceId),
+        task_id: t.id,
+        started_at: log.deletedAt,
+        mode: 'stopwatch',
+        kind: 'focus',
+        status: 'completed',
+      }));
+    }
+  }
   for (const t of tasks) {
     const ws = wsOf(t.workspaceId);
     entities.push(toEntity('task', t.id, t.updatedAt, t.deletedAt ?? null, {
@@ -337,19 +359,7 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
       ticket_id: t.ticketId ?? null,
       extra: taskExtra(t),
     }));
-    const deleted = t.deletedTimeLogs ?? [];
-    const deletedIds = new Set(deleted.map(log => log.id));
-    for (const log of deleted) {
-      if (!UUID_RE.test(log.id)) continue;
-      entities.push(toEntity('pomodoro_session', log.id, log.deletedAt, log.deletedAt, {
-        workspace_id: ws,
-        task_id: t.id,
-        started_at: log.deletedAt,
-        mode: 'stopwatch',
-        kind: 'focus',
-        status: 'completed',
-      }));
-    }
+    const deletedIds = new Set((t.deletedTimeLogs ?? []).map(log => log.id));
     for (const log of t.timeLogs ?? []) {
       if (!UUID_RE.test(log.id) || deletedIds.has(log.id)) continue;
       entities.push(toEntity('pomodoro_session', log.id, log.startedAt, null, {
@@ -506,6 +516,10 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
       if (workspaces.length) await db.workspaces.where('id').anyOf(workspaces.map(w => w.id)).modify({ syncedAt: ts });
       if (projects.length)   await db.projects.where('id').anyOf(projects.map(p => p.id)).modify({ syncedAt: ts });
       if (tasks.length)      await db.tasks.where('id').anyOf(tasks.map(t => t.id)).modify({ syncedAt: ts });
+      if (sentTimeDeletes.size) await db.tasks.where('id').anyOf([...sentTimeDeletes.keys()]).modify(t => {
+        const sent = sentTimeDeletes.get(t.id);
+        for (const log of t.deletedTimeLogs ?? []) if (sent?.has(log.id)) log.syncedAt = ts;
+      });
       if (meetings.length)   await db.meetings.where('id').anyOf(meetings.map(m => m.id)).modify({ syncedAt: ts });
       if (habits.length)     await db.habits.where('id').anyOf(habits.map(h => h.id)).modify({ syncedAt: ts });
       if (rules.length)      await db.detectionRules.where('id').anyOf(rules.map(r => r.id)).modify({ syncedAt: ts });
@@ -759,21 +773,23 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
       if (!taskId) return;
       const task = await db.tasks.get(taskId);
       if (!task) return;
-      if ((task.deletedTimeLogs ?? []).some(l => l.id === id)) return;
-      if (!deleted_at && (task.timeLogs ?? []).some(l => l.id === id)) return;
+      const deleted = task.deletedTimeLogs ?? [];
+      const recorded = deleted.find(log => log.id === id);
+      if (deleted_at) {
+        if (recorded?.syncedAt && !(task.timeLogs ?? []).some(l => l.id === id)) return;
+        await db.tasks.update(taskId, {
+          timeLogs: (task.timeLogs ?? []).filter(l => l.id !== id),
+          deletedTimeLogs: [...deleted.filter(log => log.id !== id), { id, deletedAt: deleted_at, syncedAt }],
+        });
+        return;
+      }
+      if (recorded || (task.timeLogs ?? []).some(l => l.id === id)) return;
       const entry: TimeLogEntry = {
         id,
         startedAt: String(data['started_at'] ?? updated_at),
         durationSeconds: Number(data['duration_seconds'] ?? 0),
         mode: ((data['mode'] as TimerMode) ?? 'pomodoro'),
       };
-      if (deleted_at) {
-        await db.tasks.update(taskId, {
-          timeLogs: (task.timeLogs ?? []).filter(l => l.id !== id),
-          deletedTimeLogs: [...(task.deletedTimeLogs ?? []), { id, deletedAt: deleted_at }],
-        });
-        return;
-      }
       const timeLogs = [...(task.timeLogs ?? []), entry]
         .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
       // Deliberately not bumping updatedAt: merging remote sessions must not
