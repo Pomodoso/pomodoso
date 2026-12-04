@@ -69,6 +69,30 @@ test('habit writes keep the explicit log revision and deletions advertise the de
   ]);
 });
 
+test('history forwards an inclusive workspace range and returns structured focus totals', async t => {
+  const from = '2026-03-07', to = '2026-03-08';
+  const data = { from, to, timezone: 'UTC', days: [
+    { date: from, focus_seconds: 300, pomodoros: 0 }, { date: to, focus_seconds: 0, pomodoros: 0 },
+  ] };
+  let requests = 0;
+  const session = await connected(t, async (input, init) => {
+    requests++;
+    assert.equal(String(input), `http://127.0.0.1:8080/agent/v1/focus-history?from=${from}&to=${to}&workspace_id=${FIRST}`);
+    assert.equal(init?.method, 'GET');
+    return requests === 1 ? Response.json(data) : Response.json({ error: 'agent_daily_limit' }, { status: 429 });
+  });
+  const tool = (await session.client.listTools()).tools.find(entry => entry.name === 'history');
+  assert.equal(tool?.annotations?.readOnlyHint, true);
+  assert.match(tool?.description ?? '', /metered/);
+  assert.equal((await session.call('history', { from: 'not-a-date', to })).isError, true);
+  assert.equal(requests, 0);
+  const args = { from, to, workspace_id: FIRST };
+  assert.deepEqual((await session.call('history', args)).structuredContent, data);
+  const limited = await session.call('history', args);
+  assert.equal(limited.isError, true);
+  assert.match(limited.content[0]?.text ?? '', /agent_daily_limit/);
+});
+
 test('quota errors are surfaced but unexpected upstream bodies are not', async t => {
   let count = 0;
   const session = await connected(t, async () => ++count === 1
