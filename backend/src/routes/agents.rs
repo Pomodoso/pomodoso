@@ -356,17 +356,31 @@ struct AgentInfo {
     name: String,
     scopes: Vec<String>,
     created_at: DateTime<Utc>,
+    transport: String,
+    provider_revocation_pending: bool,
+}
+
+#[derive(Deserialize)]
+struct AgentListQuery {
+    #[serde(default)]
+    include_pending_revocations: bool,
 }
 
 async fn list_agents(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    axum::extract::Query(query): axum::extract::Query<AgentListQuery>,
 ) -> Result<Response> {
     let agents = sqlx::query_as!(
         AgentInfo,
-        "SELECT id, name, scopes, created_at FROM agent
-         WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC, id",
+        r#"SELECT id, name, scopes, created_at,
+                  CASE WHEN oauth_client_id IS NULL THEN 'stdio' ELSE 'oauth' END AS "transport!",
+                  (revoked_at IS NOT NULL) AS "provider_revocation_pending!"
+           FROM agent WHERE user_id = $1 AND (revoked_at IS NULL OR
+             ($2 AND oauth_client_id IS NOT NULL AND oauth_provider_revoked_at IS NULL))
+           ORDER BY created_at DESC, id"#,
         auth.id,
+        query.include_pending_revocations,
     )
     .fetch_all(&state.pool)
     .await?;
@@ -377,23 +391,32 @@ async fn revoke_agent(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
     Path(id): Path<Uuid>,
-) -> Result<StatusCode> {
+    headers: axum::http::HeaderMap,
+) -> Result<Response> {
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
-    let result = sqlx::query!(
-        "UPDATE agent SET revoked_at = COALESCE(revoked_at, now()), token_hash = NULL
-         WHERE id = $1 AND user_id = $2",
+    let revoked = sqlx::query!(
+        "UPDATE agent SET revoked_at = COALESCE(revoked_at, clock_timestamp()), token_hash = NULL
+         WHERE id = $1 AND user_id = $2 RETURNING oauth_client_id",
         id,
         auth.id,
     )
-    .execute(&mut *tx)
-    .await?;
-    if result.rows_affected() != 1 {
-        return Err(AppError::NotFound);
-    }
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     agent_sync::start_drain_if_last(&mut tx, auth.id).await?;
     tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    if let Some(client) = revoked.oauth_client_id {
+        if state.config.agents_oauth_anon_key.is_some()
+            && !oauth::revoke_provider(&state, &headers, id, auth.id, client).await?
+        {
+            return Ok(private_json(
+                StatusCode::ACCEPTED,
+                serde_json::json!({"provider_revocation_pending":true}),
+            ));
+        }
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[cfg(test)]
@@ -934,7 +957,11 @@ mod tests {
     }
 
     async fn check_oauth_consent(mut state: AppState, user: Uuid, authorization: &str) {
-        use axum::{extract::Path, http::HeaderMap};
+        use crate::middleware::agent_auth::fixture::{claims, sign};
+        use axum::{
+            extract::{Path, Query},
+            http::HeaderMap,
+        };
         use serde_json::{json, Value};
         let client = Uuid::new_v4();
         let agent_id = Uuid::new_v4();
@@ -942,6 +969,8 @@ mod tests {
         let bad_redirect = Uuid::new_v4();
         let provider_approvals = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let approvals = provider_approvals.clone();
+        let provider_revocations = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let revocations = provider_revocations.clone();
         let callback = "http://127.0.0.1:8951/callback";
         let expected = authorization.to_owned();
         let provider = Router::new()
@@ -963,6 +992,15 @@ mod tests {
                     approvals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let redirect = if id == bad_redirect { "https://different.invalid/?code=fixture-code".into() } else { format!("{callback}?code=fixture-code&state=state") };
                     Json(json!({"redirect_url":redirect}))
+                }
+            }))
+            .route("/auth/v1/user/oauth/grants", axum::routing::delete(move |Query(query): Query<std::collections::HashMap<String, Uuid>>| {
+                let revocations = revocations.clone();
+                async move {
+                    assert_eq!(query.get("client_id"), Some(&client));
+                    if revocations.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                        StatusCode::SERVICE_UNAVAILABLE.into_response()
+                    } else { (StatusCode::NOT_FOUND, Json(json!({"error_code":"oauth_consent_not_found"}))).into_response() }
                 }
             }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1045,6 +1083,103 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(linked, (client, vec!["tasks:read".to_owned()], None));
+
+        let mut old_claims = claims(user, client);
+        old_claims["iss"] = json!(format!("{}/auth/v1", state.config.supabase_url));
+        old_claims["iat"] = json!(Utc::now().timestamp() - 30);
+        let old_token = format!("Bearer {}", sign(&old_claims));
+        let whoami = "/agent/v1/whoami";
+        api.get(whoami)
+            .add_header("authorization", &old_token)
+            .await
+            .assert_status_ok();
+        let old_grant = format!("/agents/{agent_id}");
+        let pending = api
+            .delete(&old_grant)
+            .add_header("authorization", authorization)
+            .await;
+        pending.assert_status(StatusCode::ACCEPTED);
+        pending.assert_json(&json!({"provider_revocation_pending":true}));
+        let pending_url = "/agents?include_pending_revocations=true";
+        let list = api
+            .get(pending_url)
+            .add_header("authorization", authorization)
+            .await;
+        list.assert_status_ok();
+        let listed = list.json::<Vec<Value>>();
+        assert!(listed
+            .iter()
+            .any(|entry| entry["id"] == json!(agent_id)
+                && entry["provider_revocation_pending"] == true));
+        api.get(whoami)
+            .add_header("authorization", &old_token)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        let next_agent = Uuid::new_v4();
+        let next_path = format!("/agents/oauth/{}", Uuid::new_v4());
+        let next_request = json!({"agent_id":next_agent,"client_id":client,"scopes":["habits:read"],"consent_to_sync":true});
+        api.post(&next_path)
+            .add_header("authorization", authorization)
+            .json(&next_request)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        api.delete(&old_grant)
+            .add_header("authorization", authorization)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let cooling = api
+            .post(&next_path)
+            .add_header("authorization", authorization)
+            .json(&next_request)
+            .await;
+        cooling.assert_status(StatusCode::CONFLICT);
+        cooling.assert_json(&json!({"error":"oauth_revocation_cooling_down"}));
+        let listed = api
+            .get(pending_url)
+            .add_header("authorization", authorization)
+            .await
+            .json::<Vec<Value>>();
+        assert!(!listed.iter().any(|entry| entry["id"] == json!(agent_id)));
+        // Move the fixture clock past the short inter-provider skew window.
+        sqlx::query("UPDATE agent SET revoked_at = clock_timestamp() - interval '20 seconds', oauth_provider_revoked_at = clock_timestamp() - interval '20 seconds' WHERE id = $1")
+            .bind(agent_id).execute(&state.pool).await.unwrap();
+        api.post(&next_path)
+            .add_header("authorization", authorization)
+            .json(&next_request)
+            .await
+            .assert_status_ok();
+        api.get(whoami)
+            .add_header("authorization", &old_token)
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+        let cutoff: i64 = sqlx::query_scalar("SELECT oauth_token_min_iat FROM agent WHERE id = $1")
+            .bind(next_agent)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert!(cutoff > old_claims["iat"].as_i64().unwrap());
+        old_claims["iat"] = json!(cutoff);
+        let fresh_token = format!("Bearer {}", sign(&old_claims));
+        let connected = api
+            .get(whoami)
+            .add_header("authorization", &fresh_token)
+            .await;
+        connected.assert_status_ok();
+        let identity = connected.json::<Value>();
+        assert_eq!(identity["agent_id"], json!(next_agent));
+        assert_eq!(identity["scopes"], json!(["habits:read"]));
+        api.delete(&old_grant)
+            .add_header("authorization", authorization)
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        assert_eq!(
+            provider_revocations.load(std::sync::atomic::Ordering::Relaxed),
+            2
+        );
+        api.get(whoami)
+            .add_header("authorization", &fresh_token)
+            .await
+            .assert_status_ok();
         provider.abort();
     }
 
