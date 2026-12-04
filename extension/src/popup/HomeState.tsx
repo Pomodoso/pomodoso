@@ -27,7 +27,7 @@ import { PRESET_UNIT_NAMES, UnitPicker } from './UnitPicker';
 import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
-import { marked } from 'marked';
+import { renderTaskMarkdown } from '../render-markdown';
 import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import {
@@ -63,8 +63,6 @@ const AppsTab = lazy(() => import('./apps/AppsTab').then((m) => ({ default: m.Ap
 const TodayApps = lazy(() => import('./apps/TodayApps').then((m) => ({ default: m.TodayApps })));
 const UpdatesWatcher = lazy(() => import('./apps/UpdatesWatcher').then((m) => ({ default: m.UpdatesWatcher })));
 const PluginPrompts = lazy(() => import('./apps/PluginPrompts').then((m) => ({ default: m.PluginPrompts })));
-
-marked.use({ breaks: true });
 
 export type Tab = 'today' | 'habits' | 'tasks' | 'schedule' | 'apps';
 
@@ -3473,8 +3471,8 @@ function MeetingDetailState({
     (!p.endDate || p.endDate >= today) &&
     (!p.workspaceId || !meeting.workspaceId || p.workspaceId === meeting.workspaceId)
   );
-  const previewHtml = marked.parse(notes || '_No notes yet._') as string;
-  const descPreviewHtml = marked.parse(description || '_No description yet._') as string;
+  const previewHtml = renderTaskMarkdown(notes || '_No notes yet._');
+  const descPreviewHtml = renderTaskMarkdown(description || '_No description yet._');
 
   // Imported meetings take their title and description from Google, and
   // every calendar refresh rewrites them (calendarSync.ts), so an edit here
