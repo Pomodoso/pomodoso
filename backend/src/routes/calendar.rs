@@ -235,26 +235,12 @@ fn no_store(body: impl IntoResponse) -> Response {
     ([(CACHE_CONTROL, "no-store"), (PRAGMA, "no-cache")], body).into_response()
 }
 
-/// The caller's address as Railway's edge saw it: `X-Real-IP`, which it
-/// sets, or else the last `X-Forwarded-For` entry, the one the proxy appended
-/// (earlier entries, in any of the header's lines, are whatever the caller
-/// claimed).
+/// The caller's address as Railway's edge saw it: `X-Real-IP`, which the
+/// edge sets from the connection. Nothing else is trusted (a caller writes
+/// whatever it likes into X-Forwarded-For); without it, the call shares the
+/// no-address allowance.
 fn caller_ip(headers: &HeaderMap) -> Option<IpAddr> {
-    let real = headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse().ok());
-    real.or_else(|| {
-        headers
-            .get_all("x-forwarded-for")
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(','))
-            .next_back()?
-            .trim()
-            .parse()
-            .ok()
-    })
+    headers.get("x-real-ip")?.to_str().ok()?.trim().parse().ok()
 }
 
 /// One minute of calls, in memory only: in total and per caller. A caller's
@@ -449,17 +435,13 @@ mod tests {
     #[test]
     fn the_caller_is_who_the_proxy_saw() {
         let mut h = HeaderMap::new();
-        h.insert("x-forwarded-for", "6.6.6.6, 203.0.113.7".parse().unwrap());
-        assert_eq!(caller_ip(&h), Some("203.0.113.7".parse().unwrap()));
-        // Over several lines, the proxy's entry is still the last one.
-        h.append("x-forwarded-for", "203.0.113.8".parse().unwrap());
-        assert_eq!(caller_ip(&h), Some("203.0.113.8".parse().unwrap()));
-        h.remove("x-forwarded-for");
-        h.insert("x-forwarded-for", "nonsense".parse().unwrap());
+        // What a caller claims doesn't count.
+        h.insert("x-forwarded-for", "203.0.113.7".parse().unwrap());
         assert_eq!(caller_ip(&h), None);
-        assert_eq!(caller_ip(&HeaderMap::new()), None);
         h.insert("x-real-ip", "192.0.2.4".parse().unwrap());
         assert_eq!(caller_ip(&h), Some("192.0.2.4".parse().unwrap()));
+        h.insert("x-real-ip", "nonsense".parse().unwrap());
+        assert_eq!(caller_ip(&h), None);
     }
 
     #[test]
