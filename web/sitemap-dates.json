@@ -1,0 +1,42 @@
+{
+  "/": {
+    "hash": "fe17a28d866ba21c",
+    "date": "2026-12-04"
+  },
+  "/pricing": {
+    "hash": "2365cfbb70b8537d",
+    "date": "2026-12-04"
+  },
+  "/apps": {
+    "hash": "40c4b3f9c6420cd1",
+    "date": "2026-12-04"
+  },
+  "/apps/build": {
+    "hash": "6eb02aa2c6edacae",
+    "date": "2026-12-04"
+  },
+  "/apps/docs": {
+    "hash": "39de1db3e704ca2d",
+    "date": "2026-12-04"
+  },
+  "/apps/validate": {
+    "hash": "20808683f150ba06",
+    "date": "2026-12-04"
+  },
+  "/privacy": {
+    "hash": "bbf6c16c364464cc",
+    "date": "2026-12-04"
+  },
+  "/terms": {
+    "hash": "f586579cabd61cf3",
+    "date": "2026-12-04"
+  },
+  "/refund": {
+    "hash": "241f68cd760916c0",
+    "date": "2026-12-04"
+  },
+  "/gdpr": {
+    "hash": "2286610a6d11849a",
+    "date": "2026-12-04"
+  }
+}
