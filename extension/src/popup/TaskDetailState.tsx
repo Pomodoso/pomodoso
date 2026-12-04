@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { marked } from 'marked';
+import { renderTaskMarkdown } from '../render-markdown';
 import type { TimerStartPayload } from '@pomodoso/types';
 import type { SelectedTask, TaskStatus, Project, TaskLink, TimeLogEntry, NoteEntry, Workspace } from './App';
 import { db, localDate, type RecurrenceRule, type TaskRow } from '../db';
@@ -50,8 +50,6 @@ export const PROJECT_PALETTE = [
   '#4A6FA5', '#7B5DB4', '#2D8A7A', '#C8553D',
   '#B07A1F', '#2A7A4A', '#A0522D', '#5B7A9D',
 ];
-
-marked.use({ breaks: true });
 
 // timezone is optional to match the prop it comes from: Intl treats an
 // undefined timeZone as "use the system zone", which is already what happens
@@ -252,7 +250,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
     setShowAddTime(false);
   };
 
-  const descPreviewHtml = marked.parse(description || '_No description yet._') as string;
+  const descPreviewHtml = renderTaskMarkdown(description || '_No description yet._');
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--color-border-strong) transparent' }}>
