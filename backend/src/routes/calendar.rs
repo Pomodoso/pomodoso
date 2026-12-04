@@ -120,7 +120,6 @@ async fn exchange(
         let mut limits = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
         limits
             .get_or_insert_with(|| Limits::new(Instant::now()))
-            // No address to go by (local development): the global cap holds.
             .admit(caller_ip(headers), Instant::now())
     };
     if !admitted {
@@ -260,12 +259,15 @@ fn caller_ip(headers: &HeaderMap) -> Option<IpAddr> {
 
 /// One minute of calls, in memory only: in total and per caller. A caller's
 /// address is recorded only when its call is admitted, so the map holds at
-/// most CALLS_PER_MINUTE entries, all dropped when the minute ends; nothing
-/// is stored or logged.
+/// most CALLS_PER_MINUTE entries. They are dropped by the first call after
+/// the minute ends (with no more calls they wait in memory until then, or
+/// until a restart); nothing is stored or logged. Calls with no address to go
+/// by (none in production, where Railway sets one; local development) share a
+/// single caller's allowance rather than escaping it.
 struct Limits {
     started: Instant,
     total: u32,
-    callers: HashMap<IpAddr, u32>,
+    callers: HashMap<Option<IpAddr>, u32>,
 }
 
 impl Limits {
@@ -284,12 +286,10 @@ impl Limits {
         if self.total >= CALLS_PER_MINUTE {
             return false;
         }
-        if let Some(ip) = caller {
-            if self.callers.get(&ip).copied().unwrap_or(0) >= CALLS_PER_CALLER_PER_MINUTE {
-                return false;
-            }
-            *self.callers.entry(ip).or_insert(0) += 1;
+        if self.callers.get(&caller).copied().unwrap_or(0) >= CALLS_PER_CALLER_PER_MINUTE {
+            return false;
         }
+        *self.callers.entry(caller).or_insert(0) += 1;
         self.total += 1;
         true
     }
@@ -483,13 +483,26 @@ mod tests {
     fn the_global_cap_holds_and_refused_callers_leave_no_trace() {
         let t = Instant::now();
         let mut limits = Limits::new(t);
-        for _ in 0..CALLS_PER_MINUTE {
+        // Many callers, each within its own allowance, until the total runs out.
+        for i in 0..CALLS_PER_MINUTE {
+            let ip = IpAddr::from([10, 0, (i / 256) as u8, (i % 256) as u8]);
+            assert!(limits.admit(Some(ip), t));
+        }
+        // Refused by the global cap: its address isn't recorded.
+        let late: IpAddr = "203.0.113.9".parse().unwrap();
+        assert!(!limits.admit(Some(late), t));
+        assert!(!limits.callers.contains_key(&Some(late)));
+        assert_eq!(limits.callers.len(), CALLS_PER_MINUTE as usize);
+        assert!(limits.admit(Some(late), t + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn calls_with_no_address_share_one_allowance() {
+        let t = Instant::now();
+        let mut limits = Limits::new(t);
+        for _ in 0..CALLS_PER_CALLER_PER_MINUTE {
             assert!(limits.admit(None, t));
         }
         assert!(!limits.admit(None, t));
-        // Refused by the global cap: its address isn't recorded.
-        assert!(!limits.admit(Some("203.0.113.9".parse().unwrap()), t));
-        assert!(limits.callers.is_empty());
-        assert!(limits.admit(None, t + Duration::from_secs(61)));
     }
 }
