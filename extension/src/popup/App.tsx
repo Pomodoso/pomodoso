@@ -15,7 +15,7 @@ import { SyncChoiceDialog } from './SyncChoiceDialog';
 import { NotePickerState } from './NotePickerState';
 import {
   db, now, localDate, migrateFromChromeStorageIfNeeded,
-  type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow,
+  type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow, type TimeLogEntry,
 } from '../db';
 import { syncAllConnectedWorkspaces } from '../calendarSync';
 import { detectTicketFromRules } from '../ticketRules';
@@ -842,6 +842,29 @@ function AppContent() {
   }, []);
 
   // ── Time logging ───────────────────────────────────────────────────────────
+
+  const addManualTime = useCallback(async (taskId: string, entry: TimeLogEntry) => {
+    await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(taskId);
+      if (!task || task.deletedAt) return;
+      await db.tasks.update(taskId, { timeLogs: [...(task.timeLogs ?? []), entry], updatedAt: now() });
+    });
+    triggerSync();
+  }, []);
+
+  const deleteTimeEntry = useCallback(async (taskId: string, entryId: string) => {
+    const changed = await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(taskId);
+      if (!task || task.deletedAt || !task.timeLogs?.some(log => log.id === entryId)) return false;
+      const deletes = task.deletedTimeLogs ?? [];
+      await db.tasks.update(taskId, {
+        timeLogs: task.timeLogs.filter(log => log.id !== entryId),
+        deletedTimeLogs: deletes.some(log => log.id === entryId) ? deletes : [...deletes, { id: entryId, deletedAt: now() }],
+      });
+      return true;
+    });
+    if (changed) triggerSync();
+  }, []);
   const logTimeSegment = useCallback(async (taskId: string, durationSeconds: number, startedAt: string) => {
     if (durationSeconds <= 0) return;
     await db.transaction('rw', db.tasks, async () => {
@@ -1255,11 +1278,12 @@ function AppContent() {
   }
 
   if (selectedTask) {
+    const liveTask = allTasks[selectedTask.id];
     return (
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
-          task={selectedTask}
+          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs } : selectedTask}
           projects={projects}
           workspaces={workspaces}
           activeWsId={activeWsId}
@@ -1273,6 +1297,8 @@ function AppContent() {
           onAddToPriorities={() => { void addToPriorities(selectedTask); setSelectedTask(null); }}
           onAddToTasks={() => { void addToTasks(selectedTask); setSelectedTask(null); }}
           onUpdateTask={(updates) => void updateTask(selectedTask.id, updates)}
+          onAddTime={(entry) => addManualTime(selectedTask.id, entry)}
+          onDeleteTime={(id) => deleteTimeEntry(selectedTask.id, id)}
           onSchedule={(date) => void scheduleTask(selectedTask, date)}
           onAddProject={(p) => void addProject(p)}
           onUpdateProject={(id, updates) => void updateProject(id, updates)}

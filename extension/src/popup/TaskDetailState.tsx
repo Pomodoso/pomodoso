@@ -33,6 +33,8 @@ interface TaskDetailStateProps {
   onAddToPriorities?: () => void;
   onAddToTasks?: () => void;
   onUpdateTask?: (updates: Partial<SelectedTask>) => void;
+  onAddTime: (entry: TimeLogEntry) => Promise<void>;
+  onDeleteTime: (id: string) => Promise<void>;
   /** Schedule the task for a day (YYYY-MM-DD), or clear it with null. */
   onSchedule?: (date: string | null) => void;
   onAddProject: (project: Omit<Project, 'updatedAt'>) => void;
@@ -64,7 +66,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup }: TaskDetailStateProps) {
+export function TaskDetailState({ task, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -140,6 +142,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
   const [descTab, setDescTab] = useState<'write' | 'preview'>('write');
   const [showProject, setShowProject] = useState(task.projectId !== null);
   const [showTimeLogged, setShowTimeLogged] = useState(false);
+  const [timeError, setTimeError] = useState(false);
   const effectiveDefaultWsId = task.workspaceId
     ?? (activeWsId && activeWsId !== 'all' ? activeWsId : null)
     ?? workspaces?.[0]?.id
@@ -226,7 +229,8 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
     onUpdateTask?.({ recurrence: undefined as any });
   };
 
-  const handleAddTime = () => {
+  const handleAddTime = async () => {
+    setTimeError(false);
     const h = parseInt(addH || '0', 10);
     const m = parseInt(addM || '0', 10);
     const secs = h * 3600 + m * 60;
@@ -237,7 +241,12 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
         durationSeconds: secs,
         mode: 'manual',
       };
-      onUpdateTask?.({ timeLogs: [...(task.timeLogs ?? []), entry] });
+      try {
+        await onAddTime(entry);
+      } catch {
+        setTimeError(true);
+        return;
+      }
     }
     setAddH(''); setAddM('');
     setShowAddTime(false);
@@ -876,13 +885,15 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
             {showTimeLogged && (task.timeLogs ?? []).length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 {[...(task.timeLogs ?? [])].reverse().map(entry => (
-                  <SessionLogRow key={entry.id} entry={entry} />
+                  <SessionLogRow key={entry.id} entry={entry} onDelete={() => onDeleteTime(entry.id)} />
                 ))}
               </div>
             )}
           </>
         )}
       </div>
+
+      {timeError && <p role="alert" style={{ padding: '0 14px', color: 'var(--color-accent)' }}>Could not add time. Try again.</p>}
 
       {/* Records in apps linked to this task (an issue and its board) */}
       <LinkedApps taskId={task.id} label={(children) => <FieldLabel>{children}</FieldLabel>} />
@@ -1029,7 +1040,22 @@ function fmtLogDate(iso: string): string {
     ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-function SessionLogRow({ entry }: { entry: TimeLogEntry }) {
+function SessionLogRow({ entry, onDelete }: { entry: TimeLogEntry; onDelete: () => Promise<void> }) {
+  const [confirm, setConfirm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const remove = async () => {
+    setFailed(false);
+    setSaving(true);
+    try {
+      await onDelete();
+      setConfirm(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 6,
@@ -1048,6 +1074,13 @@ function SessionLogRow({ entry }: { entry: TimeLogEntry }) {
       <span style={{ color: 'var(--color-text-muted)', fontWeight: 500, flexShrink: 0 }}>
         {fmtDuration(entry.durationSeconds)}
       </span>
+      {confirm ? (
+        <>
+          <GhostBtn onClick={() => { setConfirm(false); setFailed(false); }} disabled={saving}>Cancel</GhostBtn>
+          <GhostBtn onClick={() => void remove()} disabled={saving} danger>Confirm delete</GhostBtn>
+        </>
+      ) : <GhostBtn onClick={() => setConfirm(true)} title="Delete time entry" danger>Delete</GhostBtn>}
+      {failed && <span role="alert">Could not delete the entry.</span>}
     </div>
   );
 }

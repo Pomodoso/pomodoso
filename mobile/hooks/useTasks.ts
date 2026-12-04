@@ -1,6 +1,6 @@
 import type { RecurrenceRule } from '@pomodoso/types';
 import { applyStatusPlacement, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
 
@@ -515,6 +515,18 @@ export function useTasks() {
     triggerSync();
   }
 
+  function removeTimeEntry(taskId: string, entryId: string): void {
+    const now = new Date().toISOString();
+    const result = db.update(pomodoroSession)
+      .set({ deletedAt: now, updatedAt: now, syncedAt: null })
+      .where(and(
+        eq(pomodoroSession.id, entryId), eq(pomodoroSession.taskId, taskId),
+        eq(pomodoroSession.kind, 'focus'), inArray(pomodoroSession.status, ['completed', 'interrupted']),
+        isNull(pomodoroSession.deletedAt), isNotNull(pomodoroSession.endedAt),
+      )).run();
+    if (result.changes) triggerSync();
+  }
+
   async function cancelLiveSessionNotifications(id: string): Promise<void> {
     const live = db
       .select()
@@ -600,6 +612,7 @@ export function useTasks() {
     setLinks,
     setNoteEntries,
     addManualTime,
+    removeTimeEntry,
     removeTask,
   };
 }

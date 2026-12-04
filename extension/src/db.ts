@@ -60,7 +60,7 @@ export interface TaskRow extends SyncMeta {
   timeLogs?: TimeLogEntry[] | undefined;
   // Kept out of visible logs and reports. Retained for stale pulls, backups
   // and a full reupload after the server mirror changes epoch.
-  deletedTimeLogs?: { id: string; deletedAt: string }[] | undefined;
+  deletedTimeLogs?: { id: string; deletedAt: string; syncedAt?: string }[] | undefined;
   parentId?: string | null;
   recurrence?: RecurrenceRule;    // rule that makes this task repeat
   completedDates?: string[];      // YYYY-MM-DD list of days this recurring task was completed
