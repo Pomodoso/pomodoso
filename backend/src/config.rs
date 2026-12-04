@@ -30,6 +30,10 @@ pub struct Config {
     // secret lives only here, never in a client bundle.
     pub google_calendar_client_id: Option<String>,
     pub google_calendar_client_secret: Option<String>,
+    /// The extension ids whose redirect `/calendar/token` accepts: the Web
+    /// Store's by default, plus an unpacked build's id in development
+    /// (comma-separated, CALENDAR_EXTENSION_IDS).
+    pub calendar_extension_ids: Vec<String>,
 }
 
 impl Config {
@@ -70,6 +74,14 @@ impl Config {
             google_calendar_client_secret: std::env::var("GOOGLE_CALENDAR_CLIENT_SECRET")
                 .ok()
                 .filter(|s| !s.is_empty()),
+            calendar_extension_ids: std::env::var("CALENDAR_EXTENSION_IDS")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| WEB_STORE_EXTENSION_ID.into())
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
         };
 
         if cfg.stripe_secret_key.is_none() {
@@ -88,6 +100,9 @@ impl Config {
         Ok(cfg)
     }
 }
+
+/// Pomodoso's id on the Chrome Web Store.
+const WEB_STORE_EXTENSION_ID: &str = "kloaflkoffpkpldhaipegeabhhkijhbj";
 
 fn required(key: &str) -> Result<String> {
     std::env::var(key).with_context(|| format!("missing required env var: {key}"))

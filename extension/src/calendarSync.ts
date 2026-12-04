@@ -50,26 +50,62 @@ async function deleteFromRecord(key: string, wsId: string): Promise<void> {
 
 // ─── OAuth2 — launchWebAuthFlow ───────────────────────────────────────────────
 
-/** Google's token endpoint, by way of the backend (which adds the client secret). */
-async function tokenRequest<T>(body: Record<string, string>): Promise<T> {
+interface TokenAnswer {
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+}
+
+/**
+ * Google's token endpoint, by way of the backend (which adds the client
+ * secret). Only an answer with a usable access token counts: anything else
+ * throws, so a broken answer never overwrites a working connection.
+ */
+async function tokenRequest(body: Record<string, string>): Promise<TokenAnswer> {
   if (!API_URL) throw new Error('No server configured for Google Calendar');
   const res = await fetch(`${API_URL}/calendar/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok || data.error) throw new Error(data.error ?? `Google Calendar sign-in failed (${res.status})`);
-  return data;
+  const data = (await res.json().catch(() => null)) as Partial<TokenAnswer> & { error?: string } | null;
+  if (!res.ok) throw new Error(data?.error ?? `Google Calendar sign-in failed (${res.status})`);
+  if (!data || typeof data.access_token !== 'string' || !data.access_token || typeof data.expires_in !== 'number' || !(data.expires_in > 0)) {
+    throw new Error('Google Calendar sign-in returned an unusable answer');
+  }
+  return {
+    access_token: data.access_token,
+    expires_in: data.expires_in,
+    ...(typeof data.refresh_token === 'string' && data.refresh_token ? { refresh_token: data.refresh_token } : {}),
+  };
 }
 
-function exchangeCodeForTokens(code: string): Promise<{ access_token: string; refresh_token: string; expires_in: number }> {
+async function exchangeCodeForTokens(code: string, codeVerifier: string): Promise<{ access_token: string; refresh_token: string; expires_in: number }> {
   const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org`;
-  return tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri });
+  const t = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: codeVerifier });
+  // Without a refresh token the connection would die within the hour.
+  if (!t.refresh_token) throw new Error('Google did not grant offline access. Please try connecting again.');
+  return { access_token: t.access_token, refresh_token: t.refresh_token, expires_in: t.expires_in };
 }
 
-function refreshAccessToken(refreshToken: string): Promise<{ access_token: string; expires_in: number }> {
+function refreshAccessToken(refreshToken: string): Promise<TokenAnswer> {
   return tokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken });
+}
+
+/** base64url without padding (RFC 7636). */
+function base64url(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** A random value for PKCE's verifier and the sign-in's `state`: 32 bytes, 43 characters. */
+function randomToken(): string {
+  return base64url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function pkceChallenge(verifier: string): Promise<string> {
+  return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
 }
 
 // Returns a valid access token for the given workspace, refreshing if needed.
@@ -84,10 +120,12 @@ async function getValidToken(wsId: string): Promise<string | null> {
   }
 
   try {
-    const { access_token, expires_in } = await refreshAccessToken(conn.refreshToken);
+    const { access_token, expires_in, refresh_token } = await refreshAccessToken(conn.refreshToken);
     const updated: CalendarConnection = {
       ...conn,
       accessToken: access_token,
+      // Google rarely rotates it; when it does, the new one replaces the old.
+      refreshToken: refresh_token ?? conn.refreshToken,
       tokenExpiry: Date.now() + expires_in * 1000,
     };
     await writeRecord('calendar_connections', wsId, updated);
@@ -101,6 +139,11 @@ async function getValidToken(wsId: string): Promise<string | null> {
 
 export async function connectCalendar(wsId: string): Promise<{ connection: CalendarConnection; calendars: CalendarInfo[] }> {
   const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org`;
+  // PKCE: the code Google returns is only exchangeable with this verifier,
+  // which never leaves this function until the exchange. `state` ties the
+  // answer to this request.
+  const codeVerifier = randomToken();
+  const state = randomToken();
 
   const authUrl = new URL('https://accounts.google.com/o/oauth2/auth');
   authUrl.searchParams.set('client_id', CLIENT_ID);
@@ -109,6 +152,9 @@ export async function connectCalendar(wsId: string): Promise<{ connection: Calen
   authUrl.searchParams.set('scope', CALENDAR_SCOPES.join(' '));
   authUrl.searchParams.set('access_type', 'offline');
   authUrl.searchParams.set('prompt', 'select_account consent');
+  authUrl.searchParams.set('code_challenge', await pkceChallenge(codeVerifier));
+  authUrl.searchParams.set('code_challenge_method', 'S256');
+  authUrl.searchParams.set('state', state);
 
   const responseUrl = await new Promise<string>((resolve, reject) => {
     chrome.identity.launchWebAuthFlow({ url: authUrl.toString(), interactive: true }, url => {
@@ -120,10 +166,12 @@ export async function connectCalendar(wsId: string): Promise<{ connection: Calen
     });
   });
 
-  const code = new URL(responseUrl).searchParams.get('code');
+  const answer = new URL(responseUrl).searchParams;
+  if (answer.get('state') !== state) throw new Error('Google Calendar sign-in did not match this request. Please try again.');
+  const code = answer.get('code');
   if (!code) throw new Error('No authorization code received.');
 
-  const tokens = await exchangeCodeForTokens(code);
+  const tokens = await exchangeCodeForTokens(code, codeVerifier);
 
   const [profileRes, calListRes] = await Promise.all([
     fetch('https://www.googleapis.com/oauth2/v2/userinfo', {

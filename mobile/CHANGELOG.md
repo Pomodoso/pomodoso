@@ -2,10 +2,6 @@
 
 ## v1.0.1 (In progress)
 
-### Calendar
-
-- **Backups no longer carry your Calendar sign-in** — An exported backup used to include Google's sign-in tokens. Now it doesn't: after restoring on another phone, connect Calendar there again.
-
 ### Habits
 
 - **Your day at a glance** — Habits opens with a Today card: how many are done, your streak of days with every habit done, and the week as circles that fill a slice per habit and turn into a green check when the day is complete.

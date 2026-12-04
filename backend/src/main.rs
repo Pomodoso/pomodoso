@@ -109,7 +109,12 @@ async fn main() -> anyhow::Result<()> {
         .route("/feedback/uninstall", post(routes::feedback::uninstall))
         // Google Calendar's token exchange: adds the client secret, which
         // stays on the server. Public, like Calendar (Free, works signed out).
-        .route("/calendar/token", post(routes::calendar::token))
+        .route(
+            "/calendar/token",
+            post(routes::calendar::token).layer(axum::extract::DefaultBodyLimit::max(
+                routes::calendar::MAX_BODY_BYTES,
+            )),
+        )
         .route("/webhooks/stripe", post(routes::billing::stripe_webhook))
         // App Store Server Notifications. No auth layer and none needed: the
         // body is a JWS signed by Apple, and the signature is the credential.
