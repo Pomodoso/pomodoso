@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE task SET title = $2, extra = $3, synced_at = clock_timestamp()\n         WHERE id = $1\n         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
+  "query": "UPDATE task SET title = $2, extra = $3, notes = $4, synced_at = clock_timestamp()\n         WHERE id = $1\n         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -63,7 +63,8 @@
       "Left": [
         "Uuid",
         "Text",
-        "Jsonb"
+        "Jsonb",
+        "Text"
       ]
     },
     "nullable": [
@@ -80,5 +81,5 @@
       false
     ]
   },
-  "hash": "62090538daaefe004cc79924be026740596dfe41a941e1a5065222e7be5fe6b7"
+  "hash": "a789f30200ec16829fa5e685db71bebd1483fc5b98d559e9458384e37f3584b6"
 }
