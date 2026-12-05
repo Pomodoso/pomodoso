@@ -71,19 +71,9 @@ pub async fn push(
     headers: HeaderMap,
     Json(body): Json<PushBody>,
 ) -> Result<Json<Value>> {
-    let mut conn = state.pool.acquire().await?;
-    let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
-    let deletes_time = body
-        .entities
-        .iter()
-        .any(|e| e.table == "pomodoro_session" && e.deleted_at.is_some());
-    // While agent writes are enabled, share their account lock: a device
-    // must not write an order between the agent reading and updating it.
-    if features.sync && !deletes_time && !state.config.agents_available_for(auth.id) {
-        require_current_epoch(&headers, epoch)?;
-        return push_inner(&mut conn, auth, body, &features, false).await;
-    }
-    let mut tx = conn.begin().await?;
+    // All sync writes share the account lock independent of any rollout flag.
+    // In particular, pausing agents must not bypass mirror write serialization.
+    let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.id).await?;
     let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
     require_current_epoch(&headers, epoch)?;
@@ -97,7 +87,7 @@ pub async fn push(
             agent_sync::mark_mirror_writer(&mut tx, auth.id).await?;
         }
     }
-    let response = push_inner(&mut tx, auth, body, &features, true).await?;
+    let response = push_inner(&mut tx, auth, body, &features).await?;
     tx.commit().await?;
     Ok(response)
 }
@@ -107,21 +97,16 @@ async fn push_inner(
     auth: AuthUser,
     body: PushBody,
     features: &crate::models::EntitlementFeatures,
-    savepoints: bool,
 ) -> Result<Json<Value>> {
     // Legacy pushes skip a bad entity and keep processing. In a locked
     // transaction a failed SQL statement would otherwise poison the entire
     // batch, so isolate that same per-entity behavior with a savepoint.
     macro_rules! attempt {
         ($writer:ident, $($arg:expr),+ $(,)?) => {{
-            if savepoints {
-                let mut sp = conn.begin().await?;
-                match $writer(&mut sp, $($arg),+).await {
-                    Ok(()) => { sp.commit().await?; true }
-                    Err(_) => { sp.rollback().await?; false }
-                }
-            } else {
-                $writer(conn, $($arg),+).await.is_ok()
+            let mut sp = conn.begin().await?;
+            match $writer(&mut sp, $($arg),+).await {
+                Ok(()) => { sp.commit().await?; true }
+                Err(_) => { sp.rollback().await?; false }
             }
         }};
     }

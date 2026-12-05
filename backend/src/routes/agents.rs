@@ -524,6 +524,7 @@ mod tests {
         }
         let (owner_id, owner) = &users[0];
         let (other_id, other) = &users[1];
+        check_pro_sync_lock(consent_state.clone(), *other_id, other).await;
         let oauth_token = encode(
             &Header::default(),
             &json!({"sub": owner_id, "aud": "authenticated", "client_id": "third-party", "exp": Utc::now().timestamp() + 300}),
@@ -1067,6 +1068,43 @@ mod tests {
             .await
             .assert_status(StatusCode::CREATED);
         check_oauth_consent(consent_state, *other_id, other, owner).await;
+    }
+
+    async fn check_pro_sync_lock(mut state: AppState, user: Uuid, token: &str) {
+        use serde_json::json;
+        let pool = state.pool.clone();
+        std::sync::Arc::make_mut(&mut state.config).agents_enabled = false;
+        let auth = middleware::from_fn_with_state(state.clone(), require_auth);
+        let server = axum_test::TestServer::new(
+            Router::new()
+                .route(
+                    "/sync/push",
+                    post(crate::routes::sync::push).route_layer(auth),
+                )
+                .with_state(state),
+        );
+        let mut held = pool.begin().await.unwrap();
+        agent_sync::lock_account(&mut held, user).await.unwrap();
+        let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *held)
+            .await
+            .unwrap();
+        let request = server.post("/sync/push").add_header("authorization", token)
+            .json(&json!({"entities":[{"table":"user_setting","id":Uuid::new_v4(),"data":{"key":"pro-lock-fixture","value":true}}]}));
+        let unlock_when_blocked = async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))")
+                        .bind(holder).fetch_one(&pool).await.unwrap();
+                    if waiting { break; }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            }).await.expect("full sync must wait for the account lock with agents disabled");
+            held.rollback().await.unwrap();
+        };
+        let (response, ()) = tokio::join!(request, unlock_when_blocked);
+        response.assert_status_ok();
+        response.assert_json(&json!({"accepted":1}));
     }
 
     async fn check_oauth_consent(
