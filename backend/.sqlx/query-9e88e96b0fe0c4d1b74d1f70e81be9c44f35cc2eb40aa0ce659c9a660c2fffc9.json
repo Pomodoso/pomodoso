@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO habit (\n          id, user_id, workspace_id, name, icon, kind, target_count,\n          frequency, frequency_days, extra, updated_at, deleted_at, synced_at\n        ) VALUES ($1,$2,(SELECT w.id FROM workspace w WHERE w.id=$3 AND w.owner_id=$2),$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())\n        ON CONFLICT (id) DO UPDATE SET\n          name           = EXCLUDED.name,\n          icon           = EXCLUDED.icon,\n          kind           = EXCLUDED.kind,\n          target_count   = EXCLUDED.target_count,\n          frequency      = EXCLUDED.frequency,\n          frequency_days = EXCLUDED.frequency_days,\n          extra          = EXCLUDED.extra,\n          workspace_id   = EXCLUDED.workspace_id,\n          updated_at     = EXCLUDED.updated_at,\n          deleted_at     = EXCLUDED.deleted_at,\n          synced_at      = NOW()\n        WHERE EXCLUDED.updated_at >= habit.updated_at\n          AND habit.user_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e88e96b0fe0c4d1b74d1f70e81be9c44f35cc2eb40aa0ce659c9a660c2fffc9"
+}
