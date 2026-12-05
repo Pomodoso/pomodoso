@@ -3,7 +3,7 @@ import { agentLastUsed, agentTransportLabel, MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -32,8 +32,8 @@ function Connections({ base, token }: { base: string; token: string }) {
     <ScrollView contentContainerStyle={styles.content}>
       {process.env.EXPO_PUBLIC_MCP_LAUNCHED === 'true' && <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.name}>Connect your coding agent</Text>
-        <Text style={styles.hint}>Set up on your computer. Long-press the command to copy it, or open the guide for your client.</Text>
-        <Text selectable style={styles.command}>{MCP_STDIO_PAIR_COMMAND}</Text>
+        <Text style={styles.hint}>On your computer, use Node 22+ to pair. Then add npx -y @pomodoso/mcp to your client.</Text>
+        <Text selectable accessibilityHint="Long press to select and copy the pairing command. The setup guide also lists the command." style={styles.command}>{MCP_STDIO_PAIR_COMMAND}</Text>
         <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(MCP_SETUP_GUIDE_URL).catch(() => {
           Alert.alert('Couldn’t open the guide', MCP_SETUP_GUIDE_URL);
         })} style={styles.refresh}>
@@ -87,5 +87,5 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, gap: 6 },
   name: { color: colors.text, fontWeight: '600' },
   hint: { color: colors.textSecondary },
-  command: { color: colors.text, fontFamily: 'monospace', paddingVertical: 4 },
+  command: { color: colors.text, fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }), paddingVertical: 4 },
 });

@@ -960,18 +960,27 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
 }
 
 function AgentSetupCard() {
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  useEffect(() => {
+    if (copyStatus !== 'copied') return;
+    const timeout = setTimeout(() => setCopyStatus('idle'), 2000);
+    return () => clearTimeout(timeout);
+  }, [copyStatus]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(MCP_STDIO_PAIR_COMMAND); setCopyStatus('copied'); }
+    catch { setCopyStatus('error'); }
+  };
   return (
     <section aria-label="Connect your coding agent" style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: 12, marginBottom: 14 }}>
       <strong>Connect your coding agent</strong>
       <p style={{ margin: '5px 0 9px' }}>Plan your day, update tasks and log focus from your MCP client. You choose the permissions.</p>
       <code style={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{MCP_STDIO_PAIR_COMMAND}</code>
+      <p style={{ margin: '5px 0' }}>Requires Node 22+. After pairing, add <code>npx -y @pomodoso/mcp</code> to your client.</p>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 9 }}>
-        <button type="button" className="btn btn-ghost" onClick={() => void navigator.clipboard.writeText(MCP_STDIO_PAIR_COMMAND).then(() => setCopied(true), () => setCopied(false))}>
-          {copied ? 'Copied' : 'Copy command'}
-        </button>
+        <button type="button" className="btn btn-ghost" onClick={() => void copy()}>Copy command</button>
         <a href={MCP_SETUP_GUIDE_URL} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>
       </div>
+      <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'error' ? 'Copy failed. Select the command above to copy it.' : ''}</span>
     </section>
   );
 }
