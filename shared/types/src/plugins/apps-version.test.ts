@@ -67,6 +67,27 @@ test('what each app needs', () => {
   assert.equal(requiredAppsVersion(plain.manifest), '0.1');
 });
 
+test('plain-text collection and field descriptions require Apps 0.4 independently', async () => {
+  const { Ajv2020 } = await import('ajv/dist/2020.js');
+  const ajv = new Ajv2020({ strict: false });
+  const old = ajv.compile(JSON.parse(readFileSync(new URL('0.3.json', frozenDir), 'utf8')));
+  const entry = { key: 'name', type: 'text' };
+  for (const collection of [
+    { key: 'items', kind: 'item', description: 'One item per book.', fields: [entry] },
+    { key: 'items', kind: 'item', fields: [{ ...entry, description: 'The book’s title.' }] },
+  ]) {
+    const data = { schema_version: 1, id: 'my-books', name: 'Books', version: '1.0.0', collections: [collection],
+      views: [{ id: 'main', blocks: [{ type: 'text', text: 'Books' }] }] };
+    const parsed = validatePluginData(data);
+    assert.ok(parsed.ok);
+    assert.equal(requiredAppsVersion(parsed.manifest), '0.4');
+    assert.equal(old(data), false);
+    for (const description of ['first\nsecond', 'a'.repeat(241), '']) {
+      assert.equal(validatePluginData({ ...data, collections: [{ ...collection, description }] }).ok, false);
+    }
+  }
+});
+
 test('versions compare as numbers', () => {
   assert.ok(compareAppsVersions('0.10', '0.9') > 0);
   assert.equal(compareAppsVersions('0.2', '0.2'), 0);

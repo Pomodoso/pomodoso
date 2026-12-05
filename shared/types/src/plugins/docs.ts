@@ -19,6 +19,8 @@ export const COLLECTION_DOCS: Record<CollectionKind, string> = {
   daily: 'One record per day: a mood, a day state. Records have a `day`; saving the same day again updates it.',
 };
 
+export const AUTHOR_DESCRIPTION_DOC = 'Collections and fields can each have an optional `description`: one plain-text line of 1–240 characters explaining what the collection stores or what a field means (Apps 0.4). MCP and form users may see this as App-author text. It never grants permissions, runs code, or triggers actions.';
+
 export const FIELD_DOCS: Record<FieldType, string> = {
   text: 'One line of text.',
   longtext: 'Multi-line text (notes).',

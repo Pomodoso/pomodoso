@@ -235,11 +235,14 @@ export type PluginSetting = z.infer<typeof settingSchema>;
 const OPTION_TYPES = new Set(['select', 'multiselect']);
 const RANGED_TYPES = new Set(['number', 'scale', 'rating', 'duration']);
 
+const authorDescription = z.string().min(1).max(240).regex(/^[^\u0000-\u001f\u007f]+$/u);
+
 export const fieldSchema = z
   .strictObject({
     key,
     type: z.enum(FIELD_TYPES),
     label: label.optional(),
+    description: authorDescription.optional(),
     optional: z.boolean().optional(),
     default: z.union([literal, z.array(z.string())]).optional(),
     options: z.array(selectOption).min(1).max(50).optional(),
@@ -274,6 +277,7 @@ export type PluginField = z.infer<typeof fieldSchema>;
 export const collectionSchema = z.strictObject({
   key,
   kind: z.enum(COLLECTION_KINDS),
+  description: authorDescription.optional(),
   title_field: key.optional(),
   fields: z.array(fieldSchema).min(1).max(50),
 });

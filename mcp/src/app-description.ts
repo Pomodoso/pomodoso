@@ -58,6 +58,9 @@ export function describeApp(data: AgentData): AgentData {
   return {
     app_id: data.app_id, slug: m.id, name: m.name, version: m.version, description: m.description ?? null,
     collections: m.collections.map(c => ({ key: c.key, kind: c.kind, title_field: c.title_field ?? null,
+      ...(c.description === undefined ? {} : { author_description: c.description }),
+      ...(c.fields.some(f => f.description !== undefined) ? { author_field_descriptions: Object.fromEntries(
+        c.fields.filter(f => f.description !== undefined).map(f => [f.key, f.description])) } : {}),
       options: Object.fromEntries(c.fields.filter(f => f.type === 'select' || f.type === 'multiselect')
         .map(f => [f.key, fieldOptions(c.key, f, options).map(({ label, value }) => ({ label, value }))])),
       record_schema: recordSchema(c, options),

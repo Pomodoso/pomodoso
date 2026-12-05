@@ -11,7 +11,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 - Every record also has built-in fields you can list, sort and filter by without declaring them: `created_at` and `updated_at`, plus `occurred_at` on events and `day` on dailies.
 - Literal values must fit their field: numbers within min/max, select values from `options`.
 - The file is at most 256 KB.
-- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.3); older clients don't see it in the directory.
+- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.4); older clients don't see it in the directory.
 - Validate against https://pomodoso.com/schema/plugin.v1.json; Pomodoso also checks that every collection, field and `$reference` you name exists, and says what's available when one doesn't.
 
 ## The file
@@ -49,10 +49,13 @@ Each setting:
 - `item`: Things you keep and update: a book, a link. Records have no date of their own beyond `created_at`.
 - `daily`: One record per day: a mood, a day state. Records have a `day`; saving the same day again updates it.
 
+Collections and fields can each have an optional `description`: one plain-text line of 1–240 characters explaining what the collection stores or what a field means (Apps 0.4). MCP and form users may see this as App-author text. It never grants permissions, runs code, or triggers actions.
+
 Each field:
   - `key` (required): key
   - `type` (required): text | longtext | number | scale | boolean | date | url | select | multiselect | tags | rating | duration | image_url | ref | task
   - `label`: text
+  - `description`: text
   - `optional`: true | false
   - `default`: text | number | true | false | list of text
   - `options`: list of key | object

@@ -78,12 +78,13 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 /// (src/plugins/apps-version.ts; a test there keeps the two equal). Its
 /// schema is plugin.v1.json; earlier versions' schemas are frozen in
 /// schema/apps/, oldest first.
-pub const APPS_VERSION: &str = "0.3";
+pub const APPS_VERSION: &str = "0.4";
 /// What a client that doesn't send `apps_version` understands (extension 1.4.0).
 pub const BASE_APPS_VERSION: &str = "0.1";
 const FROZEN_SCHEMAS: &[(&str, &str)] = &[
     ("0.1", include_str!("../../schema/apps/0.1.json")),
     ("0.2", include_str!("../../schema/apps/0.2.json")),
+    ("0.3", include_str!("../../schema/apps/0.3.json")),
 ];
 
 fn frozen_schemas() -> &'static [(&'static str, jsonschema::Validator)] {

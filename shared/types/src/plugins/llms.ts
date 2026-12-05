@@ -6,7 +6,7 @@
 // committed files are stale (run gen:llms).
 
 import { BUILTIN_REFS, COLLECTION_KINDS, FIELD_TYPES, NAMED_RANGES, PLUGIN_FILE_MAX_BYTES, RANGE_PATTERN, STAT_FORMATS } from './catalog.ts';
-import { BLOCK_DOCS, COLLECTION_DOCS, COMPUTED_DOCS, FIELD_DOCS, FORMAT_DOCS, HOOK_DOCS, WIDGET_DOCS } from './docs.ts';
+import { AUTHOR_DESCRIPTION_DOC, BLOCK_DOCS, COLLECTION_DOCS, COMPUTED_DOCS, FIELD_DOCS, FORMAT_DOCS, HOOK_DOCS, WIDGET_DOCS } from './docs.ts';
 import { APPS_VERSION } from './apps-version.ts';
 import { PLUGIN_JSON_SCHEMA_URL, pluginJsonSchema } from './json-schema.ts';
 
@@ -148,6 +148,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 
   out.push('\n## Collections\n');
   for (const k of COLLECTION_KINDS) out.push(`- \`${k}\`: ${COLLECTION_DOCS[k]}`);
+  out.push(`\n${AUTHOR_DESCRIPTION_DOC}`);
   out.push('\nEach field:');
   out.push(...props(field, []));
   out.push('\nField types:\n');

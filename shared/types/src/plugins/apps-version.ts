@@ -15,7 +15,7 @@
 import type { BlockType, BuiltinRef, CollectionKind, ComputedOp, FieldType, HookEvent, StatFormat, TodayWidgetType } from './catalog.ts';
 import type { ComputedExpr, PluginManifest, ValueRef } from './manifest.ts';
 
-export const APPS_VERSION = '0.3';
+export const APPS_VERSION = '0.4';
 /** What a client that doesn't send its version understands. */
 export const BASE_APPS_VERSION = '0.1';
 
@@ -29,6 +29,7 @@ export const APPS_VERSION_CLIENTS: Record<string, { extension: string }> = {
   '0.1': { extension: '1.4.0' },
   '0.2': { extension: '1.4.1' },
   '0.3': { extension: '1.4.3' },
+  '0.4': { extension: '1.4.5' },
 };
 
 /** "Pomodoso 1.4.1 or later": what opens a file needing `appsVersion`. */
@@ -106,7 +107,11 @@ export function requiredAppsVersion(m: PluginManifest): string {
   if (JSON.stringify(m).includes('"not_in":')) at('0.2');
   for (const c of m.collections) {
     at(KINDS[c.kind]);
-    for (const f of c.fields) at(FIELDS[f.type]);
+    if (c.description !== undefined) at('0.4');
+    for (const f of c.fields) {
+      at(FIELDS[f.type]);
+      if (f.description !== undefined) at('0.4');
+    }
   }
   for (const e of Object.values(m.computed ?? {})) expr(e);
 
