@@ -10,6 +10,7 @@ pub struct Config {
     pub frontend_url: String,
     // Keep pairing dark until limited sync and both MCP transports are ready.
     pub agents_enabled: bool,
+    pub agents_app_engine_path: Option<std::path::PathBuf>,
     // Off by default. When configured, only Supabase OAuth tokens minted for
     // this dedicated MCP resource are accepted by the agent API.
     pub agents_oauth_audience: Option<String>,
@@ -54,6 +55,9 @@ impl Config {
             frontend_url: std::env::var("FRONTEND_URL")
                 .unwrap_or_else(|_| "http://localhost:5173".into()),
             agents_enabled: std::env::var("AGENTS_ENABLED").is_ok_and(|value| value == "true"),
+            agents_app_engine_path: std::env::var_os("AGENTS_APP_ENGINE_PATH")
+                .filter(|p| !p.is_empty())
+                .map(Into::into),
             agents_oauth_audience: optional_mcp_audience(
                 std::env::var("AGENTS_OAUTH_AUDIENCE").ok(),
             )?,

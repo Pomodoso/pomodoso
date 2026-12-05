@@ -460,6 +460,7 @@ mod tests {
             port: 0,
             frontend_url: "https://example.invalid".into(),
             agents_enabled: true,
+            agents_app_engine_path: std::env::var_os("AGENTS_APP_ENGINE_PATH").map(Into::into),
             agents_oauth_audience: Some(crate::middleware::agent_auth::fixture::AUDIENCE.into()),
             agents_oauth_anon_key: None,
             agents_pilot_user_id: None,
@@ -884,6 +885,7 @@ mod tests {
         .await;
         check_app_discovery(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_meetings(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
+        check_app_mutations(&server, &pool, *owner_id, id, &agent_bearer).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -1472,6 +1474,128 @@ mod tests {
             .json(&request)
             .await
             .assert_json(&tracked);
+    }
+
+    async fn check_app_mutations(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        agent: Uuid,
+        token: &str,
+    ) {
+        use serde_json::{json, Value};
+        let installation = Uuid::new_v4();
+        let parent = Uuid::new_v4();
+        let child = Uuid::new_v4();
+        let manifest = json!({"schema_version":1,"id":"writing-app","name":"Writing App","version":"1.0.0",
+            "collections":[{"key":"books","kind":"item","fields":[{"key":"name","type":"text"},
+                {"key":"read","type":"boolean","optional":true},{"key":"finished_on","type":"date","optional":true}]},
+                {"key":"notes","kind":"item","fields":[{"key":"book","type":"ref","collection":"books"}]},
+                {"key":"daily","kind":"daily","fields":[{"key":"done","type":"boolean"}]}],
+            "computed":{"book_count":{"count":"books"}},
+            "rules":[{"collection":"books","when":{"read":true},"set":{"finished_on":"$today_date"},"only_if_empty":true}],
+            "views":[{"id":"main","blocks":[{"type":"text","text":"Hello"}]}]});
+        sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,installed_on) VALUES ($1,$2,'writing-app',$3,'2025-01-02')")
+            .bind(installation).bind(user).bind(manifest).execute(pool).await.unwrap();
+        let path = format!("/agent/v1/apps/{installation}/records");
+        let add = json!({"action":"add","id":parent,"collection":"books","data":{"name":"Dune","read":true}});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&add)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'apps:write') WHERE id=$1 AND user_id=$2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        if std::env::var_os("AGENTS_APP_ENGINE_PATH").is_none() {
+            server
+                .post(&path)
+                .add_header("authorization", token)
+                .json(&add)
+                .await
+                .assert_status(StatusCode::SERVICE_UNAVAILABLE);
+            return;
+        }
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 5 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+            .bind(user).execute(pool).await.unwrap();
+        let invalid = json!({"action":"add","id":parent,"collection":"books","data":{"name":123}});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&invalid)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        let saved = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&add)
+            .await;
+        saved.assert_status(StatusCode::CREATED);
+        let saved = saved.json::<Value>();
+        assert!(saved["record"].get("data").is_none());
+        let persisted: Value =
+            sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
+                .bind(user)
+                .bind(parent)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(persisted["name"], "Dune");
+        assert!(persisted["finished_on"].as_str().is_some());
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&add)
+            .await
+            .assert_json(&saved);
+        server.post(&path).add_header("authorization",token).json(&json!({"action":"add","id":child,"collection":"notes","data":{"book":Uuid::new_v4()}}))
+            .await.assert_status(StatusCode::BAD_REQUEST);
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&json!({"action":"add","id":child,"collection":"notes","data":{"book":parent}}))
+            .await
+            .assert_status(StatusCode::CREATED);
+        let day = json!({"action":"set_day","collection":"daily","day":"2026-03-05","expected_updated_at":null,"data":{"done":true}});
+        let daily = server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&day)
+            .await;
+        daily.assert_status(StatusCode::CREATED);
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&day)
+            .await
+            .assert_json(&daily.json::<Value>());
+        let values = format!("/agent/v1/apps/{installation}/values?keys=book_count");
+        server
+            .get(&values)
+            .add_header("authorization", token)
+            .await
+            .assert_json(&json!({"app_id":installation,"values":{"book_count":1}}));
+        let remove = json!({"action":"delete","id":parent,"expected_updated_at":saved["record"]["updated_at"],"confirm":true});
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&remove)
+            .await
+            .assert_json(&json!({"deleted_count":2}));
+        server
+            .post(&path)
+            .add_header("authorization", token)
+            .json(&remove)
+            .await
+            .assert_json(&json!({"deleted_count":0}));
+        server
+            .get(&values)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        let live: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_record WHERE user_id=$1 AND plugin_id=$2 AND deleted_at IS NULL")
+            .bind(user).bind(installation).fetch_one(pool).await.unwrap();
+        assert_eq!(live, 1);
     }
 
     async fn check_app_discovery(

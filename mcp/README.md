@@ -18,6 +18,10 @@ The executable reserves stdout for MCP messages; diagnostics go to stderr. This 
 
 `list_apps`, `describe_app` and `list_records` are unmetered reads for enabled installations that have synced to the connected account. Approve `apps:read` for discovery and `apps:records:read` for saved records; pass the installed `app_id`, not the directory slug. `describe_app` returns advisory schemas and the installation’s effective select options. Then pass a collection key to `list_records`, optionally with an exact `day` for daily collections. Records are paginated by ID (up to 20 per page; pass `next_after_id` as `after_id`). These tools do not write or run apps.
 
+App changes (`add_record`, `set_day`, `update_record`, `link_task`, `delete_record`) require `apps:write`; they run the shared manifest rules on the API server. Use the record revision from the previous read and always confirm cascade deletion. `app_values` evaluates selected computed keys and is metered, using `apps:records:read`.
+
+For local App writes/values, build `pnpm --filter @pomodoso/mcp build:app-engine` and set `AGENTS_APP_ENGINE_PATH` on the **Rust API** to the absolute `mcp/dist/app-engine.cjs` path. The API needs Node 22 on its PATH. This bundle is internal, not in the npm package or remote MCP image. The API fails closed when it is missing, crashes, times out, or returns an invalid/oversized result.
+
 ## Remote HTTP (development)
 
 Build with `pnpm --filter @pomodoso/mcp build:remote`. Before running `node mcp/dist/remote.cjs`, set `POMODOSO_MCP_RESOURCE` to the canonical `/mcp` resource URL, `POMODOSO_OAUTH_ISSUER` to the Supabase OAuth issuer URL (including `/auth/v1`), and `POMODOSO_API_URL` to the Pomodoso API origin. The service defaults to listening on `127.0.0.1:8081` (`HOST` and `PORT` override the bind address). `/health` is a liveness probe, not an OAuth readiness check.

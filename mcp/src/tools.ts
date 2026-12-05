@@ -68,6 +68,37 @@ export function createPomodosoServer(api: AgentApi): McpServer {
       limit: z.number().int().min(1).max(20).optional(), after_id: uuid.optional(), day: z.iso.date().optional() },
   }, ({ app_id, ...input }) => call(api.request('GET', path(`apps/${app_id}/records`, input)).then(appRecords)));
 
+  const appFields = { app_id: uuid, data: z.record(z.string(), z.unknown()) };
+  const collectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
+  server.registerTool('add_record', {
+    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. Metered.',
+    inputSchema: { ...appFields, id: uuid, collection: collectionKey, occurred_at: timestamp.optional() },
+    annotations: { idempotentHint: true },
+  }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'add', ...input })));
+  server.registerTool('set_day', {
+    description: 'Set fields on one deterministic daily App record. Pass null expected_updated_at only for a new day. Metered.',
+    inputSchema: { ...appFields, collection: collectionKey, day: z.iso.date(), expected_updated_at: timestamp.nullable() },
+    annotations: { idempotentHint: true },
+  }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'set_day', ...input })));
+  server.registerTool('update_record', {
+    description: 'Patch fields on an App record using its latest revision. Null clears an optional field. Metered.',
+    inputSchema: { ...appFields, id: uuid, expected_updated_at: timestamp }, annotations: { idempotentHint: true },
+  }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'update', ...input })));
+  server.registerTool('link_task', {
+    description: 'Link an owned task to a declared task field on an App record. Metered.',
+    inputSchema: { app_id: uuid, id: uuid, field: collectionKey, task_id: uuid, expected_updated_at: timestamp },
+    annotations: { idempotentHint: true },
+  }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'link_task', ...input })));
+  server.registerTool('delete_record', {
+    description: 'Soft-delete an App record and all records that reference it, recursively. Ask the user before sending confirm: true. Metered.',
+    inputSchema: { app_id: uuid, id: uuid, expected_updated_at: timestamp, confirm: z.literal(true) },
+    annotations: { destructiveHint: true, idempotentHint: true },
+  }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'delete', ...input })));
+  server.registerTool('app_values', {
+    description: 'Evaluate named computed values on an installed App from its saved data. Requires apps:records:read; metered.',
+    inputSchema: { app_id: uuid, keys: z.array(collectionKey).min(1).max(50) }, annotations: readOnly,
+  }, ({ app_id, keys }) => call(api.request('GET', path(`apps/${app_id}/values`, { keys: keys.join(',') }))));
+
   server.registerTool('get_today', {
     description: 'Read Today tasks and priorities in saved order, plus tasks resolved on the selected account-local day. Past dates show completions, not historical board positions.',
     annotations: readOnly,
