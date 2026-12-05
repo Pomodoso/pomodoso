@@ -6,7 +6,7 @@ export const AGENT_SCOPES = [
   ['time:write', 'Log focus time, run agent-only work spans and delete time entries'], ['habits:read', 'Read habits and daily progress'],
   ['habits:write', 'Log habit progress'],
   ['reports:read', 'Read focus history (metered reports)'],
-  ['reports:summary:read', 'Read daily and weekly task, project and meeting summaries (metered)'],
+  ['reports:summary:read', 'Read daily and weekly summaries (metered) and today’s focus totals (unmetered)'],
   ['meetings:read', 'View synced meetings and their logged time'],
   ['meetings:write', 'Log meeting minutes and change tracking for a synced meeting'],
   ['apps:read', 'View installed Apps and their collection schemas'],
