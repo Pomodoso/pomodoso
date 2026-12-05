@@ -1032,6 +1032,31 @@ mod tests {
             still_there,
             "limited push must stamp mirror provenance, and acknowledging the drain must not delete it"
         );
+        // A legacy or mismatched first ACK still ends the download window,
+        // but a later retry cannot manufacture retained epoch proof.
+        for epoch in [None, Some(99)] {
+            let new_receipt = Uuid::new_v4();
+            sqlx::query("UPDATE agent_sync SET drained_at=NULL,drain_recovery_epoch=NULL,drain_until=clock_timestamp()+interval '1 day',drain_receipt=$2 WHERE user_id=$1")
+                .bind(owner_id).bind(new_receipt).execute(&pool).await.unwrap();
+            let mut first = json!({"device_id":device,"receipt":new_receipt});
+            if let Some(epoch) = epoch {
+                first["recovery_epoch"] = json!(epoch);
+            }
+            for body in [
+                first,
+                json!({"device_id":device,"receipt":new_receipt,"recovery_epoch":0}),
+            ] {
+                server
+                    .post("/agents/sync/drain")
+                    .add_header("authorization", owner)
+                    .json(&body)
+                    .await
+                    .assert_status(StatusCode::NO_CONTENT);
+            }
+            let held: bool = sqlx::query_scalar("SELECT drained_at IS NOT NULL AND drain_recovery_epoch IS NULL FROM agent_sync WHERE user_id=$1")
+                .bind(owner_id).fetch_one(&pool).await.unwrap();
+            assert!(held);
+        }
         // The anonymous create response must not reveal that the requested
         // client-generated agent id already belongs to an account.
         server

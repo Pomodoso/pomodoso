@@ -187,7 +187,7 @@ try {
   assert.ok(draining.entities.find(e => e.id === sessionId)?.deleted_at);
   const ack = await fetch(`${api}/agents/sync/drain`, {
     method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ device_id: device, receipt: draining.drain_receipt }),
+    body: JSON.stringify({ device_id: device, receipt: draining.drain_receipt, recovery_epoch: 0 }),
   });
   assert.equal(ack.status, 204);
   assert.equal((await fetch(`${api}/sync/pull`, { headers })).status, 403);
