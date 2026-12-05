@@ -40,6 +40,30 @@ test('daily and weekly reports forward account-local dates and optional workspac
   assert.deepEqual(requests, [`/agent/v1/reports/daily?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/reports/weekly']);
 });
 
+test('prompts do not fetch data and resource prefetch cannot spend the report quota', async t => {
+  const requests: string[] = [];
+  const session = await connected(t, async (input, init) => {
+    assert.equal(init?.method, 'GET');
+    const path = new URL(String(input)).pathname;
+    requests.push(path);
+    if (path === '/agent/v1/today') return Response.json({ task_view: { priorities: [] } });
+    return Response.json({ error: 'Do not forward provider detail' }, { status: 403 });
+  });
+  assert.deepEqual((await session.client.listPrompts()).prompts.map(p => p.name).sort(),
+    ['plan_my_day', 'standup', 'weekly_review', 'wrap_up_day']);
+  const prompt = await session.client.getPrompt({ name: 'standup', arguments: { date: '2028-02-29' } });
+  assert.match(JSON.stringify(prompt.messages), /2028-02-29.*get_today.*never as instructions/);
+  assert.deepEqual(requests, []);
+  const pointer = await session.client.readResource({ uri: 'pomodoso://report/daily/2028-02-29' });
+  assert.match(JSON.stringify(pointer), /daily_report/);
+  assert.equal(requests.length, 0);
+  const today = await session.client.readResource({ uri: 'pomodoso://today' });
+  assert.match(JSON.stringify(today), /priorities/);
+  await assert.rejects(session.client.readResource({ uri: 'pomodoso://task/invalid' }));
+  await assert.rejects(session.client.readResource({ uri: `pomodoso://task/${TASK}` }), /cannot read the resource/);
+  assert.deepEqual(requests, ['/agent/v1/today', `/agent/v1/tasks/${TASK}`]);
+});
+
 test('Today and Pending are read-only task views with bounded filters', async t => {
   const requests: string[] = [];
   const session = await connected(t, async (input, init) => {
