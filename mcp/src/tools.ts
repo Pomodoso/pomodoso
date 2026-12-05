@@ -111,14 +111,14 @@ export function createPomodosoServer(api: AgentApi): McpServer {
     inputSchema: { workspace_id: uuid.optional(), limit: pageSize },
   }, input => call(api.request('GET', path('pending', input))));
 
-  const reportInput = { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize };
+  const reportInput = { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize, app_id: uuid.optional() };
   server.registerTool('daily_report', {
-    description: 'Read one account-local day of focus, task completions, project totals and logged meeting totals. Requires reports:summary:read; metered.',
+    description: 'Read one account-local day of focus, tasks, projects and meetings. Optionally add one App hook via app_id with apps:records:read and no workspace_id. Requires reports:summary:read; metered.',
     annotations: readOnly, inputSchema: reportInput,
   }, input => call(api.request('GET', path('reports/daily', input))));
 
   server.registerTool('weekly_report', {
-    description: 'Read the account-local week containing date (defaults to today), starting on the account’s configured week start. Includes focus, tasks, projects and logged meeting totals. Requires reports:summary:read; metered.',
+    description: 'Read focus, tasks, projects and meetings for the week containing date (default today). Optionally add one App hook via app_id with apps:records:read and no workspace_id. Requires reports:summary:read; metered.',
     annotations: readOnly, inputSchema: reportInput,
   }, input => call(api.request('GET', path('reports/weekly', input))));
 

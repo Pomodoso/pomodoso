@@ -429,6 +429,60 @@ pub(super) async fn mutate(
         .into_response())
 }
 
+/// Evaluate only the requested owned installation and only its declared hook.
+/// The snapshot contains current records; changing the date changes the range
+/// anchor, not the stored revisions or each hook's own range semantics.
+pub(in crate::routes) async fn report_lines(
+    conn: &mut PgConnection,
+    state: &AppState,
+    user: Uuid,
+    id: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+    weekly: bool,
+) -> Result<Vec<String>> {
+    let app = load_app(conn, user, id).await?;
+    let hook = if weekly {
+        "weekly_report"
+    } else {
+        "daily_report"
+    };
+    if !app.manifest["hooks"]
+        .as_array()
+        .is_some_and(|hooks| hooks.iter().any(|h| h["on"] == hook))
+    {
+        return Ok(Vec::new());
+    }
+    let mut ctx = context(conn, user, id, &app, true).await?;
+    let today = ctx["today"]
+        .as_str()
+        .and_then(|s| s.parse::<NaiveDate>().ok())
+        .ok_or_else(|| AppError::Unavailable("apps_engine_unavailable".into()))?;
+    let anchor = today.clamp(from, to);
+    if anchor != today {
+        let zone = ctx["timeZone"]
+            .as_str()
+            .ok_or_else(|| AppError::Unavailable("apps_engine_unavailable".into()))?;
+        let now = sqlx::query_scalar!(
+            r#"SELECT (($1::date + time '12:00') AT TIME ZONE $2) AS "now!""#,
+            anchor,
+            zone
+        )
+        .fetch_one(conn)
+        .await?;
+        ctx["today"] = json!(anchor);
+        ctx["now"] = json!(now);
+    }
+    let result = engine::invoke(
+        state.config.agents_app_engine_path.as_deref(),
+        &json!({"app_id":id,"slug":app.slug,
+        "manifest":app.manifest,"context":ctx,"operation":{"type":"report","hook":hook}}),
+    )
+    .await?;
+    serde_json::from_value(result["lines"].clone())
+        .map_err(|_| AppError::Unavailable("apps_engine_unavailable".into()))
+}
+
 #[derive(Deserialize)]
 pub(super) struct ValuesQuery {
     keys: String,

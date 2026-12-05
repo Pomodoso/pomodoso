@@ -17,6 +17,7 @@ use crate::{
     middleware::agent_auth::AgentAuth,
     AppState,
 };
+pub(super) use write::report_lines;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()

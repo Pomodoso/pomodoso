@@ -15,7 +15,7 @@ use crate::{
     AppState,
 };
 
-use super::agent_tools;
+use super::{agent_apps, agent_tools};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -115,6 +115,7 @@ struct ReportQuery {
     workspace_id: Option<Uuid>,
     date: Option<NaiveDate>,
     limit: Option<i64>,
+    app_id: Option<Uuid>,
 }
 
 async fn daily_report(
@@ -161,8 +162,16 @@ async fn report(
             "expected an ISO date and limit from 1 to 100".into(),
         ));
     }
+    if q.app_id.is_some() && q.workspace_id.is_some() {
+        return Err(AppError::BadRequest(
+            "app_report_requires_account_scope".into(),
+        ));
+    }
     let user = agent.user_id;
     let (mut tx, features) = agent_tools::begin(&state, &agent, "reports:summary:read").await?;
+    if q.app_id.is_some() {
+        agent_tools::require_scope(&mut tx, &agent, "apps:records:read").await?;
+    }
     agent_tools::owned_workspace(&mut tx, user, q.workspace_id).await?;
     let zone = agent_tools::timezone(&mut tx, user).await?;
     let day = match q.date {
@@ -235,9 +244,15 @@ async fn report(
         ) AS "summary!" FROM resolved CROSS JOIN recurring CROSS JOIN meetings"#,
         user, q.workspace_id, from, to, zone, limit,
     ).fetch_one(&mut *tx).await?;
+    let mut body = serde_json::json!({"range": if weekly {"weekly"} else {"daily"},
+        "from":from,"to":to,"week_start":week_start,"timezone":zone,"workspace_id":q.workspace_id,"summary":summary});
+    if let Some(app_id) = q.app_id {
+        let lines =
+            agent_apps::report_lines(&mut tx, &state, user, app_id, from, to, weekly).await?;
+        body["app"] = serde_json::json!({"app_id":app_id,"lines":lines});
+    }
     tx.commit().await?;
-    Ok(([(CACHE_CONTROL, "no-store")], Json(serde_json::json!({"range": if weekly {"weekly"} else {"daily"},
-        "from":from,"to":to,"week_start":week_start,"timezone":zone,"workspace_id":q.workspace_id,"summary":summary}))).into_response())
+    Ok(([(CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
 #[cfg(test)]

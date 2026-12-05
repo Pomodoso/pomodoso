@@ -36,8 +36,9 @@ test('daily and weekly reports forward account-local dates and optional workspac
   assert.deepEqual((await session.call('daily_report', { date: '2028-02-29', workspace_id: TASK })).structuredContent,
     { summary: { focus_seconds: 300, meetings_logged: 1 } });
   assert.ok((await session.call('weekly_report', {})).structuredContent);
+  assert.ok((await session.call('weekly_report', { app_id: FIRST })).structuredContent);
   assert.equal((await session.call('weekly_report', { limit: 101 })).isError, true);
-  assert.deepEqual(requests, [`/agent/v1/reports/daily?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/reports/weekly']);
+  assert.deepEqual(requests, [`/agent/v1/reports/daily?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/reports/weekly', `/agent/v1/reports/weekly?app_id=${FIRST}`]);
 });
 
 test('prompts do not fetch data and resource prefetch cannot spend the report quota', async t => {
