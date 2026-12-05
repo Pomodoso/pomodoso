@@ -29,6 +29,19 @@ pub(super) async fn lock_account(conn: &mut PgConnection, user: Uuid) -> Result<
     Ok(())
 }
 
+/// Mark a limited write inside its already authorized transaction. PostgreSQL
+/// drops this setting at commit/rollback, so a pooled connection can't carry it
+/// over to a first-party/full-sync write.
+pub(super) async fn mark_mirror_writer(conn: &mut PgConnection, user: Uuid) -> Result<()> {
+    sqlx::query!(
+        "SELECT set_config('pomodoso.agent_mirror_owner', $1, true)",
+        user.to_string()
+    )
+    .fetch_one(conn)
+    .await?;
+    Ok(())
+}
+
 /// Call only after explicit approval and under the account lock.
 pub(super) async fn activate(conn: &mut PgConnection, user: Uuid) -> Result<()> {
     sqlx::query!(

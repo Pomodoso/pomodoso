@@ -18,7 +18,11 @@ WITH classified AS (
             SELECT 1 FROM workspace_member m JOIN workspace w ON w.id = m.workspace_id
             WHERE m.user_id = a.user_id AND w.owner_id <> a.user_id
         ) THEN 'shared_workspace'
-        ELSE 'ownership_unproven'
+        WHEN EXISTS (SELECT 1 FROM agent_mirror_rows r WHERE r.user_id = a.user_id AND NOT r.agent_mirror)
+            THEN 'ownership_unproven'
+        WHEN NOT EXISTS (SELECT 1 FROM agent_mirror_rows r WHERE r.user_id = a.user_id)
+            THEN 'empty'
+        ELSE 'provenance_confirmed'
     END AS reason
     FROM agent_sync a
     LEFT JOIN subscription s ON s.user_id = a.user_id
