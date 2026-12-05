@@ -4,9 +4,21 @@ The npm package remains `private` in development, and the release jobs do nothin
 
 ## Staging the HTTP service
 
-- Build from the repository root with `docker build -f mcp/Dockerfile .` (the runtime contains only the HTTP bundle and runs as an unprivileged user). In Railway, keep the root directory at the repository root and set `RAILWAY_DOCKERFILE_PATH=mcp/Dockerfile`. Use `/health` as Railway's liveness path, not as evidence that OAuth works.
+- Build the separate MCP transport service from the repository root with `docker build -f mcp/Dockerfile .` (the runtime contains only the HTTP bundle and runs as an unprivileged user). In Railway, keep the root directory at the repository root and set `RAILWAY_DOCKERFILE_PATH=mcp/Dockerfile`. Use `/health` as Railway's liveness path, not as evidence that OAuth works.
 - Set `POMODOSO_MCP_RESOURCE` to the canonical resource URL, including `/mcp`, `POMODOSO_OAUTH_ISSUER` to the Supabase issuer including `/auth/v1`, and `POMODOSO_API_URL` to the exact API origin. The current service accepts HTTPS origins, or HTTP loopback for local testing. Don't use a plaintext non-loopback origin; set up a private HTTPS endpoint if the Railway API is accessed by a private name.
 - For staged OAuth use a separate API and disposable database. See [the Auth pilot](pilot.md). Test discovery and PKCE on the actual service, both transport clients, Free metering across them, Pro, scope denial and revocation. Test extension/mobile handoff and recovery before moving forward. Never deploy a branch against production data as part of staging.
+
+### API image for App mutations and computed values
+
+The API requires its own internal Node bundle, separate from the remote MCP server. Build both API layers from the same commit, in the same Docker builder:
+
+```sh
+docker build backend/ -t pomodoso-backend:local
+docker build -f backend/Dockerfile.app-engine -t pomodoso-api-apps:local .
+node mcp/ops/check-app-engine-image.mjs pomodoso-api-apps:local
+```
+
+Stage the resulting image against the disposable API database. It inherits the Rust service command, sets an absolute `AGENTS_APP_ENGINE_PATH`, and does not change `AGENTS_ENABLED`. Use the image as a prebuilt artifact for staging; pointing Railway at the overlay Dockerfile alone won't build the base API layer. Leave the existing production Dockerfile and deployment settings unchanged until rollout is explicitly approved. Without this image or a separately configured engine, the API can still serve discovery/record reads but rejects mutations and computed evaluations.
 
 ## First public release
 
