@@ -96,12 +96,14 @@ export function RecordForm({ collection, settings, initial, occurredAt, choices,
           {whenBad ? <Text style={styles.hint}>Use YYYY-MM-DD HH:MM, not in the future.</Text> : null}
         </View>
       ) : null}
+      {collection.description ? <Text style={{ color: colors.textSecondary }}>{collection.description}</Text> : null}
       {collection.fields.map(f => (
         <View key={f.key} style={{ gap: 5 }}>
           <Text style={ui.label}>
             {fieldLabel(f)}
             {f.optional ? <Text style={{ color: colors.textTertiary, fontWeight: '400' }}> · optional</Text> : null}
           </Text>
+          {f.description ? <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{f.description}</Text> : null}
           <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={choices?.(f)} onChange={v => set(f.key, v)} />
           {badDates.includes(f) ? <Text style={styles.hint}>Use a real date, YYYY-MM-DD.</Text> : null}
           {outOfRange.includes(f) ? <Text style={styles.hint}>{rangeHint(f)}</Text> : null}

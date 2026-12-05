@@ -83,12 +83,14 @@ export function RecordForm({ collection, settings, initial, occurredAt, choices,
           />
         </label>
       ) : null}
+      {collection.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 13 }}>{collection.description}</span> : null}
       {collection.fields.map((f) => (
         <label key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={labelStyle}>
             {fieldLabel(f)}
             {f.optional ? <span style={{ color: 'var(--color-text-faint)', fontWeight: 400 }}> · optional</span> : null}
           </span>
+          {f.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>{f.description}</span> : null}
           <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={choices?.(f)} onChange={(v) => set(f.key, v)} />
         </label>
       ))}

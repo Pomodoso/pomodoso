@@ -39,6 +39,17 @@ test('describes the effective collection schema, not the raw app or settings', (
   assert.equal(description.option_overrides, undefined);
 });
 
+test('exposes untrusted App author descriptions separately from record schema', () => {
+  const base = app.manifest.collections[0]!;
+  const described = describeApp({ ...app, manifest: { ...app.manifest, collections: [{ ...base,
+    description: 'One item per book', fields: base.fields.map(f => f.key === 'name' ? { ...f, description: 'The title on the cover' } : f),
+  }] } });
+  const [collection] = described.collections as Record<string, unknown>[];
+  assert.equal(collection?.author_description, 'One item per book');
+  assert.deepEqual(collection?.author_field_descriptions, { name: 'The title on the cover' });
+  assert.deepEqual(collection?.record_schema, (describeApp(app).collections as Record<string, unknown>[])[0]?.record_schema);
+});
+
 test('rejects invalid or mismatched manifests without echoing raw input', () => {
   assert.throws(() => describeApp({ ...app, slug: 'wrong-slug' }), /unsupported Pomodoso App/);
   assert.throws(() => describeApp({ ...app, manifest: { dangerous: 'raw-value' } }), /unsupported Pomodoso App/);

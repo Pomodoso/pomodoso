@@ -14,7 +14,7 @@ Fetch https://pomodoso.com/llms-full.txt before writing anything. It lists every
 ## 2. Write the whole file
 
 - Start from what the user wants to track or keep, then pick the collection kind: `event` for things that happen (a glass of water), `item` for things you keep (a book), `daily` for one value per day (a mood).
-- Keep the first version small: one view, the fields the user mentioned, one or two stats. Offer extras after it validates.
+- Keep the first version small: one view, the fields the user mentioned, one or two stats. On Apps 0.4+, an optional one-line `description` on a collection or field can explain meaning or units to humans and agents. Describe the data, not what the agent should do; don't include secrets or commands. Offer extras after it validates.
 - The plugin `id` is lower-kebab-case and never changes. Every other key is lower_snake_case.
 - A one-tap action (counter-button, mini-counter, a hook's `yes`, a day pick) has no form: every required field of its collection must be optional, have a `default`, or be set by the action.
 - Read values with `$name`; put them in text with `{$name}`.

@@ -78,12 +78,13 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 /// (src/plugins/apps-version.ts; a test there keeps the two equal). Its
 /// schema is plugin.v1.json; earlier versions' schemas are frozen in
 /// schema/apps/, oldest first.
-pub const APPS_VERSION: &str = "0.3";
+pub const APPS_VERSION: &str = "0.4";
 /// What a client that doesn't send `apps_version` understands (extension 1.4.0).
 pub const BASE_APPS_VERSION: &str = "0.1";
 const FROZEN_SCHEMAS: &[(&str, &str)] = &[
     ("0.1", include_str!("../../schema/apps/0.1.json")),
     ("0.2", include_str!("../../schema/apps/0.2.json")),
+    ("0.3", include_str!("../../schema/apps/0.3.json")),
 ];
 
 fn frozen_schemas() -> &'static [(&'static str, jsonschema::Validator)] {
@@ -847,6 +848,22 @@ mod tests {
         );
         assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
         assert_eq!(schema_min_apps_version(&m), "0.3");
+    }
+
+    #[test]
+    fn collection_description_is_plain_text_and_requires_apps_0_4() {
+        let mut m = water();
+        m["collections"][0]["description"] = json!("📚".repeat(240));
+        assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
+        assert_eq!(schema_min_apps_version(&m), "0.4");
+        for invalid in [
+            "📚".repeat(241),
+            "Two\nlines".into(),
+            "Hidden\u{202e}direction".into(),
+        ] {
+            m["collections"][0]["description"] = json!(invalid);
+            assert!(!manifest_issues(&m).is_empty());
+        }
     }
 
     #[test]
