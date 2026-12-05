@@ -1,9 +1,9 @@
 import { listAgentConnections, TokenApiClient } from '@pomodoso/api';
-import { agentLastUsed, agentTransportLabel, type AgentConnection } from '@pomodoso/types';
+import { agentLastUsed, agentTransportLabel, MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type AgentConnection } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,6 +30,16 @@ function Connections({ base, token }: { base: string; token: string }) {
   const { connections, error, refresh } = useAgentConnections(base, token);
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {process.env.EXPO_PUBLIC_MCP_LAUNCHED === 'true' && <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.name}>Connect your coding agent</Text>
+        <Text style={styles.hint}>Set up on your computer. Long-press the command to copy it, or open the guide for your client.</Text>
+        <Text selectable style={styles.command}>{MCP_STDIO_PAIR_COMMAND}</Text>
+        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(MCP_SETUP_GUIDE_URL).catch(() => {
+          Alert.alert('Couldn’t open the guide', MCP_SETUP_GUIDE_URL);
+        })} style={styles.refresh}>
+          <Text style={styles.name}>Setup guide ↗</Text>
+        </Pressable>
+      </View>}
       <Text style={styles.hint}>To manage or revoke connections, open Settings → Agents on the web or in the extension.</Text>
       <Pressable accessibilityRole="button" onPress={refresh} style={styles.refresh}>
         <Text style={styles.name}>Refresh</Text>
@@ -77,4 +87,5 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, gap: 6 },
   name: { color: colors.text, fontWeight: '600' },
   hint: { color: colors.textSecondary },
+  command: { color: colors.text, fontFamily: 'monospace', paddingVertical: 4 },
 });

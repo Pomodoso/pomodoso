@@ -3,7 +3,7 @@ import { listAgentConnections, revokeAgentConnection, TokenApiClient } from '@po
 import { AgentConnections } from '@pomodoso/ui';
 import type React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { DetectionRule, SoundSettings, SoundEvent, Entitlements } from '@pomodoso/types';
+import { MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type DetectionRule, type SoundSettings, type SoundEvent, type Entitlements } from '@pomodoso/types';
 import { playSound } from '../sounds';
 import type { TimerSettings } from './App';
 import {
@@ -176,7 +176,7 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
               onClick={() => setPage('account')}
             />
             {auth.session && entitlements.features.agents && (
-              <NavRow icon="◇" title="Agents" description="Manage agent access" onClick={() => setPage('agents')} />
+              <NavRow icon="◇" title="Agents" description={import.meta.env.VITE_MCP_LAUNCHED === 'true' ? 'Connect your coding agent' : 'Manage agent access'} onClick={() => setPage('agents')} />
             )}
           </NavGroup>
           <NavGroup>
@@ -959,6 +959,23 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
   );
 }
 
+function AgentSetupCard() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <section aria-label="Connect your coding agent" style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: 12, marginBottom: 14 }}>
+      <strong>Connect your coding agent</strong>
+      <p style={{ margin: '5px 0 9px' }}>Plan your day, update tasks and log focus from your MCP client. You choose the permissions.</p>
+      <code style={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{MCP_STDIO_PAIR_COMMAND}</code>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 9 }}>
+        <button type="button" className="btn btn-ghost" onClick={() => void navigator.clipboard.writeText(MCP_STDIO_PAIR_COMMAND).then(() => setCopied(true), () => setCopied(false))}>
+          {copied ? 'Copied' : 'Copy command'}
+        </button>
+        <a href={MCP_SETUP_GUIDE_URL} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>
+      </div>
+    </section>
+  );
+}
+
 function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boolean; onBack: () => void }) {
   const token = auth.session?.access_token;
   const actions = useMemo(() => {
@@ -974,7 +991,10 @@ function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boole
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <SubPageHeader title="Agents" onBack={onBack} />
       <div className="scroll-area" style={{ padding: 14, fontSize: 13 }}>
-        {auth.session && enabled && actions ? <AgentConnections key={auth.session.user.id} {...actions} />
+        {auth.session && enabled && actions ? <>
+          {import.meta.env.VITE_MCP_LAUNCHED === 'true' && <AgentSetupCard />}
+          <AgentConnections key={auth.session.user.id} {...actions} />
+        </>
           : <p>Agent connections aren't available for this account.</p>}
       </div>
     </div>
