@@ -64,6 +64,24 @@ test('prompts do not fetch data and resource prefetch cannot spend the report qu
   assert.deepEqual(requests, ['/agent/v1/today', `/agent/v1/tasks/${TASK}`]);
 });
 
+test('meeting tools expose absolute logs and preserve a separate tracking update', async t => {
+  const revision = '2026-03-05T05:10:00Z';
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
+    return Response.json({ ok: true });
+  });
+  await session.call('list_meetings', { date: '2026-03-05' });
+  await session.call('log_meeting', { meeting_id: TASK, minutes: 25, expected_updated_at: revision });
+  await session.call('set_meeting_tracking', { meeting_id: TASK, mode: 'off', expected_updated_at: revision });
+  assert.equal((await session.call('list_meetings', { after_id: TASK })).isError, true);
+  assert.deepEqual(requests, [
+    ['GET', '/agent/v1/meetings', undefined],
+    ['PATCH', `/agent/v1/meetings/${TASK}`, { action: 'log', minutes: 25, expected_updated_at: revision }],
+    ['PATCH', `/agent/v1/meetings/${TASK}`, { action: 'set_tracking', mode: 'off', expected_updated_at: revision }],
+  ]);
+});
+
 test('Today and Pending are read-only task views with bounded filters', async t => {
   const requests: string[] = [];
   const session = await connected(t, async (input, init) => {
