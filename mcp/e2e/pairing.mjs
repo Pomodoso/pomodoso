@@ -108,6 +108,7 @@ try {
   const input = page.getByLabel('Verification code from your MCP client');
   await input.fill(code === '000000000000' ? '111111111111' : '000000000000');
   await page.getByLabel('Read tasks, projects and workspaces').check();
+  await page.getByLabel('Log focus time, run agent-only work spans and delete time entries').check();
   assert.equal(await approve.isDisabled(), true, 'Consent must be explicit');
   await page.getByLabel('I agree to sync eligible Pomodoso data', { exact: false }).check();
   await approve.click();
@@ -123,7 +124,7 @@ try {
   const result = await client.callTool({ name: 'whoami', arguments: {} });
   assert.equal(result.isError, undefined);
   assert.equal(result.structuredContent?.user_id, user.id);
-  assert.deepEqual(result.structuredContent?.scopes, ['tasks:read']);
+  assert.deepEqual(result.structuredContent?.scopes, ['tasks:read', 'time:write']);
   assert.equal(result.structuredContent?.uses_per_day, 10);
   const workspaces = await client.callTool({ name: 'list_workspaces', arguments: {} });
   assert.equal(workspaces.isError, undefined);
@@ -131,12 +132,66 @@ try {
   assert.equal(denied.isError, true);
   assert.match(denied.content[0].text, /403/);
 
-  const revoke = await fetch(`${api}/agents/${result.structuredContent.agent_id}`, { method: 'DELETE', headers: { authorization: `Bearer ${humanToken}` } });
+  const device = randomUUID();
+  const workspace = randomUUID();
+  const task = randomUUID();
+  const sessionId = randomUUID();
+  const headers = { authorization: `Bearer ${humanToken}`, 'x-pomodoso-device': device };
+  const pushed = await fetch(`${api}/sync/push`, {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ entities: [
+      { table: 'workspace', id: workspace, data: { name: 'Local QA' } },
+      { table: 'task', id: task, data: { workspace_id: workspace, title: 'Local QA task' } },
+    ] }),
+  });
+  assert.equal(pushed.status, 200);
+  assert.deepEqual(await pushed.json(), { accepted: 2 });
+  const call = async (name, args) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+  const pull = async (since) => {
+    const query = new URLSearchParams({ time_tombstones: 'true', ...(since ? { since } : {}) });
+    const response = await fetch(`${api}/sync/pull?${query}`, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const start = { task_id: task, id: sessionId };
+  const opened = await call('start_work', start);
+  assert.equal(opened.status, 'active');
+  assert.deepEqual(await call('start_work', start), opened);
+  const duringWork = await pull();
+  assert.ok(!duringWork.entities.some(e => e.id === sessionId));
+  await call('heartbeat_work', { session_id: sessionId });
+  const stop = { session_id: sessionId, seconds: 72 };
+  const closed = await call('stop_work', stop);
+  assert.equal(closed.status, 'completed');
+  assert.equal(closed.duration_seconds, 72);
+  assert.deepEqual(await call('stop_work', stop), closed);
+  const afterWork = await pull(duringWork.server_time);
+  const entry = afterWork.entities.find(e => e.id === sessionId);
+  assert.equal(entry?.table, 'pomodoro_session');
+  assert.equal(entry.data.mode, 'stopwatch');
+  assert.equal(entry.data.duration_seconds, 72);
+  await call('delete_time_entry', { task_id: task, entry_id: sessionId });
+  const afterDelete = await pull(afterWork.server_time);
+  assert.ok(afterDelete.entities.find(e => e.id === sessionId)?.deleted_at);
+
+  const revoke = await fetch(`${api}/agents/${result.structuredContent.agent_id}`, { method: 'DELETE', headers });
   assert.equal(revoke.status, 204);
   const revoked = await client.callTool({ name: 'whoami', arguments: {} });
   assert.equal(revoked.isError, true);
   assert.match(revoked.content[0].text, /401/);
-  console.log('Chrome approval → Rust/PostgreSQL redemption → bundled stdio → scoped tool → revocation: OK');
+  const draining = await pull();
+  assert.ok(draining.entities.find(e => e.id === sessionId)?.deleted_at);
+  const ack = await fetch(`${api}/agents/sync/drain`, {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ device_id: device, receipt: draining.drain_receipt }),
+  });
+  assert.equal(ack.status, 204);
+  assert.equal((await fetch(`${api}/sync/pull`, { headers })).status, 403);
+  console.log('Chrome approval → Rust/PostgreSQL → stdio work span → sync/tombstone → revoke and drain: OK');
 } finally {
   await client?.close();
   await browser?.close();
