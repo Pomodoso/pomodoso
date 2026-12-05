@@ -14,6 +14,7 @@ export { didYouMean, formatPath, type PluginIssue } from './issues.ts';
 export * from './manifest.ts';
 export { applyMigration, type MigrationResult } from './migrate.ts';
 export { parsePluginFile, validatePluginData, type PluginParseResult } from './parse.ts';
+export { prepareRecordData, type PreparedRecordData, type RecordLink } from './record-write.ts';
 export { addDays, localDayOf } from './dates.ts';
 export { EMPTY_PROMPT_STATE, breakKey, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptHooks, type PromptCandidate, type PromptHook, type PromptState } from './prompts.ts';
 export { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData, rowsFromExport, toEngineRecord, type PluginRecordRow, type PluginRow } from './rows.ts';
