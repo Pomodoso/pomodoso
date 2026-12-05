@@ -174,9 +174,7 @@
           },
           "description": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 240,
-            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,240}$"
           },
           "title_field": {
             "type": "string",
@@ -220,9 +218,7 @@
                 },
                 "description": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 240,
-                  "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,240}$"
                 },
                 "optional": {
                   "type": "boolean"

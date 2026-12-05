@@ -851,6 +851,22 @@ mod tests {
     }
 
     #[test]
+    fn collection_description_is_plain_text_and_requires_apps_0_4() {
+        let mut m = water();
+        m["collections"][0]["description"] = json!("📚".repeat(240));
+        assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
+        assert_eq!(schema_min_apps_version(&m), "0.4");
+        for invalid in [
+            "📚".repeat(241),
+            "Two\nlines".into(),
+            "Hidden\u{202e}direction".into(),
+        ] {
+            m["collections"][0]["description"] = json!(invalid);
+            assert!(!manifest_issues(&m).is_empty());
+        }
+    }
+
+    #[test]
     fn a_client_that_doesnt_say_is_the_base_apps_version() {
         assert_eq!(client_apps_version(None), "0.1");
         assert_eq!(client_apps_version(Some("garbage")), "0.1");

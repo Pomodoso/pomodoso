@@ -2,6 +2,8 @@
 
 ## v1.4.5 (In progress)
 
+- **Apps 0.4:** add plain-text collection and field descriptions to explain what to enter. Forms and connected agents can read them; they never run actions.
+
 ### Today
 
 - **Challenges inside Habits** — On Today, challenges are a folding group under the habits, like Done. They start folded, and open by themselves when a run needs you to keep going or start over.

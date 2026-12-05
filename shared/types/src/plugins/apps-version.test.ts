@@ -82,7 +82,8 @@ test('plain-text collection and field descriptions require Apps 0.4 independentl
     assert.ok(parsed.ok);
     assert.equal(requiredAppsVersion(parsed.manifest), '0.4');
     assert.equal(old(data), false);
-    for (const description of ['first\nsecond', 'a'.repeat(241), '']) {
+    assert.equal(validatePluginData({ ...data, collections: [{ ...collection, description: '📚'.repeat(240) }] }).ok, true);
+    for (const description of ['first\nsecond', '📚'.repeat(241), '', 'hidden\u202edirection', 'newline\u2028separator']) {
       assert.equal(validatePluginData({ ...data, collections: [{ ...collection, description }] }).ok, false);
     }
   }
