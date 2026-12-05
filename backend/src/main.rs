@@ -88,6 +88,7 @@ async fn main() -> anyhow::Result<()> {
 
     let auth = axum_middleware::from_fn_with_state(state.clone(), middleware::auth::require_auth);
 
+    let span_expiry_pool = state.config.agents_enabled.then(|| state.pool.clone());
     let agents = if state.config.agents_enabled {
         routes::agents::router(state.clone())
     } else {
@@ -268,6 +269,9 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("listening on {addr}");
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    if let Some(pool) = span_expiry_pool {
+        tokio::spawn(routes::agent_time::work::run_expiry(pool));
+    }
     axum::serve(listener, app).await?;
 
     Ok(())

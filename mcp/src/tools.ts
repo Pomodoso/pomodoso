@@ -197,6 +197,19 @@ export function createPomodosoServer(api: AgentApi): McpServer {
     inputSchema: { task_id: uuid, expected_updated_at: timestamp, date: z.iso.date().nullable() },
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/schedule`), input)));
 
+  server.registerTool('start_work', {
+    description: 'Open one agent-only work span on an owned task. Does not change the task status or start a human timer. Generate a UUID and reuse it only to retry. Metered.',
+    inputSchema: { task_id: uuid, id: uuid }, annotations: { ...write, idempotentHint: true },
+  }, ({ task_id, id }) => call(api.request('POST', path(`tasks/${task_id}/work`), { id })));
+  server.registerTool('stop_work', {
+    description: 'Close this connection’s agent work span and record one stopwatch focus entry. Supply measured seconds if known, otherwise use elapsed time. Metered.',
+    inputSchema: { session_id: uuid, seconds: z.number().int().min(1).max(86400).optional() }, annotations: { ...write, idempotentHint: true },
+  }, ({ session_id, seconds }) => call(api.request('POST', path(`work/${session_id}/stop`), { duration_seconds: seconds })));
+  server.registerTool('heartbeat_work', {
+    description: 'Confirm that this connection is still working. An idle span closes at the last confirmed heartbeat after four hours. Unmetered; does not add a focus increment.',
+    inputSchema: { session_id: uuid }, annotations: write,
+  }, ({ session_id }) => call(api.request('POST', path(`work/${session_id}/heartbeat`))));
+
   server.registerTool('log_time', {
     description: 'Append one completed stopwatch focus increment. Send minutes OR seconds (not a running total). Generate a new UUID per increment and reuse it only for retries.', annotations: write,
     inputSchema: z.object({ task_id: uuid, id: uuid, minutes: z.number().min(1 / 60).max(1440).optional(),

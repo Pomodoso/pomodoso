@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH t AS (SELECT clock_timestamp() AS now) UPDATE pomodoro_session s\n        SET status=CASE WHEN s.work_heartbeat_at >= s.started_at + interval '1 second' THEN 'completed' ELSE 'cancelled' END,\n            ended_at=s.work_heartbeat_at,actual_duration_seconds=GREATEST(0, floor(EXTRACT(EPOCH FROM (s.work_heartbeat_at-s.started_at)))::integer),\n            synced_at=t.now,updated_at=t.now\n        FROM workspace w,t WHERE s.workspace_id=w.id AND w.owner_id=$1 AND s.status='active' AND s.deleted_at IS NULL\n          AND s.work_agent_id IS NOT NULL AND (($2::uuid IS NOT NULL AND s.work_agent_id=$2)\n             OR ($2 IS NULL AND (s.work_heartbeat_at <= t.now - interval '4 hours' OR s.started_at <= t.now - interval '24 hours')))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68b4408f8aac54bd39c5052704646d30fde33861b20d5606256a47b39f2afb12"
+}

@@ -6,7 +6,7 @@ mod agent_meetings;
 mod agent_reports;
 mod agent_sync;
 mod agent_tasks;
-mod agent_time;
+pub(crate) mod agent_time;
 mod agent_today;
 mod agent_tools;
 pub mod agents;

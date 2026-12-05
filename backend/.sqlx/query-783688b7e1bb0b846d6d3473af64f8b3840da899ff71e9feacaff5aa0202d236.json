@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,\n                  actual_duration_seconds, kind, status, device_id, updated_at, deleted_at\n           FROM pomodoro_session\n           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)\n             AND ($3::boolean OR deleted_at IS NULL)",
+  "query": "SELECT id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,\n                  actual_duration_seconds, kind, status, device_id, updated_at, deleted_at\n           FROM pomodoro_session\n           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)\n             AND (work_agent_id IS NULL OR status NOT IN ('active', 'cancelled'))\n             AND ($3::boolean OR deleted_at IS NULL)",
   "describe": {
     "columns": [
       {
@@ -92,5 +92,5 @@
       true
     ]
   },
-  "hash": "93f32d816a2082b66909178fa9d78831a7f24491dc681f74caf38710b91d7680"
+  "hash": "783688b7e1bb0b846d6d3473af64f8b3840da899ff71e9feacaff5aa0202d236"
 }
