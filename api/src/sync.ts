@@ -134,13 +134,37 @@ export async function pullEntities(
   since?: ISOTimestamp,
   deviceId?: UUID,
   timeTombstones = false,
+  signal?: AbortSignal,
 ): Promise<PullResponse> {
   const params = new URLSearchParams();
   if (since) params.set('since', since);
   if (timeTombstones) params.set('time_tombstones', 'true');
   const qs = params.toString();
   const path = `/sync/pull${qs ? `?${qs}` : ''}`;
-  return deviceId
-    ? client.fetch<PullResponse>(path, { method: 'GET', headers: { 'x-pomodoso-device': deviceId } })
-    : client.get<PullResponse>(path);
+  if (!deviceId && !signal) return client.get<PullResponse>(path);
+  return client.fetch<PullResponse>(path, {
+    method: 'GET', ...(deviceId ? { headers: { 'x-pomodoso-device': deviceId } } : {}),
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/** A final pull always takes a full snapshot. Bound the network and JSON
+ * decode before handing it to storage: some runtimes leave a partial-body
+ * read pending after the connection drops. Late results cannot be applied. */
+export async function pullFinalEntities(
+  client: IApiClient, deviceId: UUID, timeoutMs = 60_000,
+): Promise<PullResponse> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('The final sync download timed out. Try again.'));
+        controller.abort();
+      }, timeoutMs);
+    });
+    return await Promise.race([pullEntities(client, undefined, deviceId, true, controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

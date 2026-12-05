@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { admitAgentSync, hasReplaceableSyncContent, pullEntities, pushEntities, syncWithEpochRecovery } from './sync.ts';
+import { admitAgentSync, hasReplaceableSyncContent, pullEntities, pullFinalEntities, pushEntities, syncWithEpochRecovery } from './sync.ts';
 import { ApiError } from './error.ts';
 
 const DEVICE = '00000000-0000-4000-8000-000000000001';
@@ -55,6 +55,32 @@ test('never acknowledges a failed final pull, then acknowledges only after a suc
     ['GET', '/agents/sync'], ['persist'],
     ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT }],
   ]);
+});
+
+test('a stalled final body aborts and cannot persist or acknowledge a late response', async () => {
+  const { calls, client } = fixture('draining');
+  const snapshot = { entities: [], drain_receipt: RECEIPT, server_time: '2026-03-05T00:00:00Z' };
+  let finish;
+  let signal;
+  client.fetch = (path, options) => {
+    calls.push([options.method, path, options.headers]);
+    signal = options.signal;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const persist = async () => {
+    const result = await pullFinalEntities(client, DEVICE, 10);
+    calls.push(['persist']);
+    return result;
+  };
+  await assert.rejects(admitAgentSync(client, DEVICE, persist), /download timed out/);
+  assert.equal(signal.aborted, true);
+  finish(snapshot); // Some runtimes ignore transport abort after receiving headers.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['GET', '/agents/sync'], ['GET', '/sync/pull?time_tombstones=true', { 'x-pomodoso-device': DEVICE }]]);
+  client.fetch = async () => snapshot;
+  assert.equal(await admitAgentSync(client, DEVICE, persist), false);
+  assert.deepEqual(calls.slice(2), [['GET', '/agents/sync'], ['persist'],
+    ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT }]]);
 });
 
 test('returns no replacement for empty accounts, metadata, tombstones, or a drain', () => {

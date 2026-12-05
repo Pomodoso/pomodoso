@@ -1,4 +1,4 @@
-import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities as pullSyncEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
+import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities as pullSyncEntities, pullFinalEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
 import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
@@ -640,7 +640,7 @@ async function pull(
 ): Promise<PullResponse> {
   const sinceRow = await db.settings.get(SYNC_LAST_PULL_KEY);
   const since = limited?.full ? undefined : readPullCursor(sinceRow?.value as string | undefined, scope);
-  const response = await pullEntities(client, since, limited?.deviceId);
+  const response = limited?.full ? await pullFinalEntities(client, limited.deviceId) : await pullEntities(client, since, limited?.deviceId);
   if (limited) {
     const { data: { session } } = await getExtensionSupabase().auth.getSession();
     if (!session || pullScope(session.user.id, limited.apiUrl) !== scope) throw new Error('The active sync account changed.');

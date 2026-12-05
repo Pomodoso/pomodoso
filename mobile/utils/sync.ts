@@ -1,6 +1,6 @@
 import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
 import { challengeStartedAtForPush, challengeStartedAtFromPull, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, readSyncEpoch, settingId, SYNC_EPOCH_KEY, writeExtra, writePullCursor, writeSyncEpoch, type SyncMode } from '@pomodoso/types';
-import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities as pullSyncEntities, pushEntities, switchAgentSyncDevice, syncWithEpochRecovery, TokenApiClient, withSyncEpoch } from '@pomodoso/api';
+import { admitAgentSync, getAgentSyncState, hasReplaceableSyncContent, pullEntities as pullSyncEntities, pullFinalEntities, pushEntities, switchAgentSyncDevice, syncWithEpochRecovery, TokenApiClient, withSyncEpoch } from '@pomodoso/api';
 import { and, asc, eq, inArray, isNull, not, or, lt, isNotNull } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
@@ -616,7 +616,7 @@ async function pull(client: IApiClient, scope: string, epoch: number, deviceId?:
   // incremental pull would never bring back apps saved before the upgrade.
   const appsPulled = getSetting(APPS_FULL_PULL_KEY) === scope;
   const since = appsPulled && !full ? readPullCursor(getSetting(SYNC_LAST_PULL_KEY), scope) : undefined;
-  const response = await pullEntities(client, since, deviceId);
+  const response = full && deviceId ? await pullFinalEntities(client, deviceId) : await pullEntities(client, since, deviceId);
   if (deviceId) {
     const { data: { session } } = await getMobileSupabase().auth.getSession();
     if (!session || !API_URL || pullScope(session.user.id, API_URL) !== scope) throw new Error('The active sync account changed.');
