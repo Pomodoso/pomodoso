@@ -15,6 +15,8 @@ export default function Mcp() {
             <h2 id="mcp-remote-title" className="text-lg font-bold text-white">Remote connection</h2>
             <p className="mt-2 text-sm text-neutral-300">In a client that supports Streamable HTTP and OAuth, add this server URL. Sign in to Pomodoso and approve the permissions you want to grant.</p>
             <code className="mt-3 block select-all break-all rounded bg-neutral-950 p-3 text-sm text-orange-300">{MCP_REMOTE_URL}</code>
+            <p className="mt-3 text-sm text-neutral-300">In Claude Code, run:</p>
+            <pre className="mt-2 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`}</code></pre>
           </section>
           <section aria-labelledby="mcp-stdio-title" className="min-w-0 rounded-xl border border-neutral-700 bg-neutral-900 p-5">
             <h2 id="mcp-stdio-title" className="text-lg font-bold text-white">Local connection (stdio)</h2>
@@ -23,9 +25,25 @@ export default function Mcp() {
             <p className="mt-3 text-sm text-neutral-300">Configure the client to run <code>npx</code> with arguments <code>-y</code> and <code>@pomodoso/mcp</code>.</p>
           </section>
         </div>
+        <section aria-labelledby="mcp-skills-title" className="mt-8">
+          <h2 id="mcp-skills-title" className="text-lg font-bold text-white">Optional: install the Claude Code skills</h2>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-300">The Claude Code plugin includes skills for using Pomodoso and authoring App YAML. The HTTP URL or npm pairing command alone connects the tools but does not install skills into your client. Inside Claude Code:</p>
+          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso'}</code></pre>
+          <p className="mt-3 text-sm text-neutral-300">Then pair the plugin’s stdio profile in your terminal. Use either the plugin or a manually added server entry, not both:</p>
+          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code'}</code></pre>
+          <p className="mt-2 text-sm text-neutral-300">If you connected manually, including Claude Code over HTTP, you can import the <a className="text-orange-400 hover:underline" href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills">skills</a> separately in clients that support them.</p>
+        </section>
+        <section aria-labelledby="mcp-examples-title" className="mt-8">
+          <h2 id="mcp-examples-title" className="text-lg font-bold text-white">What to ask your agent</h2>
+          <ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-neutral-300">
+            <li>“Show my priorities in Pomodoso and suggest a plan. Don’t move any tasks yet.”</li>
+            <li>“Find API-42, log my last nine minutes, and add this handoff note.”</li>
+            <li>“Give me a weekly report. Include my reading App if I granted access.”</li>
+          </ul>
+        </section>
         <section aria-labelledby="mcp-limit-title" className="mt-8">
           <h2 id="mcp-limit-title" className="text-lg font-bold text-white">Limits and permissions</h2>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Free accounts have {MCP_FREE_LIMIT} metered uses per day, shared across every connected agent. Writes and reports count; ordinary reads don’t. Free agent sync requires your consent and covers one Pomodoso device. <Link to="/pricing" className="text-orange-400 hover:underline">Pro and Founder Lifetime</Link> have unlimited MCP uses.</p>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Free accounts have {MCP_FREE_LIMIT} metered uses per day, shared across every connected agent. Changes, reports and App computed values count; ordinary reads and work heartbeats don’t. Free agent sync requires your consent and covers one Pomodoso device. <Link to="/pricing" className="text-orange-400 hover:underline">Pro and Founder Lifetime</Link> have unlimited MCP uses.</p>
           <p className="mt-2 text-sm leading-relaxed text-neutral-300">Only grant the scopes a client needs. You can revoke a connection from Settings → Agents.</p>
         </section>
       </>}

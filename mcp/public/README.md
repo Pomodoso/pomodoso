@@ -1,6 +1,6 @@
 # Pomodoso MCP
 
-Connect an MCP client to the Pomodoso account you approve. Agents can manage tasks, log focus in increments, read focus history, and update habit progress within the permissions you grant. Free accounts get 10 metered uses per day across all connections; Pro and Founder Lifetime are unlimited. Ordinary reads and successful idempotent retries are not metered.
+Connect an MCP client to the Pomodoso account you approve. Agents can manage tasks, log focus in increments, read focus history, and update habit progress within the permissions you grant. Free accounts get 10 metered uses per day across all connections; Pro and Founder Lifetime are unlimited. Changes, reports and App computed values are metered. Ordinary reads, work heartbeats and successful no-op retries are not.
 
 ## Remote HTTP
 
@@ -20,10 +20,11 @@ npx -y @pomodoso/mcp connect --name "My MCP client"
 
 Open the printed URL and enter the verification code. Configure the client with `npx` as the executable and `-y @pomodoso/mcp` as its arguments. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt. To keep accounts separate, pass the same `--profile NAME` to `connect` and to the client.
 
-For the Claude Code plugin, install `pomodoso` from the `Pomodoso/pomodoso-mcp` marketplace:
+To install the Claude Code plugin and both skills, run these commands **inside Claude Code**:
 
 ```text
-/plugin install pomodoso --marketplace Pomodoso/pomodoso-mcp
+/plugin marketplace add Pomodoso/pomodoso-mcp
+/plugin install pomodoso@pomodoso
 ```
 
 Then pair using its `claude-code` profile:
@@ -33,6 +34,14 @@ npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code
 ```
 
 The marketplace plugin uses stdio. If you already configured the remote server in Claude Code, use one of the two configurations, not both under the same name.
+
+## Try it
+
+- “Use Pomodoso to show my open priorities and suggest a plan. Don't change anything.”
+- “Find API-42, log the last nine minutes, and add this handoff note: retry logic is ready for review.”
+- “Show my weekly report. Include report lines from my reading App if I granted access.”
+
+The Claude Code **plugin** includes `pomodoso` (use the tools) and `pomodoso-plugin` (write App YAML). Adding the HTTP URL or running `npx … connect` alone connects the tools but does not install a client skill. If your client supports skills and you connected manually, import the desired skill from this repo’s [`skills/`](./skills/) directory, following that client’s instructions.
 
 ## Manage access
 

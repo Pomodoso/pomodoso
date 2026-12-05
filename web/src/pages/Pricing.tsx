@@ -155,7 +155,7 @@ export default function Pricing() {
               <div><dt className="font-semibold text-white">Free</dt><dd>{MCP_FREE_LIMIT} metered uses per day, shared across the account. Cloud sync for the agent and one device, with your consent.</dd></div>
               <div><dt className="font-semibold text-white">Pro and Founder Lifetime</dt><dd>Unlimited MCP uses and multi-device sync.</dd></div>
             </dl>
-            <p className="mt-3 text-sm text-neutral-400">Writes and reports count towards the daily limit. Ordinary reads don’t. <Link to="/mcp" className="text-orange-400 hover:underline">See how to connect</Link>.</p>
+            <p className="mt-3 text-sm text-neutral-400">Changes, reports and App computed values count towards the daily limit. Ordinary reads and work heartbeats don’t. <Link to="/mcp" className="text-orange-400 hover:underline">See how to connect</Link>.</p>
           </section>
         )}
         <p className="text-xs text-neutral-500 text-center">
