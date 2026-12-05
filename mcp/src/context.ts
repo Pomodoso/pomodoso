@@ -37,7 +37,7 @@ function idValue(value: unknown): string {
 
 export function registerContext(server: McpServer, api: AgentApi) {
   const json = { mimeType: 'application/json' };
-  server.registerResource('today', 'pomodoso://today', { ...json, description: 'Current account-local task board. Requires tasks:read.' },
+  server.registerResource('today', 'pomodoso://today', { ...json, description: 'Current account-local task board. Requires tasks:read. May also include habits, meetings, focus entries, totals and live timer status according to the connection’s permissions and sync mode.' },
     uri => resource(uri, () => api.request('GET', '/agent/v1/today')));
   server.registerResource('task', new ResourceTemplate('pomodoso://task/{id}', { list: undefined }),
     { ...json, description: 'One task. Requires tasks:read.' },

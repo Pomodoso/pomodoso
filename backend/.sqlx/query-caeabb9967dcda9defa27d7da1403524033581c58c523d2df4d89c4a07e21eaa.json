@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT hl.habit_id, hl.date, hl.value FROM habit_log hl JOIN habit h ON h.id = hl.habit_id\n             WHERE h.user_id = $1 AND h.id = ANY($2) AND hl.date BETWEEN $3 AND $4",
+  "query": "SELECT hl.habit_id, hl.date, hl.value FROM habit_log hl JOIN habit h ON h.id = hl.habit_id\n             WHERE h.user_id = $1 AND hl.user_id = h.user_id AND h.id = ANY($2) AND hl.date BETWEEN $3 AND $4",
   "describe": {
     "columns": [
       {
@@ -33,5 +33,5 @@
       false
     ]
   },
-  "hash": "1673f47d95970093213af91ac6eb1bd707ac1775435de20c2045f4c062e5e47f"
+  "hash": "caeabb9967dcda9defa27d7da1403524033581c58c523d2df4d89c4a07e21eaa"
 }

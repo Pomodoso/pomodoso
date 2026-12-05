@@ -71,7 +71,7 @@ async fn list_habits(
         r#"SELECT h.id, h.name, h.kind, h.icon, h.target_count, h.frequency, h.frequency_days,
                   h.extra, h.extra ->> 'unit' AS "unit?", hl.value AS "value?",
                   hl.completed_at AS "completed_at?", hl.updated_at AS "log_revision?"
-           FROM habit h LEFT JOIN habit_log hl ON hl.habit_id = h.id AND hl.date = $2
+           FROM habit h LEFT JOIN habit_log hl ON hl.habit_id = h.id AND hl.user_id = h.user_id AND hl.date = $2
            WHERE h.user_id = $1 AND h.deleted_at IS NULL
              AND CASE WHEN jsonb_typeof(h.extra -> 'archivedAt') = 'string' THEN h.extra ->> 'archivedAt' = '' ELSE true END
              AND ($3::uuid IS NULL OR h.id > $3)
@@ -90,7 +90,7 @@ async fn list_habits(
         let since = date - Duration::days(MAX_LOOKBACK_DAYS);
         for entry in sqlx::query!(
             "SELECT hl.habit_id, hl.date, hl.value FROM habit_log hl JOIN habit h ON h.id = hl.habit_id
-             WHERE h.user_id = $1 AND h.id = ANY($2) AND hl.date BETWEEN $3 AND $4",
+             WHERE h.user_id = $1 AND hl.user_id = h.user_id AND h.id = ANY($2) AND hl.date BETWEEN $3 AND $4",
             agent.user_id, &ids, since, date,
         ).fetch_all(&mut *tx).await? {
             progress_logs.entry(entry.habit_id).or_default().insert(entry.date, entry.value);
@@ -142,9 +142,9 @@ struct Log {
     updated_at: Option<DateTime<Utc>>,
 }
 
-fn done(kind: &str, target: Option<i32>, value: i32, completed: bool) -> bool {
+pub(super) fn done(kind: &str, target: Option<i32>, value: i32, completed: bool) -> bool {
     if kind == "counter" {
-        target.is_some_and(|target| value >= target)
+        value >= target.unwrap_or(1)
     } else {
         completed
     }

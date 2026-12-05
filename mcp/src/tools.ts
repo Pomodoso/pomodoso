@@ -100,13 +100,13 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ app_id, keys }) => call(api.request('GET', path(`apps/${app_id}/values`, { keys: keys.join(',') }))));
 
   server.registerTool('get_today', {
-    description: 'Read Today tasks and priorities in saved order, plus tasks resolved on the selected account-local day. Past dates show completions, not historical board positions.',
+    description: 'Read Today tasks and priorities in saved order. The current snapshot can also include due habits, focus entries and day totals with their respective grants. Meeting reads may use the selected date. Live timer status requires time:read and full sync. For past focus, use history or a report; past dates do not reconstruct board positions.',
     annotations: readOnly,
     inputSchema: { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize },
   }, input => call(api.request('GET', path('today', input))));
 
   server.registerTool('get_pending', {
-    description: 'Read open priorities and Today tasks, scheduled tasks now due outside Today, and a count of all open backlog tasks. This does not move scheduled tasks.',
+    description: 'Read open priorities and Today tasks, due scheduled tasks, backlog count, and due unfinished habits if habits:read is granted. This does not move scheduled tasks.',
     annotations: readOnly,
     inputSchema: { workspace_id: uuid.optional(), limit: pageSize },
   }, input => call(api.request('GET', path('pending', input))));
