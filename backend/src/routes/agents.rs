@@ -90,6 +90,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(super::agent_apps::router())
         .merge(super::agent_context::router())
         .merge(super::agent_habits::router())
+        .merge(super::agent_meetings::router())
         .merge(super::agent_reports::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
@@ -882,6 +883,7 @@ mod tests {
         )
         .await;
         check_app_discovery(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
+        check_meetings(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
@@ -1347,6 +1349,129 @@ mod tests {
             .add_header("authorization", &token)
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
+    }
+
+    async fn check_meetings(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        other: Uuid,
+        agent: Uuid,
+        token: &str,
+    ) {
+        use serde_json::{json, Value};
+        let own: Uuid = sqlx::query_scalar(
+            "SELECT id FROM workspace WHERE owner_id=$1 AND deleted_at IS NULL LIMIT 1",
+        )
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let foreign: Uuid = sqlx::query_scalar(
+            "SELECT id FROM workspace WHERE owner_id=$1 AND deleted_at IS NULL LIMIT 1",
+        )
+        .bind(other)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let mut ids = [Uuid::new_v4(), Uuid::new_v4()];
+        ids.sort();
+        let other_id = Uuid::new_v4();
+        let deleted = Uuid::new_v4();
+        for (id, ws, removed) in [
+            (ids[0], own, false),
+            (ids[1], own, false),
+            (other_id, foreign, false),
+            (deleted, own, true),
+        ] {
+            sqlx::query("INSERT INTO meeting (id,workspace_id,title,time,duration_minutes,google_event_id,extra,deleted_at)
+                VALUES ($1,$2,'Fixture','2025-02-02T03:00:00Z',25,'private-identifier','{\"notes\":\"private-note\"}',CASE WHEN $3 THEN now() END)")
+                .bind(id).bind(ws).bind(removed).execute(pool).await.unwrap();
+        }
+        let list = "/agent/v1/meetings?date=2025-02-01";
+        server
+            .get(list)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        let first = server
+            .get(&format!("{list}&limit=1"))
+            .add_header("authorization", token)
+            .await;
+        first.assert_status_ok();
+        let first = first.json::<Value>();
+        assert_eq!(first["timezone"], "America/Los_Angeles");
+        assert_eq!(first["meetings"][0]["id"], json!(ids[0]));
+        assert!(!first.to_string().contains("private-"));
+        let next = server
+            .get(&format!(
+                "{list}&after_time=2025-02-02T03:00:00Z&after_id={}",
+                ids[0]
+            ))
+            .add_header("authorization", token)
+            .await;
+        next.assert_status_ok();
+        assert_eq!(next.json::<Value>()["meetings"][0]["id"], json!(ids[1]));
+        let path = format!("/agent/v1/meetings/{}", ids[0]);
+        let request =
+            json!({"action":"log","expected_updated_at":first["meetings"][0]["updated_at"]});
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&request)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'meetings:write') WHERE id=$1 AND user_id=$2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        for id in [other_id, deleted] {
+            server
+                .patch(&format!("/agent/v1/meetings/{id}"))
+                .add_header("authorization", token)
+                .json(&request)
+                .await
+                .assert_status_not_found();
+        }
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&request)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 2 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+            .bind(user).execute(pool).await.unwrap();
+        let log = server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&request)
+            .await;
+        log.assert_status_ok();
+        let log = log.json::<Value>();
+        assert_eq!(log["meeting"]["logged_minutes"], 25);
+        let stale = json!({"action":"set_tracking","mode":"off","expected_updated_at":first["meetings"][0]["updated_at"]});
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&stale)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let tracking = json!({"action":"set_tracking","mode":"off","expected_updated_at":log["meeting"]["updated_at"]});
+        let tracked = server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&tracking)
+            .await;
+        tracked.assert_status_ok();
+        let tracked = tracked.json::<Value>();
+        assert_eq!(tracked["meeting"]["track_mode"], "off");
+        assert_eq!(tracked["meeting"]["logged_minutes"], 25);
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&request)
+            .await
+            .assert_json(&tracked);
     }
 
     async fn check_app_discovery(

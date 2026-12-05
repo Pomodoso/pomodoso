@@ -91,6 +91,24 @@ export function createPomodosoServer(api: AgentApi): McpServer {
     annotations: readOnly, inputSchema: reportInput,
   }, input => call(api.request('GET', path('reports/weekly', input))));
 
+  server.registerTool('list_meetings', {
+    description: 'List synced meetings on an account-local date. Does not connect to Calendar. Pass both next cursor fields to continue.', annotations: readOnly,
+    inputSchema: z.object({ workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize,
+      after_time: timestamp.optional(), after_id: uuid.optional() }).refine(q => (q.after_time === undefined) === (q.after_id === undefined), 'Provide both cursor fields'),
+  }, input => call(api.request('GET', path('meetings', input))));
+
+  server.registerTool('log_meeting', {
+    description: 'Set absolute logged minutes for a synced meeting. With no minutes, keep the already logged value or use the scheduled duration. Requires the latest meeting revision; does not drive the timer.',
+    inputSchema: { meeting_id: uuid, expected_updated_at: timestamp, minutes: z.number().int().min(1).max(1440).optional() },
+    annotations: { idempotentHint: true },
+  }, ({ meeting_id, ...input }) => call(api.request('PATCH', path(`meetings/${meeting_id}`), { action: 'log', ...input })));
+
+  server.registerTool('set_meeting_tracking', {
+    description: 'Set tracking for one synced meeting row to once, always or off. Does not modify Google Calendar or future events remotely.',
+    inputSchema: { meeting_id: uuid, expected_updated_at: timestamp, mode: z.enum(['once', 'always', 'off']) },
+    annotations: { idempotentHint: true },
+  }, ({ meeting_id, ...input }) => call(api.request('PATCH', path(`meetings/${meeting_id}`), { action: 'set_tracking', ...input })));
+
   server.registerTool('history', {
     description: 'Read daily focus seconds and completed pomodoros over 1–31 inclusive calendar days in the account time zone. Days without work are included. Requires reports:read and counts as one metered report.',
     annotations: readOnly,

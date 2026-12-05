@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT me.id, me.workspace_id, me.title, me.time, me.duration_minutes, me.logged_minutes,\n                  me.logged, me.track_mode, me.project_id, me.updated_at\n           FROM meeting me JOIN workspace w ON w.id = me.workspace_id\n           JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1\n           WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND me.deleted_at IS NULL\n             AND ($2::uuid IS NULL OR w.id = $2)\n             AND me.time >= (($3::date - 1)::timestamp AT TIME ZONE 'UTC')\n             AND me.time < (($3::date + 2)::timestamp AT TIME ZONE 'UTC')\n             AND DATE(me.time AT TIME ZONE $4) = $3\n             AND ($5::timestamptz IS NULL OR (me.time, me.id) > ($5, $6::uuid))\n           ORDER BY me.time, me.id LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "workspace_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "logged_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "logged",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "track_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "fb24228324240bc57d070ee53a740e90bcc348358edccad55c8bd5de1bba7276"
+}
