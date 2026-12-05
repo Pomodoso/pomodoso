@@ -41,4 +41,4 @@ export POMODOSO_E2E_DATABASE_URL=postgres://postgres@127.0.0.1:5432/pomodoso_mcp
 pnpm --filter @pomodoso/mcp e2e:pairing
 ```
 
-The test starts the Rust backend on port 18780 and the web dev server on port 18781, then runs the actual approval page in Chrome and the bundled MCP CLI. The Supabase Auth service is a local fixture; no real OAuth provider or credentials are required. The test removes its temp profile but does not drop the database. Drop the test database when done.
+The test starts the Rust backend on port 18780 and the web dev server on port 18781, then runs the actual approval page in Chrome and the bundled MCP CLI. It checks a work span and its tombstone across MCP stdio and the first-party sync API, then confirms the final drain. Device calls in this smoke test are wire fixtures, not a loaded extension or a native iOS client. The Supabase Auth service is a local fixture; no real OAuth provider or credentials are required. The test removes its temp profile but does not drop the database. Drop the test database when done.
