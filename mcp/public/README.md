@@ -1,6 +1,6 @@
 # Pomodoso MCP
 
-Connect an MCP client to the Pomodoso account you approve. Agents can manage tasks, log focus in increments, read focus history, and update habit progress within the permissions you grant. Free accounts get 10 metered uses per day across all connections; Pro and Founder Lifetime are unlimited. Ordinary reads and successful idempotent retries are not metered.
+Connect an MCP client to the Pomodoso account you approve. Agents can manage tasks, log focus in increments, read focus history, and update habit progress within the permissions you grant. Free accounts get 10 metered uses per day across all connections; Pro and Founder Lifetime are unlimited. Changes, reports and App computed values are metered. Ordinary reads, work heartbeats and successful no-op retries are not.
 
 ## Remote HTTP
 

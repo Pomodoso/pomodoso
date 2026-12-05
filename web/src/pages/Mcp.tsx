@@ -43,7 +43,7 @@ export default function Mcp() {
         </section>
         <section aria-labelledby="mcp-limit-title" className="mt-8">
           <h2 id="mcp-limit-title" className="text-lg font-bold text-white">Limits and permissions</h2>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Free accounts have {MCP_FREE_LIMIT} metered uses per day, shared across every connected agent. Writes and reports count; ordinary reads don’t. Free agent sync requires your consent and covers one Pomodoso device. <Link to="/pricing" className="text-orange-400 hover:underline">Pro and Founder Lifetime</Link> have unlimited MCP uses.</p>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Free accounts have {MCP_FREE_LIMIT} metered uses per day, shared across every connected agent. Changes, reports and App computed values count; ordinary reads and work heartbeats don’t. Free agent sync requires your consent and covers one Pomodoso device. <Link to="/pricing" className="text-orange-400 hover:underline">Pro and Founder Lifetime</Link> have unlimited MCP uses.</p>
           <p className="mt-2 text-sm leading-relaxed text-neutral-300">Only grant the scopes a client needs. You can revoke a connection from Settings → Agents.</p>
         </section>
       </>}
