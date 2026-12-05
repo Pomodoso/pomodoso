@@ -45,9 +45,22 @@ jobs:
       - name: test
         run: cargo test
 
-      - name: Pairing integration test
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build App engine for the integration test
+        working-directory: .
+        run: |
+          pnpm --filter @pomodoso/mcp... install --frozen-lockfile
+          pnpm --filter @pomodoso/mcp build:app-engine
+
+      - name: Pairing and App engine integration test
         env:
           DATABASE_URL: postgres://postgres:pairing-test@localhost:5432/postgres
+          AGENTS_APP_ENGINE_PATH: ${{ github.workspace }}/mcp/dist/app-engine.cjs
         run: cargo test pairing_lifecycle -- --ignored
 
   docker:

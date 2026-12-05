@@ -9,5 +9,6 @@ export const AGENT_SCOPES = [
   ['meetings:read', 'View synced meetings and their logged time'],
   ['meetings:write', 'Log meeting minutes and change tracking for a synced meeting'],
   ['apps:read', 'View installed Apps and their collection schemas'],
-  ['apps:records:read', 'Read data saved in installed App collections'],
+  ['apps:records:read', 'Read saved App data and calculate App values (calculations are metered)'],
+  ['apps:write', 'Create, edit and delete records in installed Apps'],
 ] as const;

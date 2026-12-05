@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::header::CACHE_CONTROL,
     response::{IntoResponse, Response},
     routing::get,
@@ -10,6 +10,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::agent_tools;
+mod engine;
+mod write;
 use crate::{
     error::{AppError, Result},
     middleware::agent_auth::AgentAuth,
@@ -20,7 +22,12 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/agent/v1/apps", get(list))
         .route("/agent/v1/apps/{id}", get(describe))
-        .route("/agent/v1/apps/{id}/records", get(list_records))
+        .route(
+            "/agent/v1/apps/{id}/records",
+            get(list_records).post(write::mutate),
+        )
+        .route("/agent/v1/apps/{id}/values", get(write::values))
+        .layer(DefaultBodyLimit::max(80 * 1024))
 }
 
 #[derive(Deserialize)]

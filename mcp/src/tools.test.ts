@@ -98,6 +98,22 @@ test('Today and Pending are read-only task views with bounded filters', async t 
   assert.deepEqual(requests, [`/agent/v1/today?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/pending?limit=1']);
 });
 
+test('App changes send revisions and require explicit cascade confirmation', async t => {
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
+    return Response.json({ ok: true });
+  });
+  await session.call('set_day', { app_id: TASK, collection: 'notes', day: '2028-02-29', data: { done: true }, expected_updated_at: null });
+  const args = { app_id: TASK, id: FIRST, expected_updated_at: '2028-02-29T10:00:00Z' };
+  assert.equal((await session.call('delete_record', { ...args, confirm: false })).isError, true);
+  await session.call('delete_record', { ...args, confirm: true });
+  assert.deepEqual(requests, [
+    ['POST', `/agent/v1/apps/${TASK}/records`, { action: 'set_day', collection: 'notes', day: '2028-02-29', data: { done: true }, expected_updated_at: null }],
+    ['POST', `/agent/v1/apps/${TASK}/records`, { action: 'delete', id: FIRST, expected_updated_at: '2028-02-29T10:00:00Z', confirm: true }],
+  ]);
+});
+
 test('reads one app record page and projects titles without returning the manifest', async t => {
   const session = await connected(t, async (input, init) => {
     const url = new URL(String(input));
