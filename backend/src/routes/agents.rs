@@ -1066,7 +1066,55 @@ mod tests {
             .json(&json!({"agent_id": id, "name": "CLI"}))
             .await
             .assert_status(StatusCode::CREATED);
+        check_habit_log_waits_for_delete(consent_state.clone(), *other_id).await;
         check_oauth_consent(consent_state, *other_id, other, owner).await;
+    }
+
+    async fn check_habit_log_waits_for_delete(state: AppState, user: Uuid) {
+        use axum::{extract::Path, Extension};
+        use serde_json::json;
+        let pool = state.pool.clone();
+        let auth = AuthUser {
+            id: user,
+            email: String::new(),
+            name: String::new(),
+            avatar_url: None,
+        };
+        let Json(habit) = super::super::habits::create_habit(State(state.clone()), Extension(auth.clone()),
+            Json(serde_json::from_value(json!({"name":"REST lock fixture","icon":"check","kind":"boolean","frequency":"daily"})).unwrap()))
+            .await.unwrap();
+        let mut writer = pool.begin().await.unwrap();
+        agent_sync::lock_account(&mut writer, user).await.unwrap();
+        sqlx::query("UPDATE habit SET deleted_at = NOW() WHERE id = $1")
+            .bind(habit.id)
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+        let log = super::super::habits::log_habit(
+            State(state),
+            Extension(auth),
+            Path(habit.id),
+            Json(
+                serde_json::from_value(json!({"date":"2026-03-01","value":1,"done":true})).unwrap(),
+            ),
+        );
+        let commit = async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))")
+                        .bind(holder).fetch_one(&pool).await.unwrap();
+                    if waiting { break; }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            }).await.expect("habit log must wait for the account lock");
+            writer.commit().await.unwrap();
+        };
+        let (result, ()) = tokio::join!(log, commit);
+        assert!(matches!(result, Err(AppError::NotFound)));
     }
 
     async fn check_oauth_consent(
