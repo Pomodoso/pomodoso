@@ -144,7 +144,7 @@ struct Log {
 
 pub(super) fn done(kind: &str, target: Option<i32>, value: i32, completed: bool) -> bool {
     if kind == "counter" {
-        target.is_some_and(|target| value >= target)
+        value >= target.unwrap_or(1)
     } else {
         completed
     }

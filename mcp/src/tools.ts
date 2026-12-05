@@ -100,7 +100,7 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ app_id, keys }) => call(api.request('GET', path(`apps/${app_id}/values`, { keys: keys.join(',') }))));
 
   server.registerTool('get_today', {
-    description: 'Read Today tasks and priorities in saved order. With the corresponding permissions, also read due habits, meetings, the focus work log and day totals. The live timer is only shown for the current day with time:read. Past dates do not reconstruct board positions.',
+    description: 'Read Today tasks and priorities in saved order. The current snapshot can also include due habits, focus entries and day totals with their respective grants. Meeting reads may use the selected date. Live timer status requires time:read and full sync. For past focus, use history or a report; past dates do not reconstruct board positions.',
     annotations: readOnly,
     inputSchema: { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize },
   }, input => call(api.request('GET', path('today', input))));

@@ -65,7 +65,7 @@ async fn overview(
         ));
     }
     let user = agent.user_id;
-    let (mut tx, _) = agent_tools::begin(&state, &agent, "tasks:read").await?;
+    let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:read").await?;
     agent_tools::owned_workspace(&mut tx, user, q.workspace_id).await?;
     let zone = agent_tools::timezone(&mut tx, user).await?;
     let today = agent_tools::local_now(&mut tx, user).await?.date();
@@ -133,7 +133,7 @@ async fn overview(
     ).fetch_one(&mut *tx).await?;
     let mut payload =
         json!({"date":day,"timezone":zone,"workspace_id":q.workspace_id,"task_view":result});
-    if agent.scopes.iter().any(|s| s == "habits:read") {
+    if day == today && agent.scopes.iter().any(|s| s == "habits:read") {
         agent_tools::require_scope(&mut tx, &agent, "habits:read").await?;
         payload["habits"] = sections::habits(&mut tx, user, day, limit, pending_only).await?;
     }
@@ -144,16 +144,18 @@ async fn overview(
                 agent_meetings::day_view(&mut tx, user, q.workspace_id, day, &zone, limit, None)
                     .await?;
         }
-        if agent.scopes.iter().any(|s| s == "time:read") {
+        // Arbitrary-date focus totals belong to metered reports/history, not
+        // to the unmetered current snapshot. Only full sync emits a beacon.
+        if day == today && agent.scopes.iter().any(|s| s == "time:read") {
             agent_tools::require_scope(&mut tx, &agent, "time:read").await?;
             payload["work_log"] =
                 sections::work_log(&mut tx, user, q.workspace_id, day, &zone, limit).await?;
-            if day == today {
+            if features.sync {
                 payload["active_session"] =
                     sections::active_session(&mut tx, user, q.workspace_id).await?;
             }
         }
-        if agent.scopes.iter().any(|s| s == "reports:summary:read") {
+        if day == today && agent.scopes.iter().any(|s| s == "reports:summary:read") {
             agent_tools::require_scope(&mut tx, &agent, "reports:summary:read").await?;
             payload["stats"] = sections::stats(&mut tx, user, q.workspace_id, day, &zone).await?;
         }

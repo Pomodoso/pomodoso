@@ -2747,6 +2747,16 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
+        let limited = server
+            .get("/agent/v1/today")
+            .add_header("authorization", token)
+            .await;
+        limited.assert_status_ok();
+        let limited = limited.json::<Value>();
+        assert!(limited.get("active_session").is_none());
+        assert!(limited["work_log"]["items"].is_array());
+        sqlx::query("UPDATE subscription SET feature_overrides=feature_overrides || '{\"sync\":true}'::jsonb WHERE user_id=$1")
+            .bind(user).execute(pool).await.unwrap();
         let today = server
             .get("/agent/v1/today")
             .add_header("authorization", token)
@@ -2754,6 +2764,18 @@ mod tests {
         today.assert_status_ok();
         let today = today.json::<Value>();
         assert_eq!(today["active_session"]["mode"], "stopwatch");
+        let past = server
+            .get("/agent/v1/today?date=2001-01-02")
+            .add_header("authorization", token)
+            .await;
+        past.assert_status_ok();
+        let past = past.json::<Value>();
+        for field in ["work_log", "stats", "active_session", "habits"] {
+            assert!(
+                past.get(field).is_none(),
+                "historical Today must not include {field}"
+            );
+        }
         assert!(today["active_session"].get("device_id").is_none());
         assert!(today["work_log"]["items"]
             .as_array()
