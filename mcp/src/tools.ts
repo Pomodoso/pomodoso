@@ -77,6 +77,17 @@ export function createPomodosoServer(api: AgentApi): McpServer {
     inputSchema: { workspace_id: uuid.optional(), limit: pageSize },
   }, input => call(api.request('GET', path('pending', input))));
 
+  const reportInput = { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize };
+  server.registerTool('daily_report', {
+    description: 'Read one account-local day of focus, task completions, project totals and logged meeting totals. Requires reports:summary:read; metered.',
+    annotations: readOnly, inputSchema: reportInput,
+  }, input => call(api.request('GET', path('reports/daily', input))));
+
+  server.registerTool('weekly_report', {
+    description: 'Read the account-local week containing date (defaults to today), starting on the account’s configured week start. Includes focus, tasks, projects and logged meeting totals. Requires reports:summary:read; metered.',
+    annotations: readOnly, inputSchema: reportInput,
+  }, input => call(api.request('GET', path('reports/weekly', input))));
+
   server.registerTool('history', {
     description: 'Read daily focus seconds and completed pomodoros over 1–31 inclusive calendar days in the account time zone. Days without work are included. Requires reports:read and counts as one metered report.',
     annotations: readOnly,
