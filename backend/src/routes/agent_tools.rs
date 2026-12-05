@@ -14,6 +14,25 @@ use crate::{
 
 use super::agent_sync::{self, Phase};
 
+/// Recheck a scope under the account lock (also used by composite reads).
+pub(super) async fn require_scope(
+    conn: &mut PgConnection,
+    auth: &AgentAuth,
+    scope: &str,
+) -> Result<()> {
+    if !auth.scopes.iter().any(|granted| granted == scope) {
+        return Err(AppError::ForbiddenBecause("insufficient_scope".into()));
+    }
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM agent WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND $3 = ANY(scopes)",
+        auth.id, auth.user_id, scope,
+    ).fetch_optional(conn).await?;
+    if found.is_none() {
+        return Err(AppError::Unauthorized);
+    }
+    Ok(())
+}
+
 pub(super) async fn begin(
     state: &AppState,
     auth: &AgentAuth,
@@ -24,13 +43,7 @@ pub(super) async fn begin(
     }
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.user_id).await?;
-    let found = sqlx::query_scalar!(
-        "SELECT id FROM agent WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND $3 = ANY(scopes)",
-        auth.id, auth.user_id, scope,
-    ).fetch_optional(&mut *tx).await?;
-    if found.is_none() {
-        return Err(AppError::Unauthorized);
-    }
+    require_scope(&mut tx, auth, scope).await?;
     let (features, _) = agent_sync::sync_features(&mut tx, auth.user_id).await?;
     if !features.agents {
         return Err(AppError::Forbidden);

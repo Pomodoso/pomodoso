@@ -1510,7 +1510,8 @@ mod tests {
                 {"key":"read","type":"boolean","optional":true},{"key":"finished_on","type":"date","optional":true}]},
                 {"key":"notes","kind":"item","fields":[{"key":"book","type":"ref","collection":"books"}]},
                 {"key":"daily","kind":"daily","fields":[{"key":"done","type":"boolean"}]}],
-            "computed":{"book_count":{"count":"books"}},
+            "computed":{"book_count":{"count":"books"},"day_count":{"count":"daily","range":"today"},"week_count":{"count":"daily","range":"this_week"}},
+            "hooks":[{"on":"daily_report","line":"Daily: {$day_count}"},{"on":"weekly_report","line":"Weekly: {$week_count}"}],
             "rules":[{"collection":"books","when":{"read":true},"set":{"finished_on":"$today_date"},"only_if_empty":true}],
             "views":[{"id":"main","blocks":[{"type":"text","text":"Hello"}]}]});
         sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,installed_on) VALUES ($1,$2,'writing-app',$3,'2025-01-02')")
@@ -1534,7 +1535,7 @@ mod tests {
                 .assert_status(StatusCode::SERVICE_UNAVAILABLE);
             return;
         }
-        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 5 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 7 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
             .bind(user).execute(pool).await.unwrap();
         let invalid = json!({"action":"add","id":parent,"collection":"books","data":{"name":123}});
         server
@@ -1593,6 +1594,45 @@ mod tests {
             .add_header("authorization", token)
             .await
             .assert_json(&json!({"app_id":installation,"values":{"book_count":1}}));
+        let daily_report = format!("/agent/v1/reports/daily?date=2026-03-05&app_id={installation}");
+        let weekly_report =
+            format!("/agent/v1/reports/weekly?date=2026-03-05&app_id={installation}");
+        sqlx::query("UPDATE agent SET scopes=array_remove(scopes,'apps:records:read') WHERE id=$1")
+            .bind(agent)
+            .execute(pool)
+            .await
+            .unwrap();
+        server
+            .get(&daily_report)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes=array_append(scopes,'apps:records:read') WHERE id=$1")
+            .bind(agent)
+            .execute(pool)
+            .await
+            .unwrap();
+        server
+            .get(&format!("{daily_report}&workspace_id={}", Uuid::new_v4()))
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        server
+            .get(&format!(
+                "/agent/v1/reports/daily?app_id={}",
+                Uuid::new_v4()
+            ))
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        for (report, line) in [(daily_report, "Daily: 1"), (weekly_report, "Weekly: 1")] {
+            let response = server.get(&report).add_header("authorization", token).await;
+            response.assert_status_ok();
+            assert_eq!(
+                response.json::<Value>()["app"],
+                json!({"app_id":installation,"lines":[line]})
+            );
+        }
         let remove = json!({"action":"delete","id":parent,"expected_updated_at":saved["record"]["updated_at"],"confirm":true});
         server
             .post(&path)
