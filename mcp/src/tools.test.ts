@@ -25,6 +25,22 @@ async function connected(t: TestContext, fetcher: typeof fetch) {
   } };
 }
 
+test('Today and Pending are read-only task views with bounded filters', async t => {
+  const requests: string[] = [];
+  const session = await connected(t, async (input, init) => {
+    assert.equal(init?.method, 'GET');
+    const url = new URL(String(input));
+    requests.push(url.pathname + url.search);
+    return Response.json({ task_view: { priorities: [], tasks: [] } });
+  });
+  const tools = await session.client.listTools();
+  for (const name of ['get_today', 'get_pending']) assert.ok(tools.tools.find(t => t.name === name)?.annotations?.readOnlyHint);
+  assert.ok((await session.call('get_today', { workspace_id: TASK, date: '2028-02-29' })).structuredContent);
+  assert.ok((await session.call('get_pending', { limit: 1 })).structuredContent);
+  assert.equal((await session.call('get_today', { date: '2027-02-29' })).isError, true);
+  assert.deepEqual(requests, [`/agent/v1/today?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/pending?limit=1']);
+});
+
 test('reads one app record page and projects titles without returning the manifest', async t => {
   const session = await connected(t, async (input, init) => {
     const url = new URL(String(input));

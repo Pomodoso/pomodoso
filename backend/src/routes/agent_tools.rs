@@ -41,6 +41,30 @@ pub(super) async fn begin(
     Ok((tx, features))
 }
 
+pub(super) async fn owned_workspace(
+    conn: &mut PgConnection,
+    user: Uuid,
+    workspace: Option<Uuid>,
+) -> Result<()> {
+    if let Some(id) = workspace {
+        sqlx::query_scalar!(
+            "SELECT w.id FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1
+             WHERE w.owner_id = $1 AND w.id = $2 AND w.deleted_at IS NULL FOR SHARE OF w",
+            user, id,
+        ).fetch_optional(conn).await?.ok_or(AppError::NotFound)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn timezone(conn: &mut PgConnection, user: Uuid) -> Result<String> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT COALESCE((SELECT zone.name FROM user_setting u
+                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
+                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL), 'UTC') AS "timezone!""#,
+        user,
+    ).fetch_one(conn).await?)
+}
+
 pub(super) async fn local_now(conn: &mut PgConnection, user: Uuid) -> Result<NaiveDateTime> {
     Ok(sqlx::query_scalar!(
         r#"SELECT (clock_timestamp() AT TIME ZONE COALESCE((

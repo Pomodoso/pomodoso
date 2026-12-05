@@ -92,6 +92,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(super::agent_reports::router())
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
+        .merge(super::agent_today::router())
 }
 
 async fn require_agent_account(
@@ -2002,6 +2003,37 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(order[0], json!(first));
+        for view in ["today", "pending"] {
+            let response = server
+                .get(&format!("/agent/v1/{view}?workspace_id={ws}&limit=1"))
+                .add_header("authorization", token)
+                .await;
+            response.assert_status_ok();
+            response.assert_header(CACHE_CONTROL, "no-store");
+            let body = response.json::<serde_json::Value>();
+            assert_eq!(body["task_view"]["priorities"][0]["id"], json!(second));
+            assert_eq!(body["task_view"]["tasks"][0]["id"], json!(first));
+            assert!(body["task_view"]["truncated_sections"]
+                .as_array()
+                .unwrap()
+                .is_empty());
+            server
+                .get(&format!("/agent/v1/{view}?workspace_id={}", Uuid::new_v4()))
+                .add_header("authorization", token)
+                .await
+                .assert_status_not_found();
+        }
+        let past = server
+            .get(&format!(
+                "/agent/v1/today?workspace_id={ws}&date=2000-01-01"
+            ))
+            .add_header("authorization", token)
+            .await;
+        past.assert_status_ok();
+        assert_eq!(
+            past.json::<serde_json::Value>()["task_view"]["tasks"],
+            json!([])
+        );
         server
             .post(&first_path)
             .add_header("authorization", token)

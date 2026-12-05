@@ -65,6 +65,18 @@ export function createPomodosoServer(api: AgentApi): McpServer {
       limit: z.number().int().min(1).max(20).optional(), after_id: uuid.optional(), day: z.iso.date().optional() },
   }, ({ app_id, ...input }) => call(api.request('GET', path(`apps/${app_id}/records`, input)).then(appRecords)));
 
+  server.registerTool('get_today', {
+    description: 'Read Today tasks and priorities in saved order, plus tasks resolved on the selected account-local day. Past dates show completions, not historical board positions.',
+    annotations: readOnly,
+    inputSchema: { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize },
+  }, input => call(api.request('GET', path('today', input))));
+
+  server.registerTool('get_pending', {
+    description: 'Read open priorities and Today tasks, scheduled tasks now due outside Today, and a count of all open backlog tasks. This does not move scheduled tasks.',
+    annotations: readOnly,
+    inputSchema: { workspace_id: uuid.optional(), limit: pageSize },
+  }, input => call(api.request('GET', path('pending', input))));
+
   server.registerTool('history', {
     description: 'Read daily focus seconds and completed pomodoros over 1–31 inclusive calendar days in the account time zone. Days without work are included. Requires reports:read and counts as one metered report.',
     annotations: readOnly,

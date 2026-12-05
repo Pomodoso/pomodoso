@@ -63,20 +63,9 @@ async fn focus_history(
 ) -> Result<Response> {
     let span = date_range(q.from, q.to)?;
     let (mut tx, features) = agent_tools::begin(&state, &agent, "reports:read").await?;
-    if let Some(id) = q.workspace_id {
-        sqlx::query_scalar!(
-            "SELECT w.id FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1
-             WHERE w.owner_id = $1 AND w.id = $2 AND w.deleted_at IS NULL FOR SHARE OF w",
-            agent.user_id, id,
-        ).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
-    }
+    agent_tools::owned_workspace(&mut tx, agent.user_id, q.workspace_id).await?;
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-    let timezone = sqlx::query_scalar!(
-        r#"SELECT COALESCE((SELECT zone.name FROM user_setting u
-                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
-                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL), 'UTC') AS "timezone!""#,
-        agent.user_id,
-    ).fetch_one(&mut *tx).await?;
+    let timezone = agent_tools::timezone(&mut tx, agent.user_id).await?;
     // The widened UTC bounds allow the existing workspace/start index to trim
     // candidates. The local date predicate handles DST transitions exactly.
     let rows = sqlx::query!(
