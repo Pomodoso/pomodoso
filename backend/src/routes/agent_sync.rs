@@ -47,7 +47,7 @@ pub(super) async fn activate(conn: &mut PgConnection, user: Uuid) -> Result<()> 
     sqlx::query!(
         "INSERT INTO agent_sync (user_id) VALUES ($1)
          ON CONFLICT (user_id) DO UPDATE
-         SET drain_until = NULL, drained_at = NULL, drain_receipt = NULL",
+         SET drain_until = NULL, drained_at = NULL, drain_receipt = NULL, drain_recovery_epoch = NULL",
         user,
     )
     .execute(conn)
@@ -210,6 +210,7 @@ pub(super) async fn switch_device(
 pub(super) struct DrainAck {
     device_id: Uuid,
     receipt: Uuid,
+    recovery_epoch: Option<i32>,
 }
 
 pub(super) async fn acknowledge_drain(
@@ -220,12 +221,14 @@ pub(super) async fn acknowledge_drain(
     let mut tx = app.pool.begin().await?;
     lock_account(&mut tx, auth.id).await?;
     let updated = sqlx::query!(
-        "UPDATE agent_sync SET drained_at = COALESCE(drained_at, clock_timestamp())
+        "UPDATE agent_sync SET drained_at = COALESCE(drained_at, clock_timestamp()),
+           drain_recovery_epoch = CASE WHEN drained_at IS NULL AND $4::integer = sync_epoch THEN $4 ELSE drain_recovery_epoch END
          WHERE user_id = $1 AND agent_sync_device_id = $2 AND drain_receipt = $3
            AND (drained_at IS NOT NULL OR drain_until > clock_timestamp())",
         auth.id,
         body.device_id,
         body.receipt,
+        body.recovery_epoch,
     )
     .execute(&mut *tx)
     .await?;

@@ -13,7 +13,7 @@ END $$;
 INSERT INTO "user" (id, email, name)
 SELECT ('ba010000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
        'retention' || i || '@example.test', 'Fixture'
-FROM generate_series(1, 12) AS s(i);
+FROM generate_series(1, 17) AS s(i);
 
 INSERT INTO subscription (user_id, plan, feature_overrides)
 SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
@@ -24,15 +24,18 @@ SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
        END
 FROM "user" WHERE right(id::text, 2) <> '01';
 
-INSERT INTO agent_sync (user_id, agent_sync_device_id, drain_until, drained_at, drain_receipt)
+INSERT INTO agent_sync (user_id, agent_sync_device_id, drain_until, drained_at, drain_receipt, drain_recovery_epoch)
 SELECT id, id,
        CASE right(id::text, 2)
            WHEN '06' THEN NULL
            WHEN '07' THEN now() + interval '1 day'
+           WHEN '14' THEN now() + interval '1 day'
            ELSE now() - interval '1 day'
        END,
-       CASE WHEN right(id::text, 2) IN ('08','09','10','11','12') THEN now() - interval '2 days' END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12') THEN id END
+       CASE WHEN right(id::text, 2) = '14' THEN now() - interval '2 days'
+            WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16') THEN now() - interval '31 days' END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16') THEN id END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16') THEN 0 END
 FROM "user";
 
 INSERT INTO agent (id, user_id, name, token_hash, scopes)
@@ -71,6 +74,13 @@ BEGIN
         RAISE EXCEPTION 'limited provenance wrongly set or adopted';
     END IF;
 END $$;
+
+INSERT INTO workspace (id, owner_id, name) SELECT id, id, 'Legacy workspace'
+FROM "user" WHERE right(id::text, 2) IN ('15','16');
+INSERT INTO project (id, workspace_id, name) VALUES (
+    'de010000-0000-4000-8000-000000000015', 'ba010000-0000-4000-8000-000000000015', 'Inbound legacy reference');
+INSERT INTO task (id,workspace_id,title,project_id) VALUES (
+    'ce010000-0000-4000-8000-000000000016', 'ba010000-0000-4000-8000-000000000016', 'Foreign project', 'de010000-0000-4000-8000-000000000015');
 
 \ir mirror-retention-query.sql
 ROLLBACK;
