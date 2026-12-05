@@ -71,3 +71,8 @@ jobs:
 
       - name: Build Docker image
         run: docker build backend/ -t pomodoso-backend:ci
+
+      - name: Build and verify the opt-in App engine image
+        run: |
+          docker build --build-arg BACKEND_IMAGE=pomodoso-backend:ci -f backend/Dockerfile.app-engine -t pomodoso-api-apps:ci .
+          node mcp/ops/check-app-engine-image.mjs pomodoso-api-apps:ci

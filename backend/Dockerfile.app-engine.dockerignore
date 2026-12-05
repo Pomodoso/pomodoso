@@ -1,0 +1,14 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!mcp/
+mcp/*
+!mcp/package.json
+!mcp/src/
+!shared/
+shared/*
+!shared/types/
+shared/types/*
+!shared/types/package.json
+!shared/types/src/
