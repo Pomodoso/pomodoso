@@ -427,6 +427,7 @@ async fn revoke_agent(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    super::agent_time::work::close_abandoned(&mut tx, auth.id, Some(id)).await?;
     agent_sync::start_drain_if_last(&mut tx, auth.id).await?;
     tx.commit().await?;
     if let Some(client) = revoked.oauth_client_id {
@@ -887,6 +888,16 @@ mod tests {
         check_meetings(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_app_mutations(&server, &pool, *owner_id, id, &agent_bearer).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
+        let open_span = check_work_spans(
+            &server,
+            &pool,
+            *owner_id,
+            task_id,
+            &agent_bearer,
+            owner,
+            &device,
+        )
+        .await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
             .bind(json!({"agents": false}))
@@ -962,8 +973,15 @@ mod tests {
                 .iter()
                 .filter(|entity| entity["table"] == "task")
                 .count(),
-            2
+            3
         );
+        assert!(pulled["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == json!(open_span)
+                && e["data"]["status"] == "completed"
+                && e["data"]["duration_seconds"] == 180));
         let receipt = pulled["drain_receipt"].as_str().unwrap();
         server
             .post("/agents/sync/drain")
@@ -2652,6 +2670,112 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(used, 5);
+    }
+
+    async fn check_work_spans(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        task: Uuid,
+        bearer: &str,
+        owner: &str,
+        device: &str,
+    ) -> Uuid {
+        use serde_json::{json, Value};
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 4 FROM agent_daily_usage WHERE user_id=$1)) WHERE user_id=$1")
+            .bind(user).execute(pool).await.unwrap();
+        let work_task = Uuid::new_v4();
+        let inserted = sqlx::query("INSERT INTO task (id,workspace_id,title) SELECT $1,workspace_id,'Work Span Fixture' FROM task WHERE id=$2")
+            .bind(work_task).bind(task).execute(pool).await.unwrap();
+        assert_eq!(inserted.rows_affected(), 1);
+        let start = format!("/agent/v1/tasks/{work_task}/work");
+        let id = Uuid::new_v4();
+        let opened = server
+            .post(&start)
+            .add_header("authorization", bearer)
+            .json(&json!({"id":id}))
+            .await;
+        opened.assert_status(StatusCode::CREATED);
+        assert_eq!(opened.json::<Value>()["status"], "active");
+        server
+            .post(&start)
+            .add_header("authorization", bearer)
+            .json(&json!({"id":id}))
+            .await
+            .assert_json(&opened.json::<Value>());
+        server
+            .post(&start)
+            .add_header("authorization", bearer)
+            .json(&json!({"id":Uuid::new_v4()}))
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let pull = server
+            .get("/sync/pull")
+            .add_header("authorization", owner)
+            .add_header("x-pomodoso-device", device)
+            .await;
+        pull.assert_status_ok();
+        assert!(!pull.json::<Value>()["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == json!(id)));
+        server
+            .post(&format!("/agent/v1/work/{id}/heartbeat"))
+            .add_header("authorization", bearer)
+            .await
+            .assert_status_ok();
+        let stop = format!("/agent/v1/work/{id}/stop");
+        let closed = server
+            .post(&stop)
+            .add_header("authorization", bearer)
+            .json(&json!({"duration_seconds":72}))
+            .await;
+        closed.assert_status_ok();
+        let closed = closed.json::<Value>();
+        assert_eq!(closed["status"], "completed");
+        assert_eq!(closed["duration_seconds"], 72);
+        server
+            .post(&stop)
+            .add_header("authorization", bearer)
+            .json(&json!({"duration_seconds":72}))
+            .await
+            .assert_json(&closed);
+        server
+            .post(&stop)
+            .add_header("authorization", bearer)
+            .json(&json!({"duration_seconds":71}))
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        let old = Uuid::new_v4();
+        server
+            .post(&start)
+            .add_header("authorization", bearer)
+            .json(&json!({"id":old}))
+            .await
+            .assert_status(StatusCode::CREATED);
+        sqlx::query("UPDATE pomodoro_session SET started_at=now()-interval '6 hours',work_heartbeat_at=now()-interval '5 hours' WHERE id=$1")
+            .bind(old).execute(pool).await.unwrap();
+        super::super::agent_time::work::expire_batch(pool)
+            .await
+            .unwrap();
+        let closed_old = server
+            .post(&format!("/agent/v1/work/{old}/stop"))
+            .add_header("authorization", bearer)
+            .json(&json!({}))
+            .await;
+        closed_old.assert_status_ok();
+        assert_eq!(closed_old.json::<Value>()["duration_seconds"], 3600);
+        let open_on_revoke = Uuid::new_v4();
+        server
+            .post(&start)
+            .add_header("authorization", bearer)
+            .json(&json!({"id":open_on_revoke}))
+            .await
+            .assert_status(StatusCode::CREATED);
+        sqlx::query("UPDATE pomodoro_session SET started_at=work_heartbeat_at-interval '3 minutes' WHERE id=$1")
+            .bind(open_on_revoke).execute(pool).await.unwrap();
+        open_on_revoke
     }
 
     async fn check_time_entries(

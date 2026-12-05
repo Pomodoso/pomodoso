@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id,s.task_id,s.started_at,s.ended_at,s.actual_duration_seconds AS duration_seconds,s.status\n        FROM pomodoro_session s JOIN workspace w ON w.id=s.workspace_id\n        JOIN workspace_member m ON m.workspace_id=w.id AND m.user_id=$1\n        WHERE w.owner_id=$1 AND s.work_agent_id=$2 AND s.id=$3 AND s.deleted_at IS NULL AND w.deleted_at IS NULL\n        FOR UPDATE OF s FOR SHARE OF w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "task_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "ended_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ee2f274aa18acfa5b6a0f16af38c2ccea3c157870304014511790c4b36040d8c"
+}

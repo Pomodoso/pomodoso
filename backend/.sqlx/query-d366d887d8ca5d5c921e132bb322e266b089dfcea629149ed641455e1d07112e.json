@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH t AS (SELECT clock_timestamp() AS now) UPDATE pomodoro_session s SET work_heartbeat_at=t.now FROM t\n        WHERE s.id=$1 AND s.status='active' AND s.work_heartbeat_at > t.now - interval '4 hours' AND s.started_at > t.now - interval '24 hours'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d366d887d8ca5d5c921e132bb322e266b089dfcea629149ed641455e1d07112e"
+}

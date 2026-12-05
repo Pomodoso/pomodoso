@@ -16,11 +16,15 @@ use crate::{
 };
 
 use super::agent_tools;
+pub(crate) mod work;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/agent/v1/tasks/{id}/time", post(log_time))
         .route("/agent/v1/tasks/{id}/time/{entry_id}", delete(delete_time))
+        .route("/agent/v1/tasks/{id}/work", post(work::start))
+        .route("/agent/v1/work/{id}/stop", post(work::stop))
+        .route("/agent/v1/work/{id}/heartbeat", post(work::heartbeat))
         .layer(DefaultBodyLimit::max(4096))
 }
 

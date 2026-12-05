@@ -705,6 +705,8 @@ async fn push_pomodoro_session(
           deleted_at              = EXCLUDED.deleted_at,
           synced_at               = NOW()
         WHERE pomodoro_session.deleted_at IS NULL
+          AND (pomodoro_session.work_agent_id IS NULL OR
+               (EXCLUDED.deleted_at IS NOT NULL AND pomodoro_session.status = 'completed'))
           AND (EXCLUDED.deleted_at IS NOT NULL OR EXCLUDED.updated_at >= pomodoro_session.updated_at)
           AND pomodoro_session.workspace_id = ANY($14)
         "#,
@@ -1576,6 +1578,7 @@ async fn pull_inner(
                   actual_duration_seconds, kind, status, device_id, updated_at, deleted_at
            FROM pomodoro_session
            WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)
+             AND (work_agent_id IS NULL OR status NOT IN ('active', 'cancelled'))
              AND ($3::boolean OR deleted_at IS NULL)"#,
         &ws_ids,
         q.since,

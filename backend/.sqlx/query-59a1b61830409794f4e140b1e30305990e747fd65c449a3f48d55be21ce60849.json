@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT w.owner_id FROM pomodoro_session s JOIN workspace w ON w.id=s.workspace_id\n        WHERE s.work_agent_id IS NOT NULL AND s.status='active' AND s.deleted_at IS NULL\n          AND (s.work_heartbeat_at <= statement_timestamp() - interval '4 hours' OR s.started_at <= statement_timestamp() - interval '24 hours')\n        LIMIT 50",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owner_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "59a1b61830409794f4e140b1e30305990e747fd65c449a3f48d55be21ce60849"
+}

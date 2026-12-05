@@ -98,6 +98,22 @@ test('Today and Pending are read-only task views with bounded filters', async t 
   assert.deepEqual(requests, [`/agent/v1/today?workspace_id=${TASK}&date=2028-02-29`, '/agent/v1/pending?limit=1']);
 });
 
+test('work span tools preserve the session id without invoking a device timer', async t => {
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
+    return Response.json({ id: FIRST });
+  });
+  await session.call('start_work', { task_id: TASK, id: FIRST });
+  await session.call('heartbeat_work', { session_id: FIRST });
+  await session.call('stop_work', { session_id: FIRST, seconds: 72 });
+  assert.deepEqual(requests, [
+    ['POST', `/agent/v1/tasks/${TASK}/work`, { id: FIRST }],
+    ['POST', `/agent/v1/work/${FIRST}/heartbeat`, undefined],
+    ['POST', `/agent/v1/work/${FIRST}/stop`, { duration_seconds: 72 }],
+  ]);
+});
+
 test('App changes send revisions and require explicit cascade confirmation', async t => {
   const requests: unknown[] = [];
   const session = await connected(t, async (input, init) => {
