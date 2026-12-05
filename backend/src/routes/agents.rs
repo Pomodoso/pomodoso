@@ -39,6 +39,7 @@ const SCOPES: &[&str] = &[
     "meetings:read",
     "meetings:write",
     "reports:read",
+    "reports:summary:read",
     "apps:read",
     "apps:records:read",
     "apps:write",
@@ -870,7 +871,16 @@ mod tests {
         )
         .await;
 
-        check_focus_history(&server, &pool, *owner_id, *other_id, task_id, &agent_bearer).await;
+        check_focus_history(
+            &server,
+            &pool,
+            *owner_id,
+            *other_id,
+            task_id,
+            id,
+            &agent_bearer,
+        )
+        .await;
         check_app_discovery(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
@@ -1497,6 +1507,7 @@ mod tests {
         user: Uuid,
         other: Uuid,
         task: Uuid,
+        agent: Uuid,
         token: &str,
     ) {
         use serde_json::json;
@@ -1541,6 +1552,67 @@ mod tests {
         }));
         server
             .get(url)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+
+        let daily = "/agent/v1/reports/daily?date=2025-01-02";
+        let weekly = "/agent/v1/reports/weekly?date=2025-01-03";
+        server
+            .get(daily)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'reports:summary:read') WHERE id = $1 AND user_id = $2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        server
+            .get(daily)
+            .add_header("authorization", token)
+            .await
+            .assert_status(StatusCode::TOO_MANY_REQUESTS);
+        sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\":23}' WHERE user_id = $1")
+            .bind(user).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO user_setting (user_id,key,value) VALUES ($1,'week_start','6')")
+            .bind(user)
+            .execute(pool)
+            .await
+            .unwrap();
+        for (ws, logged, removed) in [
+            (owned, true, false),
+            (owned, true, true),
+            (owned, false, false),
+            (foreign, true, false),
+        ] {
+            sqlx::query("INSERT INTO meeting (id,workspace_id,title,time,logged,logged_minutes,deleted_at) VALUES ($1,$2,'Do not expose titles','2025-01-03T02:05:00Z',$3,15,CASE WHEN $4 THEN now() END)")
+                .bind(Uuid::new_v4()).bind(ws).bind(logged).bind(removed).execute(pool).await.unwrap();
+        }
+        sqlx::query("UPDATE task SET status = 'done', completed_at = '2025-01-03T02:00:00Z' WHERE workspace_id = $1 AND deleted_at IS NULL")
+            .bind(owned).execute(pool).await.unwrap();
+        server
+            .get(&format!("{daily}&workspace_id={foreign}"))
+            .add_header("authorization", token)
+            .await
+            .assert_status_not_found();
+        for (path, from, to) in [
+            (daily, "2025-01-02", "2025-01-02"),
+            (weekly, "2024-12-29", "2025-01-04"),
+        ] {
+            let response = server.get(path).add_header("authorization", token).await;
+            response.assert_status_ok();
+            response.assert_header(CACHE_CONTROL, "no-store");
+            let body = response.json::<serde_json::Value>();
+            assert_eq!(body["from"], from);
+            assert_eq!(body["to"], to);
+            assert_eq!(body["summary"]["focus_seconds"], 1920);
+            assert_eq!(body["summary"]["pomodoros"], 1);
+            assert_eq!(body["summary"]["tasks_completed"], 1);
+            assert_eq!(body["summary"]["meetings_logged"], 1);
+            assert_eq!(body["summary"]["meeting_seconds"], 900);
+            assert_eq!(body["summary"]["by_project"][0]["seconds"], 1920);
+            assert!(!body.to_string().contains("Do not expose titles"));
+        }
+        server
+            .get(daily)
             .add_header("authorization", token)
             .await
             .assert_status(StatusCode::TOO_MANY_REQUESTS);

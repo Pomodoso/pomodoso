@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ws AS MATERIALIZED (\n            SELECT w.id FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id AND m.user_id = $1\n            WHERE w.owner_id = $1 AND w.deleted_at IS NULL AND ($2::uuid IS NULL OR w.id = $2)\n        ), sessions AS (\n            SELECT s.workspace_id, t.id AS task_id, t.title, t.status, t.ticket_id, p.id AS project_id,\n                   p.name AS project_name, p.color AS project_color, sum(GREATEST(s.actual_duration_seconds,0)) AS seconds,\n                   count(*) FILTER (WHERE s.status = 'completed' AND s.mode = 'pomodoro') AS pomos\n            FROM pomodoro_session s JOIN ws ON ws.id = s.workspace_id\n            LEFT JOIN task t ON t.id = s.task_id AND t.workspace_id = s.workspace_id AND t.deleted_at IS NULL\n            LEFT JOIN project p ON p.id = t.project_id AND p.workspace_id = s.workspace_id AND p.deleted_at IS NULL\n            WHERE s.kind = 'focus' AND s.status IN ('completed','interrupted') AND s.deleted_at IS NULL\n              AND s.started_at >= (($3::date - 1)::timestamp AT TIME ZONE 'UTC')\n              AND s.started_at < (($4::date + 2)::timestamp AT TIME ZONE 'UTC')\n              AND DATE(s.started_at AT TIME ZONE $5) BETWEEN $3 AND $4\n            GROUP BY s.workspace_id, t.id, p.id\n        ), projects AS (\n            SELECT project_id, project_name, project_color, sum(seconds) AS seconds, sum(pomos) AS pomos\n            FROM sessions GROUP BY project_id, project_name, project_color\n        ), top_projects AS (\n            SELECT * FROM projects ORDER BY seconds DESC, project_id LIMIT $6\n        ), top_tasks AS (\n            SELECT * FROM sessions ORDER BY seconds DESC, workspace_id, task_id LIMIT $6\n        ), resolved AS (\n            SELECT count(*) FILTER (WHERE t.status = 'done' AND DATE(t.completed_at AT TIME ZONE $5) BETWEEN $3 AND $4) AS completed\n            FROM task t JOIN ws ON ws.id = t.workspace_id WHERE t.deleted_at IS NULL\n        ), recurring_days AS (\n            SELECT to_char(day, 'YYYY-MM-DD') AS day\n            FROM generate_series($3::timestamp, $4::timestamp, interval '1 day') AS days(day)\n        ), recurring AS (\n            SELECT count(*) AS resolved FROM task t JOIN ws ON ws.id=t.workspace_id\n            CROSS JOIN recurring_days WHERE t.deleted_at IS NULL AND t.extra -> 'recurrence' <> 'null'::jsonb\n              AND (t.extra -> 'completedDates') ? recurring_days.day\n        ), meetings AS (\n            SELECT count(*) AS count, COALESCE(sum(GREATEST(COALESCE(me.logged_minutes, 0), 0)::bigint * 60), 0) AS seconds\n            FROM meeting me JOIN ws ON ws.id = me.workspace_id\n            WHERE me.deleted_at IS NULL AND me.logged\n              AND me.time >= (($3::date - 1)::timestamp AT TIME ZONE 'UTC')\n              AND me.time < (($4::date + 2)::timestamp AT TIME ZONE 'UTC')\n              AND DATE(me.time AT TIME ZONE $5) BETWEEN $3 AND $4\n        ) SELECT jsonb_build_object(\n            'focus_seconds', (SELECT COALESCE(sum(seconds), 0) FROM sessions),\n            'pomodoros', (SELECT COALESCE(sum(pomos), 0) FROM sessions),\n            'tasks_completed', resolved.completed, 'recurring_occurrences_resolved', recurring.resolved,\n            'meetings_logged', meetings.count, 'meeting_seconds', meetings.seconds,\n            'by_project', (SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY seconds DESC, project_id), '[]'::jsonb) FROM top_projects p),\n            'focus_lines', (SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY seconds DESC, workspace_id, task_id), '[]'::jsonb) FROM top_tasks t),\n            'projects_truncated', (SELECT count(*) > $6 FROM projects),\n            'focus_lines_truncated', (SELECT count(*) > $6 FROM sessions)\n        ) AS \"summary!\" FROM resolved CROSS JOIN recurring CROSS JOIN meetings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "summary!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Date",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "16c64dd89d63cca6bb46d1f7a41b4327bc58c81f8ba44e9f34df3ba82ea376a0"
+}
