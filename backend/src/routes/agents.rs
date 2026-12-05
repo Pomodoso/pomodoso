@@ -33,6 +33,7 @@ mod oauth;
 const SCOPES: &[&str] = &[
     "tasks:read",
     "tasks:write",
+    "time:read",
     "time:write",
     "habits:read",
     "habits:write",
@@ -898,6 +899,7 @@ mod tests {
             &device,
         )
         .await;
+        check_today_sections(&server, &pool, *owner_id, id, &agent_bearer).await;
         sqlx::query("UPDATE subscription SET feature_overrides = $2 WHERE user_id = $1")
             .bind(owner_id)
             .bind(json!({"agents": false}))
@@ -2710,6 +2712,73 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(used, 5);
+    }
+
+    async fn check_today_sections(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+        agent: Uuid,
+        token: &str,
+    ) {
+        use serde_json::{json, Value};
+        let habit = Uuid::new_v4();
+        let finished_habit = Uuid::new_v4();
+        for (id, extra) in [
+            (habit, json!({})),
+            (finished_habit, json!({"endDate":"2001-01-01"})),
+        ] {
+            sqlx::query("INSERT INTO habit (id,user_id,name,kind,frequency,extra) VALUES ($1,$2,'A habit','boolean','daily',$3)")
+                .bind(id).bind(user).bind(extra).execute(pool).await.unwrap();
+        }
+        sqlx::query("INSERT INTO user_setting (user_id,key,value) VALUES ($1,'active_timer',$2) ON CONFLICT (user_id,key) DO UPDATE SET value=EXCLUDED.value")
+            .bind(user).bind(json!({"mode":"stopwatch","started_at":chrono::Utc::now()-chrono::Duration::minutes(1),"device_id":"never-return-this"}))
+            .execute(pool).await.unwrap();
+        let before = server
+            .get("/agent/v1/today")
+            .add_header("authorization", token)
+            .await;
+        before.assert_status_ok();
+        let before = before.json::<Value>();
+        assert!(before.get("work_log").is_none());
+        assert!(before.get("active_session").is_none());
+        sqlx::query("UPDATE agent SET scopes=array_append(scopes,'time:read') WHERE id=$1")
+            .bind(agent)
+            .execute(pool)
+            .await
+            .unwrap();
+        let today = server
+            .get("/agent/v1/today")
+            .add_header("authorization", token)
+            .await;
+        today.assert_status_ok();
+        let today = today.json::<Value>();
+        assert_eq!(today["active_session"]["mode"], "stopwatch");
+        assert!(today["active_session"].get("device_id").is_none());
+        assert!(today["work_log"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["duration_seconds"] == 72));
+        assert!(today["meetings"]["meetings"].is_array());
+        assert!(today["stats"]["focus_seconds"].as_i64().unwrap() >= 72);
+        let pending = server
+            .get("/agent/v1/pending")
+            .add_header("authorization", token)
+            .await;
+        pending.assert_status_ok();
+        let pending = pending.json::<Value>();
+        assert!(pending.get("work_log").is_none());
+        assert!(pending["habits"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == json!(habit)));
+        assert!(!pending["habits"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == json!(finished_habit)));
     }
 
     async fn check_work_spans(

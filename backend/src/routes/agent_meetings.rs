@@ -70,6 +70,29 @@ async fn list(
         Some(day) => day,
         None => agent_tools::local_now(&mut tx, user).await?.date(),
     };
+    let payload = day_view(
+        &mut tx,
+        user,
+        q.workspace_id,
+        day,
+        &zone,
+        limit,
+        q.after_time.zip(q.after_id),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
+}
+
+pub(super) async fn day_view(
+    conn: &mut sqlx::PgConnection,
+    user: Uuid,
+    workspace: Option<Uuid>,
+    day: NaiveDate,
+    zone: &str,
+    limit: i64,
+    cursor: Option<(DateTime<Utc>, Uuid)>,
+) -> Result<serde_json::Value> {
     let mut rows = sqlx::query_as!(
         Meeting,
         r#"SELECT me.id, me.workspace_id, me.title, me.time, me.duration_minutes, me.logged_minutes,
@@ -84,14 +107,14 @@ async fn list(
              AND ($5::timestamptz IS NULL OR (me.time, me.id) > ($5, $6::uuid))
            ORDER BY me.time, me.id LIMIT $7"#,
         user,
-        q.workspace_id,
+        workspace,
         day,
         zone,
-        q.after_time,
-        q.after_id,
+        cursor.map(|c| c.0),
+        cursor.map(|c| c.1),
         limit + 1,
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(conn)
     .await?;
     let next = if rows.len() > limit as usize {
         rows.pop();
@@ -100,12 +123,7 @@ async fn list(
     } else {
         None
     };
-    tx.commit().await?;
-    Ok((
-        [(CACHE_CONTROL, "no-store")],
-        Json(json!({"date":day,"timezone":zone,"meetings":rows,"next":next})),
-    )
-        .into_response())
+    Ok(json!({"date":day,"timezone":zone,"meetings":rows,"next":next}))
 }
 
 #[derive(Deserialize)]

@@ -10,7 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::agent_tools;
+use super::{agent_meetings, agent_tools};
+mod sections;
 use crate::{
     error::{AppError, Result},
     middleware::agent_auth::AgentAuth,
@@ -130,10 +131,33 @@ async fn overview(
           LEFT JOIN lists r ON r.bucket = 'resolved' LEFT JOIN lists d ON d.bucket = 'due'"#,
         user, q.workspace_id, key, zone, day, limit, today, pending_only,
     ).fetch_one(&mut *tx).await?;
+    let mut payload =
+        json!({"date":day,"timezone":zone,"workspace_id":q.workspace_id,"task_view":result});
+    if agent.scopes.iter().any(|s| s == "habits:read") {
+        agent_tools::require_scope(&mut tx, &agent, "habits:read").await?;
+        payload["habits"] = sections::habits(&mut tx, user, day, limit, pending_only).await?;
+    }
+    if !pending_only {
+        if agent.scopes.iter().any(|s| s == "meetings:read") {
+            agent_tools::require_scope(&mut tx, &agent, "meetings:read").await?;
+            payload["meetings"] =
+                agent_meetings::day_view(&mut tx, user, q.workspace_id, day, &zone, limit, None)
+                    .await?;
+        }
+        if agent.scopes.iter().any(|s| s == "time:read") {
+            agent_tools::require_scope(&mut tx, &agent, "time:read").await?;
+            payload["work_log"] =
+                sections::work_log(&mut tx, user, q.workspace_id, day, &zone, limit).await?;
+            if day == today {
+                payload["active_session"] =
+                    sections::active_session(&mut tx, user, q.workspace_id).await?;
+            }
+        }
+        if agent.scopes.iter().any(|s| s == "reports:summary:read") {
+            agent_tools::require_scope(&mut tx, &agent, "reports:summary:read").await?;
+            payload["stats"] = sections::stats(&mut tx, user, q.workspace_id, day, &zone).await?;
+        }
+    }
     tx.commit().await?;
-    Ok((
-        [(CACHE_CONTROL, "no-store")],
-        Json(json!({"date":day,"timezone":zone,"workspace_id":q.workspace_id,"task_view":result})),
-    )
-        .into_response())
+    Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }

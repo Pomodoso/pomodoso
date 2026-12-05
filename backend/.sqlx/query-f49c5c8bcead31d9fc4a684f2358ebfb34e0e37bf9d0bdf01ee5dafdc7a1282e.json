@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n        'focus_seconds',COALESCE(sum(GREATEST(s.actual_duration_seconds,0)),0),\n        'pomodoros',count(*) FILTER(WHERE s.mode='pomodoro' AND s.status='completed')) AS \"payload!\"\n        FROM pomodoro_session s JOIN workspace w ON w.id=s.workspace_id\n        JOIN workspace_member m ON m.workspace_id=w.id AND m.user_id=$1\n        WHERE w.owner_id=$1 AND w.deleted_at IS NULL AND ($2::uuid IS NULL OR w.id=$2)\n          AND s.kind='focus' AND s.status IN ('completed','interrupted') AND s.deleted_at IS NULL\n          AND s.started_at >= (($3::date-1)::timestamp AT TIME ZONE 'UTC')\n          AND s.started_at < (($3::date+2)::timestamp AT TIME ZONE 'UTC')\n          AND DATE(s.started_at AT TIME ZONE $4)=$3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "payload!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f49c5c8bcead31d9fc4a684f2358ebfb34e0e37bf9d0bdf01ee5dafdc7a1282e"
+}
