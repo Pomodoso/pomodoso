@@ -1532,8 +1532,16 @@ mod tests {
             .await;
         saved.assert_status(StatusCode::CREATED);
         let saved = saved.json::<Value>();
-        assert_eq!(saved["record"]["data"]["name"], "Dune");
-        assert!(saved["record"]["data"]["finished_on"].as_str().is_some());
+        assert!(saved["record"].get("data").is_none());
+        let persisted: Value =
+            sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
+                .bind(user)
+                .bind(parent)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(persisted["name"], "Dune");
+        assert!(persisted["finished_on"].as_str().is_some());
         server
             .post(&path)
             .add_header("authorization", token)

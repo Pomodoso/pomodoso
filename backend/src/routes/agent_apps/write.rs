@@ -71,6 +71,12 @@ struct Record {
     data: Value,
 }
 
+// A write grant does not imply access to saved fields (including legacy data).
+fn receipt(record: &Record) -> Value {
+    json!({"record": {"id": record.id, "collection": record.collection, "day": record.day,
+        "occurred_at": record.occurred_at, "created_at": record.created_at, "updated_at": record.updated_at}})
+}
+
 async fn load_app(conn: &mut PgConnection, user: Uuid, app: Uuid) -> Result<App> {
     sqlx::query_as!(
         App,
@@ -392,9 +398,7 @@ pub(super) async fn mutate(
     if let Some(prev) = &previous {
         if prev.data == *data {
             tx.commit().await?;
-            return Ok(
-                ([(CACHE_CONTROL, "no-store")], Json(json!({"record":prev}))).into_response(),
-            );
+            return Ok(([(CACHE_CONTROL, "no-store")], Json(receipt(prev))).into_response());
         }
         if create_only || revision != Some(prev.updated_at) {
             return Err(AppError::Conflict("app_record_changed".into()));
@@ -407,8 +411,9 @@ pub(super) async fn mutate(
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,clock_timestamp()) ON CONFLICT (user_id,id) DO UPDATE SET data=EXCLUDED.data,
             updated_at=GREATEST(clock_timestamp(),plugin_record.updated_at+interval '1 millisecond'),synced_at=clock_timestamp()
         WHERE plugin_record.plugin_id=$3 AND plugin_record.collection=$4 AND plugin_record.deleted_at IS NULL
+          AND plugin_record.updated_at=$9
         RETURNING id,collection,day,occurred_at,created_at,updated_at,data"#,
-        identity.id,user,id,identity.collection,identity.day,identity.occurred_at,data,identity.created_at,
+        identity.id,user,id,identity.collection,identity.day,identity.occurred_at,data,identity.created_at,previous.as_ref().map(|r| r.updated_at),
     ).fetch_optional(&mut *tx).await?.ok_or_else(|| AppError::Conflict("app_record_id_already_used".into()))?;
     let status = if previous.is_some() {
         StatusCode::OK
@@ -419,7 +424,7 @@ pub(super) async fn mutate(
     Ok((
         status,
         [(CACHE_CONTROL, "no-store")],
-        Json(json!({"record":record})),
+        Json(receipt(&record)),
     )
         .into_response())
 }
