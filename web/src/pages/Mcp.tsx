@@ -15,7 +15,8 @@ export default function Mcp() {
             <h2 id="mcp-remote-title" className="text-lg font-bold text-white">Remote connection</h2>
             <p className="mt-2 text-sm text-neutral-300">In a client that supports Streamable HTTP and OAuth, add this server URL. Sign in to Pomodoso and approve the permissions you want to grant.</p>
             <code className="mt-3 block select-all break-all rounded bg-neutral-950 p-3 text-sm text-orange-300">{MCP_REMOTE_URL}</code>
-            <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`}</code></pre>
+            <p className="mt-3 text-sm text-neutral-300">In Claude Code, run:</p>
+            <pre className="mt-2 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`}</code></pre>
           </section>
           <section aria-labelledby="mcp-stdio-title" className="min-w-0 rounded-xl border border-neutral-700 bg-neutral-900 p-5">
             <h2 id="mcp-stdio-title" className="text-lg font-bold text-white">Local connection (stdio)</h2>
@@ -30,7 +31,7 @@ export default function Mcp() {
           <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso'}</code></pre>
           <p className="mt-3 text-sm text-neutral-300">Then pair the plugin’s stdio profile in your terminal. Use either the plugin or a manually added server entry, not both:</p>
           <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code'}</code></pre>
-          <p className="mt-2 text-sm text-neutral-300">Other clients can import the <a className="text-orange-400 hover:underline" href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills">skills</a> separately if they support them.</p>
+          <p className="mt-2 text-sm text-neutral-300">If you connected manually, including Claude Code over HTTP, you can import the <a className="text-orange-400 hover:underline" href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills">skills</a> separately in clients that support them.</p>
         </section>
         <section aria-labelledby="mcp-examples-title" className="mt-8">
           <h2 id="mcp-examples-title" className="text-lg font-bold text-white">What to ask your agent</h2>

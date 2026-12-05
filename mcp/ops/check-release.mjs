@@ -15,6 +15,7 @@ assert.deepEqual(server.packages, [{ registryType: 'npm', identifier: pkg.name, 
 assert.deepEqual(server.remotes, [{ type: 'streamable-http', url: resource }]);
 assert.equal(plugin.name, 'pomodoso');
 assert.equal(plugin.version, pkg.version);
+assert.equal(marketplace.name, 'pomodoso');
 assert.equal(marketplace.plugins[0].name, plugin.name);
 assert.equal(marketplace.plugins[0].version, plugin.version);
 assert.equal(stdio.command, 'npx');
