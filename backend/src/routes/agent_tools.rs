@@ -35,8 +35,13 @@ pub(super) async fn begin(
     if !features.agents {
         return Err(AppError::Forbidden);
     }
-    if !features.sync && agent_sync::state(&mut tx, auth.user_id).await?.phase != Phase::Active {
-        return Err(AppError::ForbiddenBecause("agent_sync_required".into()));
+    if !features.sync {
+        if agent_sync::state(&mut tx, auth.user_id).await?.phase != Phase::Active {
+            return Err(AppError::ForbiddenBecause("agent_sync_required".into()));
+        }
+        if !features.dashboard {
+            agent_sync::mark_mirror_writer(&mut tx, auth.user_id).await?;
+        }
     }
     Ok((tx, features))
 }

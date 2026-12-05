@@ -989,7 +989,7 @@ mod tests {
             .await
             .assert_status(StatusCode::FORBIDDEN);
         let still_there: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM user_setting WHERE user_id = $1 AND key = 'fixture')",
+            "SELECT EXISTS (SELECT 1 FROM user_setting WHERE user_id = $1 AND key = 'fixture' AND agent_mirror)",
         )
         .bind(owner_id)
         .fetch_one(&pool)
@@ -997,7 +997,7 @@ mod tests {
         .unwrap();
         assert!(
             still_there,
-            "acknowledging a drain must not delete the mirror"
+            "limited push must stamp mirror provenance, and acknowledging the drain must not delete it"
         );
         // The anonymous create response must not reveal that the requested
         // client-generated agent id already belongs to an account.

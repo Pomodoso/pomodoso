@@ -13,7 +13,7 @@ END $$;
 INSERT INTO "user" (id, email, name)
 SELECT ('ba010000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
        'retention' || i || '@example.test', 'Fixture'
-FROM generate_series(1, 10) AS s(i);
+FROM generate_series(1, 12) AS s(i);
 
 INSERT INTO subscription (user_id, plan, feature_overrides)
 SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
@@ -31,8 +31,8 @@ SELECT id, id,
            WHEN '07' THEN now() + interval '1 day'
            ELSE now() - interval '1 day'
        END,
-       CASE WHEN right(id::text, 2) IN ('08','09','10') THEN now() - interval '2 days' END,
-       CASE WHEN right(id::text, 2) IN ('08','10') THEN id END
+       CASE WHEN right(id::text, 2) IN ('08','09','10','11','12') THEN now() - interval '2 days' END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12') THEN id END
 FROM "user";
 
 INSERT INTO agent (id, user_id, name, token_hash, scopes)
@@ -43,6 +43,34 @@ INSERT INTO workspace (id, owner_id, name)
 SELECT id, id, 'Shared fixture' FROM "user" WHERE right(id::text, 2) = '08';
 INSERT INTO workspace_member (workspace_id, user_id)
 VALUES ('ba010000-0000-4000-8000-000000000008', 'ba010000-0000-4000-8000-000000000001');
+
+INSERT INTO user_setting (user_id, key, value)
+VALUES ('ba010000-0000-4000-8000-000000000010', 'cloud', '0');
+SET LOCAL pomodoso.agent_mirror_owner = 'ba010000-0000-4000-8000-000000000010';
+UPDATE user_setting SET value = '1' WHERE key = 'cloud';
+INSERT INTO user_setting (user_id, key, value)
+VALUES ('ba010000-0000-4000-8000-000000000010', 'protected_on_full_write', '0');
+SET LOCAL pomodoso.agent_mirror_owner = '';
+UPDATE user_setting SET value = '1' WHERE key = 'protected_on_full_write';
+
+SET LOCAL pomodoso.agent_mirror_owner = 'ba010000-0000-4000-8000-000000000011';
+INSERT INTO workspace (id, owner_id, name) VALUES (
+    'bf010000-0000-4000-8000-000000000011', 'ba010000-0000-4000-8000-000000000011', 'Limited mirror');
+INSERT INTO workspace_member (workspace_id, user_id) VALUES (
+    'bf010000-0000-4000-8000-000000000011', 'ba010000-0000-4000-8000-000000000011');
+INSERT INTO task (id, workspace_id, title) VALUES (
+    'ce010000-0000-4000-8000-000000000011', 'bf010000-0000-4000-8000-000000000011', 'Limited task');
+INSERT INTO user_setting (user_id, key, value) VALUES
+    ('ba010000-0000-4000-8000-000000000011', 'limited', '0'),
+    ('ba010000-0000-4000-8000-000000000010', 'mismatched_account', '0');
+SET LOCAL pomodoso.agent_mirror_owner = '';
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM agent_mirror_rows WHERE user_id = 'ba010000-0000-4000-8000-000000000011' AND agent_mirror) <> 4
+       OR EXISTS (SELECT 1 FROM agent_mirror_rows WHERE user_id = 'ba010000-0000-4000-8000-000000000010' AND agent_mirror) THEN
+        RAISE EXCEPTION 'limited provenance wrongly set or adopted';
+    END IF;
+END $$;
 
 \ir mirror-retention-query.sql
 ROLLBACK;

@@ -93,6 +93,9 @@ pub async fn push(
             return Err(AppError::Forbidden);
         }
         agent_sync::authorize_device(&mut tx, auth.id, device, false).await?;
+        if !features.dashboard {
+            agent_sync::mark_mirror_writer(&mut tx, auth.id).await?;
+        }
     }
     let response = push_inner(&mut tx, auth, body, &features, true).await?;
     tx.commit().await?;
