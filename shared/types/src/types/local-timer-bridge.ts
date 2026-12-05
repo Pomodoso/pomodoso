@@ -17,7 +17,8 @@ export interface LocalTimerSnapshot {
   paused_at_ms: number | null;
 }
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Use the canonical lowercase form emitted by crypto.randomUUID().
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isId = (id: unknown): id is UUID => typeof id === 'string' && uuid.test(id)
   && id !== '00000000-0000-0000-0000-000000000000';
 
