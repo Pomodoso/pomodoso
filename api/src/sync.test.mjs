@@ -53,7 +53,7 @@ test('never acknowledges a failed final pull, then acknowledges only after a suc
   assert.equal(proceed, false);
   assert.deepEqual(calls.slice(1), [
     ['GET', '/agents/sync'], ['persist'],
-    ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT }],
+    ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT, recovery_epoch: 0 }],
   ]);
 });
 
@@ -80,7 +80,7 @@ test('a stalled final body aborts and cannot persist or acknowledge a late respo
   client.fetch = async () => snapshot;
   assert.equal(await admitAgentSync(client, DEVICE, persist), false);
   assert.deepEqual(calls.slice(2), [['GET', '/agents/sync'], ['persist'],
-    ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT }]]);
+    ['POST', '/agents/sync/drain', { device_id: DEVICE, receipt: RECEIPT, recovery_epoch: 0 }]]);
 });
 
 test('returns no replacement for empty accounts, metadata, tombstones, or a drain', () => {

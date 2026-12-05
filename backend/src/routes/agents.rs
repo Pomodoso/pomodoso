@@ -999,9 +999,22 @@ mod tests {
         server
             .post("/agents/sync/drain")
             .add_header("authorization", owner)
-            .json(&json!({"device_id": device, "receipt": receipt}))
+            .json(&json!({"device_id": device, "receipt": receipt, "recovery_epoch": 0}))
             .await
             .assert_status(StatusCode::NO_CONTENT);
+        server
+            .post("/agents/sync/drain")
+            .add_header("authorization", owner)
+            .json(&json!({"device_id":device,"receipt":receipt,"recovery_epoch":1}))
+            .await
+            .assert_status(StatusCode::NO_CONTENT);
+        let proof: Option<i32> =
+            sqlx::query_scalar("SELECT drain_recovery_epoch FROM agent_sync WHERE user_id=$1")
+                .bind(owner_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(proof, Some(0));
         server
             .get("/sync/pull")
             .add_header("authorization", owner)

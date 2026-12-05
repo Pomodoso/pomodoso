@@ -56,8 +56,8 @@ export function switchAgentSyncDevice(client: IApiClient, deviceId: UUID): Promi
   return client.post<void>('/agents/sync/device', { device_id: deviceId });
 }
 
-export function acknowledgeAgentDrain(client: IApiClient, deviceId: UUID, receipt: UUID): Promise<void> {
-  return client.post<void>('/agents/sync/drain', { device_id: deviceId, receipt });
+export function acknowledgeAgentDrain(client: IApiClient, deviceId: UUID, receipt: UUID, recoveryEpoch: number): Promise<void> {
+  return client.post<void>('/agents/sync/drain', { device_id: deviceId, receipt, recovery_epoch: recoveryEpoch });
 }
 
 /** Returns true only if a normal push+pull cycle is allowed. A final pull is
@@ -75,7 +75,7 @@ export async function admitAgentSync(
   if (state.phase === 'active') return true;
   if (state.phase !== 'draining') return false;
   const response = await persistFinalPull();
-  if (response.drain_receipt) await acknowledgeAgentDrain(client, deviceId, response.drain_receipt);
+  if (response.drain_receipt) await acknowledgeAgentDrain(client, deviceId, response.drain_receipt, state.sync_epoch);
   return false;
 }
 
