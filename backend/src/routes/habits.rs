@@ -441,7 +441,7 @@ pub async fn log_habit(
         .ok_or_else(|| AppError::BadRequest("date must be a four-digit calendar year".into()))?;
     let completed_at = body.done.then(Utc::now);
 
-    sqlx::query!(
+    let written = sqlx::query!(
         r#"
         INSERT INTO habit_log (id, habit_id, user_id, date, value, completed_at, updated_at, synced_at)
         VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
@@ -450,6 +450,7 @@ pub async fn log_habit(
           completed_at = EXCLUDED.completed_at,
           updated_at   = NOW(),
           synced_at    = NOW()
+        WHERE habit_log.user_id = $3
         "#,
         log_id,
         id,
@@ -460,6 +461,9 @@ pub async fn log_habit(
     )
     .execute(&state.pool)
     .await?;
+    if written.rows_affected() == 0 {
+        return Err(AppError::Conflict("habit_log_not_editable".into()));
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }

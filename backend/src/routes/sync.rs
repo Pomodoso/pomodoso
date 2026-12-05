@@ -13,6 +13,9 @@ use uuid::Uuid;
 
 use super::agent_sync::{self, Phase};
 
+#[cfg(test)]
+mod owned_references_tests;
+
 use crate::{
     error::{AppError, Result},
     middleware::auth::AuthUser,
@@ -459,7 +462,7 @@ async fn push_task(
           id, workspace_id, title, status, notes,
           project_id, parent_id, ticket_id, completed_at, extra,
           updated_at, deleted_at, synced_at
-        ) VALUES (
+        ) SELECT
           $1,$2,$3,$4,$5,$6,$7,$8,
           -- Same rule as the conflict branch below, for a task arriving
           -- already resolved that has never been seen here: nothing stored
@@ -469,7 +472,10 @@ async fn push_task(
           -- Postgres inferring both parameters as text.
           COALESCE($9::timestamptz, CASE WHEN $4 IN ('done', 'cancelled') THEN $11::timestamptz END),
           $10,$11,$12,NOW()
-        )
+        -- Treat missing and inaccessible references alike. Never replace a
+        -- client's valid relation with NULL just because it arrived too early.
+        WHERE ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM project WHERE id=$6 AND workspace_id=ANY($13)))
+          AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM task WHERE id=$7 AND workspace_id=ANY($13)))
         ON CONFLICT (id) DO UPDATE SET
           title        = EXCLUDED.title,
           status       = EXCLUDED.status,
@@ -554,7 +560,7 @@ async fn push_habit(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity
         INSERT INTO habit (
           id, user_id, workspace_id, name, icon, kind, target_count,
           frequency, frequency_days, extra, updated_at, deleted_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+        ) VALUES ($1,$2,(SELECT w.id FROM workspace w WHERE w.id=$3 AND w.owner_id=$2),$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
         ON CONFLICT (id) DO UPDATE SET
           name           = EXCLUDED.name,
           icon           = EXCLUDED.icon,
@@ -614,7 +620,8 @@ async fn push_habit_log(
         r#"
         INSERT INTO habit_log (
           id, habit_id, user_id, date, value, completed_at, updated_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+        ) SELECT $1,$2,$3,$4,$5,$6,$7,NOW()
+          FROM habit WHERE id = $2 AND user_id = $3
         ON CONFLICT (habit_id, date) DO UPDATE SET
           value        = EXCLUDED.value,
           -- Same reasoning as task.completed_at above.
@@ -903,7 +910,7 @@ async fn push_achievement(
     sqlx::query!(
         r#"
         INSERT INTO achievement (id, user_id, kind, earned_on, habit_id, updated_at, deleted_at, synced_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+        VALUES ($1,$2,$3,$4,(SELECT id FROM habit WHERE id=$5 AND user_id=$2),$6,$7,NOW())
         ON CONFLICT (user_id, id) DO UPDATE SET
           kind       = EXCLUDED.kind,
           earned_on  = EXCLUDED.earned_on,
