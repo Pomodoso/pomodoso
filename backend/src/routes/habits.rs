@@ -98,12 +98,16 @@ fn validate(body: &HabitBody) -> Result<()> {
     Ok(())
 }
 
-async fn require_habit_owner(state: &AppState, user_id: Uuid, habit_id: Uuid) -> Result<()> {
+async fn require_habit_owner(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    habit_id: Uuid,
+) -> Result<()> {
     let owner = sqlx::query_scalar!(
         "SELECT user_id FROM habit WHERE id = $1 AND deleted_at IS NULL",
         habit_id,
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(conn)
     .await?
     .ok_or(AppError::NotFound)?;
 
@@ -300,6 +304,8 @@ pub async fn create_habit(
     let extra = serde_json::json!({ "unit": body.unit, "unitAmount": body.unit_amount });
 
     let id = Uuid::new_v4();
+    let mut tx = state.pool.begin().await?;
+    super::agent_sync::lock_account(&mut tx, auth.id).await?;
     sqlx::query!(
         r#"
         INSERT INTO habit (id, user_id, name, icon, kind, target_count, frequency, frequency_days, extra, updated_at, synced_at)
@@ -315,8 +321,9 @@ pub async fn create_habit(
         body.frequency_days,
         extra,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     Ok(Json(HabitInfo {
         id,
@@ -351,7 +358,9 @@ pub async fn update_habit(
     Json(body): Json<HabitBody>,
 ) -> Result<Json<HabitInfo>> {
     validate(&body)?;
-    require_habit_owner(&state, auth.id, id).await?;
+    let mut tx = state.pool.begin().await?;
+    super::agent_sync::lock_account(&mut tx, auth.id).await?;
+    require_habit_owner(&mut tx, auth.id, id).await?;
 
     // Shallow-merges unit/unitAmount into whatever's already in `extra`
     // (endDate, challengeLengthDays, timeUnit — managed by the
@@ -378,8 +387,9 @@ pub async fn update_habit(
         body.unit,
         body.unit_amount,
     )
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     // The streak is left at zero rather than recomputed: this response only
     // feeds the edited row back into the form, and the list refetches after.
@@ -406,14 +416,17 @@ pub async fn delete_habit(
     Extension(auth): Extension<AuthUser>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode> {
-    require_habit_owner(&state, auth.id, id).await?;
+    let mut tx = state.pool.begin().await?;
+    super::agent_sync::lock_account(&mut tx, auth.id).await?;
+    require_habit_owner(&mut tx, auth.id, id).await?;
 
     sqlx::query!(
         "UPDATE habit SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1",
         id,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -435,11 +448,12 @@ pub async fn log_habit(
     Path(id): Path<Uuid>,
     Json(body): Json<LogBody>,
 ) -> Result<StatusCode> {
-    require_habit_owner(&state, auth.id, id).await?;
-
     let log_id = habit_log_id(id, body.date)
         .ok_or_else(|| AppError::BadRequest("date must be a four-digit calendar year".into()))?;
     let completed_at = body.done.then(Utc::now);
+    let mut tx = state.pool.begin().await?;
+    super::agent_sync::lock_account(&mut tx, auth.id).await?;
+    require_habit_owner(&mut tx, auth.id, id).await?;
 
     let written = sqlx::query!(
         r#"
@@ -459,11 +473,12 @@ pub async fn log_habit(
         body.value,
         completed_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if written.rows_affected() == 0 {
         return Err(AppError::Conflict("habit_log_not_editable".into()));
     }
+    tx.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
