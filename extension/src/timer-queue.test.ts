@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createTimerQueue } from './timer-queue.ts';
+import { createTimerQueue, runTimerUiEffect } from './timer-queue.ts';
 
 test('timer reads and alarm actions wait for a popup write to finish', async () => {
   const enqueue = createTimerQueue();
@@ -35,4 +35,20 @@ test('a rejected timer operation does not poison the queue', async () => {
   const later = enqueue(() => 42);
   await assert.rejects(failed, error => error === failure);
   assert.equal(await later, 42);
+});
+
+test('an unresponsive tab effect cannot hold up the next timer action', async () => {
+  const enqueue = createTimerQueue();
+  let signal: AbortSignal | undefined;
+  const stalled = enqueue(() => runTimerUiEffect(next => {
+    signal = next;
+    return new Promise<void>(() => {});
+  }, 5));
+  const read = enqueue(() => signal?.aborted);
+  await stalled;
+  assert.equal(await read, true);
+});
+
+test('a rejected UI effect is best effort', async () => {
+  await runTimerUiEffect(() => Promise.reject(new Error('no receiver')));
 });
