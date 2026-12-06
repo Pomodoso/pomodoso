@@ -17,7 +17,15 @@ import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } f
 import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
-chrome.alarms.onAlarm.addListener(handleAlarm);
+import { createTimerQueue } from './timer-queue';
+
+const enqueueTimer = createTimerQueue();
+chrome.alarms.onAlarm.addListener(alarm => {
+  const run = () => handleAlarm(alarm);
+  const operation = alarm.name === HABIT_TIMER_ALARM || alarm.name === 'periodic-sync'
+    ? run() : enqueueTimer(run);
+  void operation.catch(error => console.error('Background alarm failed', error));
+});
 chrome.runtime.onMessage.addListener(handleMessage);
 
 // ─── Uninstall survey ─────────────────────────────────────────────────────────
@@ -425,8 +433,10 @@ function handleMessage(
       .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     return true;
   }
-  handleMessageAsync(message)
-    .then((data) => sendResponse({ ok: true, data }))
+  const operation = typeof type === 'string' && type.startsWith('timer.')
+    ? enqueueTimer(() => handleMessageAsync(message))
+    : handleMessageAsync(message);
+  operation.then((data) => sendResponse({ ok: true, data }))
     .catch((err: unknown) =>
       sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
     );

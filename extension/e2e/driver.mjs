@@ -69,8 +69,9 @@ export async function launch(extensionDir) {
       let msg;
       try { msg = JSON.parse(raw); } catch { continue; }
       if (msg.id && pending.has(msg.id)) {
-        const { res, rej, method } = pending.get(msg.id);
+        const { res, rej, method, timer } = pending.get(msg.id);
         pending.delete(msg.id);
+        clearTimeout(timer);
         // Name the call. "Session with given id not found" says nothing about
         // which session or why, and the popup closing on focus loss makes that
         // a routine thing to have to diagnose.
@@ -82,11 +83,11 @@ export async function launch(extensionDir) {
   const send = (method, params = {}, sessionId, timeoutMs = 20000) => {
     const id = ++nextId;
     return new Promise((res, rej) => {
-      pending.set(id, { res, rej, method });
-      chrome.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
-      setTimeout(() => {
-        if (pending.has(id)) { pending.delete(id); rej(new Error(`CDP timeout: ${method}`)); }
+      const timer = setTimeout(() => {
+        if (pending.delete(id)) rej(new Error(`CDP timeout: ${method}`));
       }, timeoutMs);
+      pending.set(id, { res, rej, method, timer });
+      chrome.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
     });
   };
 
