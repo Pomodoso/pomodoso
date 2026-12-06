@@ -10,7 +10,7 @@ A device-bound acknowledgement tells us a device accepted a final download. It d
 
 - Migration 035 captures provenance in the write transaction. Existing rows start unproven. Limited push and agent writes use a transaction-local, account-bound marker after admission; a cloud or first-party write clears provenance and later limited writes cannot take it back. The inventory excludes directory publications, subscriptions and grants. An eventual erasure transaction still has to recheck the inventory, ownership and **inbound foreign-key references**, including legacy references created before write validation.
 - Recheck under the account lock used by both sync variants and agent mutations; serialize with subscription changes, re-pairing and account deletion. Workspaces with shared membership or uncertain origin stay protected.
-- **No confirmed download, no automatic purge.** Keep those accounts on hold indefinitely. The download window still closes 30 days after revocation, but the retention wait is a separate 30 days (720 hours) from the valid confirmation. Only an epoch-aware acknowledgement from the matching device and receipt can clear the recovery hold. An old ACK cannot be retroactively upgraded by a retry. Migration 037 adds the epoch proof column and a view of both sides of legacy cross-account references. The audit applies the holds, but it is only a candidate screen, not an erasure transaction. A future erasure transaction must also recheck non-FK references in JSON order lists; this audit does not use them as a proof of safety.
+- **No confirmed download, no automatic purge.** Keep those accounts on hold indefinitely. The download window still closes 30 days after revocation, but the retention wait is a separate 30 days (720 hours) from the valid confirmation. Only an epoch-aware acknowledgement from the matching device and receipt can clear the recovery hold. An old ACK cannot be retroactively upgraded by a retry. Migration 037 adds the epoch proof column and a view of both sides of legacy cross-account references. The audit applies the holds, but it is only a candidate screen, not an erasure transaction. The audit also holds both accounts when a JSON priority, Today or backlog list references a task in another account. A future erasure transaction must recheck these edges under its own concurrency controls; an audit result is not proof of safety.
 - Change `sync_epoch` atomically with the purge; a failed/empty purge must not bump it. Afterward, both clients must clear stale sync metadata and push local rows without offering destructive cloud replacement or clobbering records. Before enabling automatic cleanup, test the failure points in the native extension and mobile apps, including interrupted pull, slot handoff, reconnection during cleanup and re-upload after an epoch change.
 
 ## Local fixture
@@ -22,7 +22,7 @@ active_grant|1
 awaiting_download|1
 empty|1
 epoch_recovery_unproven|1
-foreign_reference|2
+foreign_reference|8
 full_sync_or_dashboard|3
 no_confirmed_download|2
 no_drain|1

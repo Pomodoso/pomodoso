@@ -13,7 +13,7 @@ END $$;
 INSERT INTO "user" (id, email, name)
 SELECT ('ba010000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
        'retention' || i || '@example.test', 'Fixture'
-FROM generate_series(1, 17) AS s(i);
+FROM generate_series(1, 23) AS s(i);
 
 INSERT INTO subscription (user_id, plan, feature_overrides)
 SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
@@ -33,9 +33,9 @@ SELECT id, id,
            ELSE now() - interval '1 day'
        END,
        CASE WHEN right(id::text, 2) = '14' THEN now() - interval '2 days'
-            WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16') THEN now() - interval '31 days' END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16') THEN id END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16') THEN 0 END
+            WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16','18','19','20','21','22','23') THEN now() - interval '31 days' END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16','18','19','20','21','22','23') THEN id END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16','18','19','20','21','22','23') THEN 0 END
 FROM "user";
 
 INSERT INTO agent (id, user_id, name, token_hash, scopes)
@@ -81,6 +81,18 @@ INSERT INTO project (id, workspace_id, name) VALUES (
     'de010000-0000-4000-8000-000000000015', 'ba010000-0000-4000-8000-000000000015', 'Inbound legacy reference');
 INSERT INTO task (id,workspace_id,title,project_id) VALUES (
     'ce010000-0000-4000-8000-000000000016', 'ba010000-0000-4000-8000-000000000016', 'Foreign project', 'de010000-0000-4000-8000-000000000015');
+
+-- Test all three lists independently, including mixed-case UUIDs, tombstones
+-- and a legacy non-array beside an array. Both sides should be held.
+INSERT INTO workspace (id, owner_id, name) SELECT id, id, 'Order workspace'
+FROM "user" WHERE right(id::text, 2) BETWEEN '18' AND '23';
+INSERT INTO task (id, workspace_id, title, deleted_at) SELECT
+    ('ce010000-0000-4000-8000-' || right(id::text, 12))::uuid, id, 'Foreign order target', now()
+FROM "user" WHERE right(id::text, 2) IN ('18','20','22');
+INSERT INTO task_order (workspace_id, priority_ids, today_ids, backlog_ids) VALUES
+    ('ba010000-0000-4000-8000-000000000019', '["CE010000-0000-4000-8000-000000000018",null,"garbage"]', '{}', '[]'),
+    ('ba010000-0000-4000-8000-000000000021', '[]', '["ce010000-0000-4000-8000-000000000020"]', '[]'),
+    ('ba010000-0000-4000-8000-000000000023', '[]', '[]', '["ce010000-0000-4000-8000-000000000022"]');
 
 \ir mirror-retention-query.sql
 ROLLBACK;
