@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const opts = { skip: process.platform !== 'darwin' && process.platform !== 'linux', timeout: 5000 };
+const opts = { skip: (process.platform !== 'darwin' && process.platform !== 'linux') || process.getuid?.() === 0, timeout: 5000 };
 const cli = fileURLToPath(new URL('../dist/cli.cjs', import.meta.url));
 
 async function fixture(t: TestContext) {
@@ -15,9 +15,9 @@ async function fixture(t: TestContext) {
     ? 'Library/Application Support/Google/Chrome/NativeMessagingHosts' : '.config/google-chrome/NativeMessagingHosts';
   const dir = join(home, '.pomodoso-timer');
   const manifest = join(home, location, 'com.pomodoso.timer.json');
-  const run = (cmd: string) => spawnSync(process.execPath, [cli, cmd], {
+  const run = (cmd: string, extra: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [cli, cmd], {
     // Installation is local and does not depend on the API URL or credentials.
-    env: { ...process.env, HOME: home, POMODOSO_API_URL: 'not-an-origin', POMODOSO_AGENT_TOKEN: '' },
+    env: { ...process.env, HOME: home, CHROME_CONFIG_HOME: '', XDG_CONFIG_HOME: '', POMODOSO_API_URL: 'not-an-origin', POMODOSO_AGENT_TOKEN: '', ...extra },
     encoding: 'utf8', timeout: 3000,
   });
   return { home, dir, manifest, run };
@@ -63,6 +63,19 @@ test('modify commands refuse an unsafe home subdirectory and never replace a pre
   await writeFile(socket, 'leave alone');
   assert.equal(run('install-timer-host').status, 1);
   assert.equal(run('remove-timer-host').status, 1);
+  assert.match(run('remove-timer-host').stderr, /timer socket is present/);
   assert.equal(await readFile(socket, 'utf8'), 'leave alone');
   assert.ok((await lstat(manifest)).isFile());
+});
+
+test('installer follows the standard Chrome config override on Linux', { ...opts, skip: opts.skip || process.platform !== 'linux' }, async t => {
+  const { home, run } = await fixture(t);
+  const chrome = join(home, 'chrome-config');
+  const xdg = join(home, 'xdg-config');
+  const overrides = { CHROME_CONFIG_HOME: chrome, XDG_CONFIG_HOME: xdg };
+  assert.equal(run('install-timer-host', overrides).status, 0);
+  const manifest = join(chrome, 'google-chrome', 'NativeMessagingHosts', 'com.pomodoso.timer.json');
+  assert.ok((await lstat(manifest)).isFile());
+  assert.equal(run('remove-timer-host', overrides).status, 0);
+  await assert.rejects(lstat(manifest), { code: 'ENOENT' });
 });

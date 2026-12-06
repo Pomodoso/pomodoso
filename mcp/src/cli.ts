@@ -5,7 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { agentTokenPattern, createAgentApi, parseApiOrigin } from './agent-api.ts';
 import { connect, savedToken } from './connection.ts';
 import { createPomodosoServer } from './tools.ts';
-import { installNativeTimerHost, removeNativeTimerHost } from './native-timer-install.ts';
+import { installNativeTimerHost, NativeTimerInstallError, removeNativeTimerHost } from './native-timer-install.ts';
 
 const help = `Pomodoso MCP development server (stdio)
   pomodoso-mcp [--profile <profile>]
@@ -26,8 +26,9 @@ async function main(): Promise<void> {
       if (installing) await installNativeTimerHost(join(__dirname, 'native-timer-host.cjs'));
       else await removeNativeTimerHost();
       process.stdout.write(installing ? 'Pomodoso timer host installed. This does not enable timer control in Chrome.\n' : 'Pomodoso timer host removed.\n');
-    } catch {
-      process.stderr.write('Could not update the Chrome timer host. Close Chrome and check the installation directories before retrying.\n');
+    } catch (error) {
+      process.stderr.write(error instanceof NativeTimerInstallError ? `${error.message}\n`
+        : 'Could not update the Chrome timer host. Close Chrome and check the installation directories before retrying.\n');
       process.exitCode = 1;
     }
     return;
