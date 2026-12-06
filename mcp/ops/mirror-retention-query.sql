@@ -8,9 +8,13 @@ WITH order_edges AS (
     CROSS JOIN LATERAL jsonb_array_elements_text(
         CASE WHEN jsonb_typeof(lists.ids) = 'array' THEN lists.ids ELSE '[]'::jsonb END
     ) item(id)
+    -- Match the UUID parser used by Today, not just canonical stored UUIDs.
+    -- Bound input before normalization; malformed values never reach the cast.
+    CROSS JOIN LATERAL (VALUES (CASE WHEN length(item.id) IN (32,36,38,45) THEN
+        translate(regexp_replace(item.id, '^urn:uuid:', ''), '{}-', '')
+    END)) normalized(id)
     JOIN task t ON t.id = CASE
-        WHEN item.id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-        THEN item.id::uuid END
+        WHEN normalized.id ~ '^[0-9a-fA-F]{32}$' THEN normalized.id::uuid END
     JOIN workspace target ON target.id = t.workspace_id
     WHERE source.owner_id <> target.owner_id
 ), foreign_ref_accounts AS (

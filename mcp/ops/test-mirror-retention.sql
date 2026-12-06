@@ -82,17 +82,26 @@ INSERT INTO project (id, workspace_id, name) VALUES (
 INSERT INTO task (id,workspace_id,title,project_id) VALUES (
     'ce010000-0000-4000-8000-000000000016', 'ba010000-0000-4000-8000-000000000016', 'Foreign project', 'de010000-0000-4000-8000-000000000015');
 
--- Test all three lists independently, including mixed-case UUIDs, tombstones
--- and a legacy non-array beside an array. Both sides should be held.
+-- Test all three lists independently, using UUID variants read by Today,
+-- tombstones, and a legacy non-array beside an array. Both sides are held.
 INSERT INTO workspace (id, owner_id, name) SELECT id, id, 'Order workspace'
 FROM "user" WHERE right(id::text, 2) BETWEEN '18' AND '23';
 INSERT INTO task (id, workspace_id, title, deleted_at) SELECT
     ('ce010000-0000-4000-8000-' || right(id::text, 12))::uuid, id, 'Foreign order target', now()
 FROM "user" WHERE right(id::text, 2) IN ('18','20','22');
 INSERT INTO task_order (workspace_id, priority_ids, today_ids, backlog_ids) VALUES
-    ('ba010000-0000-4000-8000-000000000019', '["CE010000-0000-4000-8000-000000000018",null,"garbage"]', '{}', '[]'),
-    ('ba010000-0000-4000-8000-000000000021', '[]', '["ce010000-0000-4000-8000-000000000020"]', '[]'),
-    ('ba010000-0000-4000-8000-000000000023', '[]', '[]', '["ce010000-0000-4000-8000-000000000022"]');
+    ('ba010000-0000-4000-8000-000000000019', '["CE010000000040008000000000000018",null,"garbage"]', '{}', '[]'),
+    ('ba010000-0000-4000-8000-000000000021', '[]', '["{ce010000-0000-4000-8000-000000000020}"]', '[]'),
+    ('ba010000-0000-4000-8000-000000000023', '[]', '[]', '["urn:uuid:ce010000-0000-4000-8000-000000000022"]');
+
+-- A same-account reference across workspaces (plus a missing task) must
+-- not move account 11 out of provenance_confirmed.
+SET LOCAL pomodoso.agent_mirror_owner = 'ba010000-0000-4000-8000-000000000011';
+INSERT INTO workspace (id, owner_id, name) VALUES (
+    'bf010001-0000-4000-8000-000000000011', 'ba010000-0000-4000-8000-000000000011', 'Second limited workspace');
+INSERT INTO task_order (workspace_id, today_ids) VALUES (
+    'bf010001-0000-4000-8000-000000000011', '["ce010000-0000-4000-8000-000000000011","ce010000-0000-4000-8000-000000000099"]');
+SET LOCAL pomodoso.agent_mirror_owner = '';
 
 \ir mirror-retention-query.sql
 ROLLBACK;
