@@ -17,7 +17,15 @@ import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } f
 import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
-chrome.alarms.onAlarm.addListener(handleAlarm);
+import { createTimerQueue, runTimerUiEffect } from './timer-queue';
+
+const enqueueTimer = createTimerQueue();
+chrome.alarms.onAlarm.addListener(alarm => {
+  const run = () => handleAlarm(alarm);
+  const operation = alarm.name === HABIT_TIMER_ALARM || alarm.name === 'periodic-sync'
+    ? run() : enqueueTimer(run);
+  void operation.catch(error => console.error('Background alarm failed', error));
+});
 chrome.runtime.onMessage.addListener(handleMessage);
 
 // ─── Uninstall survey ─────────────────────────────────────────────────────────
@@ -131,10 +139,11 @@ function scheduleBackgroundSync(delayMs = 2500): void {
 // ─── Tab messaging ───────────────────────────────────────────────────────────
 
 async function sendToActiveTab(message: unknown): Promise<void> {
-  try {
+  await runTimerUiEffect(async signal => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id) await chrome.tabs.sendMessage(tab.id, message);
-  } catch { /* content script may not be present on chrome:// pages */ }
+    // If the query ran past its deadline, don't dispatch an obsolete effect.
+    if (!signal.aborted && tab?.id) await chrome.tabs.sendMessage(tab.id, message);
+  });
 }
 
 // ─── Storage helpers ──────────────────────────────────────────────────────────
@@ -332,8 +341,8 @@ async function handleAlarm(alarm: chrome.alarms.Alarm): Promise<void> {
 
     await setTimerState(updated);
     await chrome.alarms.clear('badge-tick');
-    chrome.alarms.create('break-prompt-end', { delayInMinutes: 3 / 60 });
-    chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 }); // update badge every 10s
+    await chrome.alarms.create('break-prompt-end', { delayInMinutes: 3 / 60 });
+    await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 }); // update badge every 10s
     await sendToActiveTab({ type: 'breakPrompt.show', endsAt: promptEndsAt, pomosCount: newCount, pomosGoal: state.pomosGoal });
     await sendToActiveTab({ type: 'sound.play', event: 'pomo-done' });
     // Mini window already open from pomo-countdown; state change to pomo-done triggers its transition
@@ -369,8 +378,8 @@ async function handleAlarm(alarm: chrome.alarms.Alarm): Promise<void> {
 
     await setTimerState(updated);
     await chrome.alarms.clear('badge-tick');
-    chrome.alarms.create('pomo-autostart', { delayInMinutes: autoStartDelay / 60 });
-    chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
+    await chrome.alarms.create('pomo-autostart', { delayInMinutes: autoStartDelay / 60 });
+    await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
 
     await sendToActiveTab({
       type: 'breakPrompt.breakEnded',
@@ -425,8 +434,10 @@ function handleMessage(
       .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     return true;
   }
-  handleMessageAsync(message)
-    .then((data) => sendResponse({ ok: true, data }))
+  const operation = typeof type === 'string' && type.startsWith('timer.')
+    ? enqueueTimer(() => handleMessageAsync(message))
+    : handleMessageAsync(message);
+  operation.then((data) => sendResponse({ ok: true, data }))
     .catch((err: unknown) =>
       sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
     );
@@ -562,13 +573,13 @@ async function startTimer(payload: TimerStartPayload): Promise<TimerState> {
   await setTimerState(state);
 
   if (payload.mode === 'pomodoro') {
-    chrome.alarms.create('pomo-end', { delayInMinutes: settings.focusSeconds / 60 });
+    await chrome.alarms.create('pomo-end', { delayInMinutes: settings.focusSeconds / 60 });
     if (settings.focusSeconds > 10) {
-      chrome.alarms.create('pomo-countdown', { delayInMinutes: (settings.focusSeconds - 10) / 60 });
+      await chrome.alarms.create('pomo-countdown', { delayInMinutes: (settings.focusSeconds - 10) / 60 });
     }
   }
 
-  chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
+  await chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
 
   return state;
 }
@@ -670,11 +681,11 @@ async function resumePomodoro(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
-  chrome.alarms.create('pomo-end', { delayInMinutes: remaining / 60 });
+  await chrome.alarms.create('pomo-end', { delayInMinutes: remaining / 60 });
   if (remaining > 10) {
-    chrome.alarms.create('pomo-countdown', { delayInMinutes: (remaining - 10) / 60 });
+    await chrome.alarms.create('pomo-countdown', { delayInMinutes: (remaining - 10) / 60 });
   }
-  chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
+  await chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
 
   return updated;
 }
@@ -724,8 +735,8 @@ async function completePomodoro(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
-  chrome.alarms.create('break-prompt-end', { delayInMinutes: 3 / 60 });
-  chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
+  await chrome.alarms.create('break-prompt-end', { delayInMinutes: 3 / 60 });
+  await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
   await sendToActiveTab({ type: 'breakPrompt.show', endsAt: promptEndsAt, pomosCount: newCount, pomosGoal: updated.pomosGoal });
   await sendToActiveTab({ type: 'sound.play', event: 'pomo-done' });
   return updated;
@@ -756,11 +767,11 @@ async function startBreak(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
-  chrome.alarms.create('break-end', { delayInMinutes: breakDuration / 60 });
+  await chrome.alarms.create('break-end', { delayInMinutes: breakDuration / 60 });
   if (breakDuration > 10) {
-    chrome.alarms.create('break-countdown', { delayInMinutes: (breakDuration - 10) / 60 });
+    await chrome.alarms.create('break-countdown', { delayInMinutes: (breakDuration - 10) / 60 });
   }
-  chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
+  await chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
   await sendToActiveTab({
     type: 'breakPrompt.breakStarted',
     endsAt: (updated.breakStartedAt ?? Date.now()) + breakDuration * 1000,
@@ -779,7 +790,7 @@ async function snooze(): Promise<TimerState> {
     const newEndsAt = (state.breakPromptEndsAt ?? Date.now()) + 5 * 60 * 1000;
     const updated: TimerState = { ...state, breakPromptEndsAt: newEndsAt };
     await chrome.alarms.clear('break-prompt-end');
-    chrome.alarms.create('break-prompt-end', { delayInMinutes: 5 });
+    await chrome.alarms.create('break-prompt-end', { delayInMinutes: 5 });
     await setTimerState(updated);
     await sendToActiveTab({ type: 'breakPrompt.updateEndsAt', endsAt: newEndsAt });
     return updated;
@@ -789,7 +800,7 @@ async function snooze(): Promise<TimerState> {
     const newStartsAt = (state.breakPromptEndsAt ?? Date.now()) + 5 * 60 * 1000;
     const updated: TimerState = { ...state, breakPromptEndsAt: newStartsAt };
     await chrome.alarms.clear('pomo-autostart');
-    chrome.alarms.create('pomo-autostart', { delayInMinutes: 5 });
+    await chrome.alarms.create('pomo-autostart', { delayInMinutes: 5 });
     await setTimerState(updated);
     await sendToActiveTab({ type: 'breakPrompt.updateEndsAt', endsAt: newStartsAt });
     return updated;
@@ -806,8 +817,10 @@ async function stopTimer(): Promise<TimerState> {
   await chrome.alarms.clear('break-prompt-end');
   await chrome.alarms.clear('pomo-autostart');
   await chrome.alarms.clear('badge-tick');
-  await closeMiniWindow();
-  await sendToActiveTab({ type: 'breakPrompt.hide' });
+  const dismiss = async () => {
+    await closeMiniWindow();
+    await sendToActiveTab({ type: 'breakPrompt.hide' });
+  };
 
   const current = await getTimerState();
 
@@ -830,8 +843,9 @@ async function stopTimer(): Promise<TimerState> {
         pomosGoal: current.pomosGoal,
       };
       await setTimerState(resumed);
-      chrome.alarms.create('pomo-end', { delayInMinutes: remainingSeconds / 60 });
-      chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
+      await chrome.alarms.create('pomo-end', { delayInMinutes: remainingSeconds / 60 });
+      await chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
+      await dismiss();
       return resumed;
     }
   }
@@ -844,6 +858,7 @@ async function stopTimer(): Promise<TimerState> {
   };
 
   await setTimerState(reset);
+  await dismiss();
   return reset;
 }
 
@@ -856,7 +871,7 @@ async function extendBreak(): Promise<TimerState> {
   const remaining = Math.max(0, newDuration - elapsed);
 
   await chrome.alarms.clear('break-end');
-  chrome.alarms.create('break-end', { delayInMinutes: remaining / 60 });
+  await chrome.alarms.create('break-end', { delayInMinutes: remaining / 60 });
 
   const newEndsAt = state.breakStartedAt + newDuration * 1000;
   const updated: TimerState = { ...state, breakDurationSeconds: newDuration };
