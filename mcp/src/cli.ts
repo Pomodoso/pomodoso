@@ -6,9 +6,10 @@ import { agentTokenPattern, createAgentApi, parseApiOrigin } from './agent-api.t
 import { connect, savedToken } from './connection.ts';
 import { createPomodosoServer } from './tools.ts';
 import { installNativeTimerHost, NativeTimerInstallError, removeNativeTimerHost } from './native-timer-install.ts';
+import { registerLocalTimerStatus } from './native-timer-status.ts';
 
 const help = `Pomodoso MCP development server (stdio)
-  pomodoso-mcp [--profile <profile>]
+  pomodoso-mcp [--profile <profile>] [--local-timer-status]
   pomodoso-mcp connect [--name <display name>] [--profile <profile>]
   pomodoso-mcp install-timer-host  (Chrome on macOS/Linux; does not enable control)
   pomodoso-mcp remove-timer-host
@@ -35,8 +36,9 @@ async function main(): Promise<void> {
   }
   const pairing = args[0] === 'connect';
   const { values } = parseArgs({ args: pairing ? args.slice(1) : args, options: {
-    help: { type: 'boolean' }, profile: { type: 'string' }, ...(pairing ? { name: { type: 'string' } } : {}),
+    help: { type: 'boolean' }, profile: { type: 'string' }, name: { type: 'string' }, 'local-timer-status': { type: 'boolean' },
   } });
+  if (pairing ? values['local-timer-status'] !== undefined : values.name !== undefined) throw new Error('incompatible arguments');
   if (values.help) { process.stdout.write(help); return; }
   const base = parseApiOrigin(process.env.POMODOSO_API_URL ?? 'https://api.pomodoso.com');
   const profile = values.profile ?? 'default';
@@ -67,7 +69,9 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  await createPomodosoServer(createAgentApi(base.origin, token)).connect(new StdioServerTransport());
+  const server = createPomodosoServer(createAgentApi(base.origin, token));
+  if (values['local-timer-status']) registerLocalTimerStatus(server);
+  await server.connect(new StdioServerTransport());
 }
 
 // stdout belongs to MCP messages. Don't log exceptions or secrets.
