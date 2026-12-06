@@ -18,6 +18,7 @@ import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
+import { timerSegmentId } from './timer-segment-id';
 
 const enqueueTimer = createTimerQueue();
 chrome.alarms.onAlarm.addListener(alarm => {
@@ -305,18 +306,7 @@ async function handleAlarm(alarm: chrome.alarms.Alarm): Promise<void> {
 
     const settings = await getTimerSettings();
 
-    // Capture the task segment that was running when the pomo ended
-    let pendingSegment = state.pendingSegment;
-    if (state.taskId && state.taskSegmentStartedAt) {
-      const durationSeconds = Math.floor((Date.now() - state.taskSegmentStartedAt) / 1000);
-      if (durationSeconds > 0) {
-        pendingSegment = {
-          taskId: state.taskId,
-          durationSeconds,
-          startedAt: new Date(state.taskSegmentStartedAt).toISOString(),
-        };
-      }
-    }
+    const pendingSegment = await recordCompletedTimerSegment(state);
 
     const newCount = state.pomosCompletedToday + 1;
     const isLongBreak = newCount % settings.longBreakEvery === 0;
@@ -690,24 +680,43 @@ async function resumePomodoro(): Promise<TimerState> {
   return updated;
 }
 
+/** Completion can run with no popup. Commit the active segment in the worker
+ * before publishing the new timer state. Keep any earlier pending segment
+ * from a task switch for the legacy popup path. */
+async function recordCompletedTimerSegment(state: TimerState): Promise<TimerState['pendingSegment']> {
+  const { taskId, taskSegmentStartedAt, pendingSegment } = state;
+  if (!taskId || taskSegmentStartedAt === null) return pendingSegment;
+  const durationSeconds = Math.floor((Date.now() - taskSegmentStartedAt) / 1000);
+  if (durationSeconds <= 0) return pendingSegment;
+  const startedAt = new Date(taskSegmentStartedAt).toISOString();
+  try {
+    const id = await timerSegmentId(taskId, state.sessionId, taskSegmentStartedAt);
+    const changed = await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(taskId);
+      if (!task || task.deletedAt || task.timeLogs?.some(log => log.id === id)
+        || task.deletedTimeLogs?.some(log => log.id === id)) return false;
+      await db.tasks.update(taskId, {
+        timeLogs: [...(task.timeLogs ?? []), { id, startedAt, durationSeconds, mode: state.mode }],
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
+    });
+    if (changed) scheduleBackgroundSync();
+    return pendingSegment;
+  } catch {
+    // During a storage failure, retain the segment for the existing popup
+    // recovery path instead of silently dropping it when the alarm fires.
+    return { taskId, startedAt, durationSeconds };
+  }
+}
+
 async function completePomodoro(): Promise<TimerState> {
   const state = await getTimerState();
   if (state.status === 'break' || state.status === 'pomo-done') return state;
 
   const settings = await getTimerSettings();
 
-  // Log any in-progress task segment as a pending segment
-  let pendingSegment = state.pendingSegment;
-  if (state.taskId && state.taskSegmentStartedAt) {
-    const durationSeconds = Math.floor((Date.now() - state.taskSegmentStartedAt) / 1000);
-    if (durationSeconds > 0) {
-      pendingSegment = {
-        taskId: state.taskId,
-        durationSeconds,
-        startedAt: new Date(state.taskSegmentStartedAt).toISOString(),
-      };
-    }
-  }
+  const pendingSegment = await recordCompletedTimerSegment(state);
 
   await chrome.alarms.clear('pomo-end');
   await chrome.alarms.clear('pomo-countdown');
