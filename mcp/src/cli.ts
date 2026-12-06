@@ -1,19 +1,38 @@
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { agentTokenPattern, createAgentApi, parseApiOrigin } from './agent-api.ts';
 import { connect, savedToken } from './connection.ts';
 import { createPomodosoServer } from './tools.ts';
+import { installNativeTimerHost, NativeTimerInstallError, removeNativeTimerHost } from './native-timer-install.ts';
 
 const help = `Pomodoso MCP development server (stdio)
   pomodoso-mcp [--profile <profile>]
   pomodoso-mcp connect [--name <display name>] [--profile <profile>]
+  pomodoso-mcp install-timer-host  (Chrome on macOS/Linux; does not enable control)
+  pomodoso-mcp remove-timer-host
 
 Set POMODOSO_API_URL for a local or staging backend. A POMODOSO_AGENT_TOKEN supplied by your client overrides a saved profile.
 `;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  if (args[0] === 'install-timer-host' || args[0] === 'remove-timer-host') {
+    if (args.length === 2 && args[1] === '--help') { process.stdout.write(help); return; }
+    if (args.length !== 1) throw new Error('unexpected timer host arguments');
+    const installing = args[0] === 'install-timer-host';
+    try {
+      if (installing) await installNativeTimerHost(join(__dirname, 'native-timer-host.cjs'));
+      else await removeNativeTimerHost();
+      process.stdout.write(installing ? 'Pomodoso timer host installed. This does not enable timer control in Chrome.\n' : 'Pomodoso timer host removed.\n');
+    } catch (error) {
+      process.stderr.write(error instanceof NativeTimerInstallError ? `${error.message}\n`
+        : 'Could not update the Chrome timer host. Close Chrome and check the installation directories before retrying.\n');
+      process.exitCode = 1;
+    }
+    return;
+  }
   const pairing = args[0] === 'connect';
   const { values } = parseArgs({ args: pairing ? args.slice(1) : args, options: {
     help: { type: 'boolean' }, profile: { type: 'string' }, ...(pairing ? { name: { type: 'string' } } : {}),
