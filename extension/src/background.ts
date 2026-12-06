@@ -20,9 +20,11 @@ import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTi
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
 import { completedTimerSegmentEnd, timerSegmentId } from './timer-segment';
 import { chromeTimerAlarms } from './timer-alarms';
+import { registerNativeTimerPreview } from './native-timer-preview';
 
 const enqueueTimer = createTimerQueue();
 const timerAlarms = chromeTimerAlarms();
+if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') registerNativeTimerPreview(() => enqueueTimer(getTimerState));
 chrome.alarms.onAlarm.addListener(alarm => {
   const run = () => handleAlarm(alarm);
   const operation = alarm.name === HABIT_TIMER_ALARM || alarm.name === 'periodic-sync'

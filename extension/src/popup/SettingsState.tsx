@@ -959,6 +959,41 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
   );
 }
 
+function NativeTimerPreviewCard() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const permission: chrome.permissions.Permissions = { permissions: ['nativeMessaging'] };
+  useEffect(() => {
+    let mounted = true;
+    void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(value => {
+      if (mounted) setAllowed(value);
+    }, () => { if (mounted) setMessage('Could not check the Chrome permission.'); });
+    return () => { mounted = false; };
+  }, []);
+  async function toggle() {
+    if (busy || allowed === null) return;
+    setBusy(true);
+    try {
+      // Called directly on click: Chrome requires a user gesture for request().
+      const changed = allowed ? await chrome.permissions.remove(permission) : await chrome.permissions.request(permission);
+      if (changed) setAllowed(!allowed);
+      setMessage(changed ? (allowed ? 'Permission removed.' : 'Permission granted.') : 'Chrome did not change the permission.');
+    } catch { setMessage('Could not update the Chrome permission.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section aria-label="Local timer preview">
+      <h3>Local timer preview</h3>
+      <p>Allow the installed Pomodoso host to read your timer on this computer. The preview cannot start, pause or stop it.</p>
+      <button type="button" className="btn btn-ghost" disabled={busy || allowed === null} onClick={() => void toggle()}>
+        {allowed ? 'Revoke local timer access' : 'Allow local timer status'}
+      </button>
+      <p role="status">{message}</p>
+    </section>
+  );
+}
+
 function AgentSetupCard() {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   useEffect(() => {
@@ -1000,6 +1035,7 @@ function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boole
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <SubPageHeader title="Agents" onBack={onBack} />
       <div className="scroll-area" style={{ padding: 14, fontSize: 13 }}>
+        {import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true' && <NativeTimerPreviewCard />}
         {auth.session && enabled && actions ? <>
           {import.meta.env.VITE_MCP_LAUNCHED === 'true' && <AgentSetupCard />}
           <AgentConnections key={auth.session.user.id} {...actions} />
