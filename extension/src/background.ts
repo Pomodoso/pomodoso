@@ -18,8 +18,10 @@ import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
+import { registerNativeTimerPreview } from './native-timer-preview';
 
 const enqueueTimer = createTimerQueue();
+if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') registerNativeTimerPreview(() => enqueueTimer(getTimerState));
 chrome.alarms.onAlarm.addListener(alarm => {
   const run = () => handleAlarm(alarm);
   const operation = alarm.name === HABIT_TIMER_ALARM || alarm.name === 'periodic-sync'

@@ -1,6 +1,7 @@
 import type { TimerState, UUID } from './index.ts';
 
 export const LOCAL_TIMER_PROTOCOL = 1;
+export const LOCAL_TIMER_HOST_NAME = 'com.pomodoso.timer';
 export const LOCAL_TIMER_FRAME_BYTES = 16 * 1024;
 
 export type LocalTimerRequest =
