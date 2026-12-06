@@ -17,6 +17,7 @@
     "build": "esbuild src/cli.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/cli.cjs --banner:js=\"#!/usr/bin/env node\"",
     "build:remote": "esbuild src/remote-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/remote.cjs",
     "build:app-engine": "esbuild src/app-engine-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/app-engine.cjs",
+    "build:timer-host": "esbuild src/native-timer-host-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/native-timer-host.cjs",
     "typecheck": "tsc --noEmit",
     "test": "pnpm run build && pnpm run build:remote && pnpm run build:app-engine && node --experimental-strip-types --test src/*.test.ts",
     "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
