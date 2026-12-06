@@ -18,7 +18,7 @@ import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
-import { timerSegmentId } from './timer-segment-id';
+import { completedTimerSegmentEnd, timerSegmentId } from './timer-segment';
 
 const enqueueTimer = createTimerQueue();
 chrome.alarms.onAlarm.addListener(alarm => {
@@ -686,7 +686,7 @@ async function resumePomodoro(): Promise<TimerState> {
 async function recordCompletedTimerSegment(state: TimerState): Promise<TimerState['pendingSegment']> {
   const { taskId, taskSegmentStartedAt, pendingSegment } = state;
   if (!taskId || taskSegmentStartedAt === null) return pendingSegment;
-  const durationSeconds = Math.floor((Date.now() - taskSegmentStartedAt) / 1000);
+  const durationSeconds = Math.floor((completedTimerSegmentEnd(state, Date.now()) - taskSegmentStartedAt) / 1000);
   if (durationSeconds <= 0) return pendingSegment;
   const startedAt = new Date(taskSegmentStartedAt).toISOString();
   try {
@@ -703,9 +703,10 @@ async function recordCompletedTimerSegment(state: TimerState): Promise<TimerStat
     });
     if (changed) scheduleBackgroundSync();
     return pendingSegment;
-  } catch {
-    // During a storage failure, retain the segment for the existing popup
-    // recovery path instead of silently dropping it when the alarm fires.
+  } catch (error) {
+    // A previous task switch already needs the single legacy pending slot.
+    // Do not advance the timer (and lose either segment) in that case.
+    if (pendingSegment) throw error;
     return { taskId, startedAt, durationSeconds };
   }
 }

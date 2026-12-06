@@ -1,3 +1,12 @@
+import type { TimerState } from '@pomodoso/types';
+
+/** A late alarm or a pause is not extra focus. */
+export function completedTimerSegmentEnd(state: TimerState, now: number): number {
+  const pausedEnd = state.status === 'paused' && state.pomoPausedAt !== null ? Math.min(now, state.pomoPausedAt) : now;
+  if (state.mode !== 'pomodoro' || state.pomodoroStartedAt === null || state.plannedDurationSeconds === null) return pausedEnd;
+  return Math.min(pausedEnd, state.pomodoroStartedAt + state.plannedDurationSeconds * 1000);
+}
+
 /** Stable across a worker restart between committing a time entry in Dexie
  * and storing the next timer state. Do not include elapsed time: a retry can
  * observe a later wall clock for the same segment. */
