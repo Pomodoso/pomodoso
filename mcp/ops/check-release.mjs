@@ -20,7 +20,7 @@ assert.equal(marketplace.plugins[0].name, plugin.name);
 assert.equal(marketplace.plugins[0].version, plugin.version);
 assert.equal(stdio.command, 'npx');
 assert.deepEqual(stdio.args, ['-y', `${pkg.name}@${pkg.version}`, '--profile', 'claude-code']);
-assert.deepEqual(pkg.files, ['dist/cli.cjs']);
+assert.deepEqual(pkg.files, ['dist/cli.cjs', 'dist/native-timer-host.cjs']);
 assert.equal(pkg.bin['pomodoso-mcp'], 'dist/cli.cjs');
 assert.equal(pkg.dependencies, undefined, 'the CLI is self-contained');
 
