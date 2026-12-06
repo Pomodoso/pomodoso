@@ -427,6 +427,7 @@ export type ExtensionMessage =
   | { type: 'timer.snooze' }
   | { type: 'timer.stop' }
   | { type: 'timer.clearPendingSegment' }
+  | { type: 'timer.discardLocalData' }
   | { type: 'timer.extendBreak' }
   | { type: 'timer.startNextPomo' }
   | { type: 'ticket.detected'; payload: TicketRef | null }

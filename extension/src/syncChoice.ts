@@ -1,4 +1,4 @@
-import { IDLE_TIMER_STATE, SYNC_EPOCH_KEY, readSyncChoice, writeSyncChoice, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
+import { SYNC_EPOCH_KEY, readSyncChoice, writeSyncChoice, type ExtensionMessage, type ExtensionResponse, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
 
 import { db } from './db';
 import { dropHabitTimer } from './habitTimer';
@@ -84,7 +84,9 @@ export async function replaceLocalData(applySnapshot: () => Promise<void>): Prom
   // pomodoro_session, so it goes with the rest. Resetting here gives the two
   // clients the same outcome, which is that discarding local data also stops
   // a pomodoro that was running — the session is local data too.
-  await chrome.storage.local.set({ timerState: { ...IDLE_TIMER_STATE } });
+  const message: ExtensionMessage = { type: 'timer.discardLocalData' };
+  const response: ExtensionResponse | undefined = await chrome.runtime.sendMessage(message);
+  if (!response?.ok) throw new Error('Could not reset the local Pomodoro after replacing data.');
   // Same for a habit clock: forgotten with the habits it ran on, alarm included.
   await dropHabitTimer();
 }
