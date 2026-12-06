@@ -1,5 +1,5 @@
-import { lstat, mkdir } from 'node:fs/promises';
-import { createServer, type Socket } from 'node:net';
+import { lstat, mkdir, rmdir, unlink } from 'node:fs/promises';
+import { createConnection, createServer, type Socket, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
@@ -8,6 +8,49 @@ import { encodeNativeTimerFrame, NativeTimerDecoder } from './native-timer-frami
 
 export const NATIVE_TIMER_CHROME_ORIGIN = 'chrome-extension://kloaflkoffpkpldhaipegeabhhkijhbj/';
 export const nativeTimerDirectory = () => join(homedir(), '.pomodoso-timer');
+
+function listen(server: Server, path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => { server.removeListener('listening', onListening); reject(error); };
+    const onListening = () => { server.removeListener('error', onError); resolve(); };
+    server.once('error', onError);
+    server.listen(path, onListening);
+  });
+}
+
+/** A refusal is required before removing an abandoned socket. A live or
+ * ambiguous endpoint must not be replaced. */
+async function probeRefused(path: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = createConnection(path);
+    const finish = (refused: boolean) => { socket.destroy(); resolve(refused); };
+    socket.setTimeout(300, () => finish(false));
+    socket.once('connect', () => finish(false));
+    socket.once('error', (error: NodeJS.ErrnoException) => finish(error.code === 'ECONNREFUSED'));
+  });
+}
+
+async function listenWithStaleRecovery(server: Server, directory: string, path: string, uid: number) {
+  try { await listen(server, path); return; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error; }
+  // Serialize stale repairs across Chromium processes. Normal startup need
+  // not take this lock: it can bind an empty path but never replaces one.
+  const repair = join(directory, 'repair.lock');
+  await mkdir(repair, { mode: 0o700 });
+  try {
+    const original = await lstat(path);
+    if (!original.isSocket() || original.uid !== uid || !await probeRefused(path)) throw new Error('native timer socket is in use');
+    const current = await lstat(path);
+    if (!current.isSocket() || current.uid !== uid || current.dev !== original.dev || current.ino !== original.ino) {
+      throw new Error('native timer socket changed during recovery');
+    }
+    await unlink(path);
+    await listen(server, path);
+  } finally {
+    try { await rmdir(repair); }
+    catch (error) { if (server.listening) server.close(); throw error; }
+  }
+}
 
 interface HostOptions {
   directory: string;
@@ -40,7 +83,7 @@ export async function startNativeTimerHost({ directory, input, output, deadlineM
   let finish!: () => void;
   const done = new Promise<void>(resolve => { finish = resolve; });
 
-  const server = createServer(socket => {
+  const server = createServer({ allowHalfOpen: true }, socket => {
     if (closed || connection) { socket.destroy(); return; }
     const decoder = new NativeTimerDecoder();
     const client: Client = { socket, deadline: setTimeout(() => abortClient(socket), deadlineMs) };
@@ -52,12 +95,19 @@ export async function startNativeTimerHost({ directory, input, output, deadlineM
       connection = undefined;
       if (client.request) close(); // the request might already have reached Chrome
     });
+    socket.on('end', () => {
+      try { decoder.end(); }
+      catch { abortClient(socket); return; }
+      if (!client.request && !client.replying) socket.destroy();
+    });
     socket.on('data', chunk => {
       try {
         decoder.push(chunk, value => {
           const request = parseLocalTimerRequest(value);
           if (!request || client.request || client.replying) throw new Error('invalid native timer request');
           client.request = request;
+          clearTimeout(client.deadline);
+          client.deadline = setTimeout(() => abortClient(socket), deadlineMs);
           output.write(encodeNativeTimerFrame(request));
         });
       } catch { abortClient(socket); }
@@ -120,10 +170,7 @@ export async function startNativeTimerHost({ directory, input, output, deadlineM
     } catch { if (connection?.request) abortClient(connection.socket); else close(); }
   }
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(socketPath, () => { server.removeListener('error', reject); resolve(); });
-  });
+  await listenWithStaleRecovery(server, directory, socketPath, process.getuid());
   server.on('error', close);
   input.on('error', close);
   input.once('end', close);

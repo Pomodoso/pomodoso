@@ -19,7 +19,7 @@
     "build:app-engine": "esbuild src/app-engine-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/app-engine.cjs",
     "build:timer-host": "esbuild src/native-timer-host-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/native-timer-host.cjs",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm run build && pnpm run build:remote && pnpm run build:app-engine && node --experimental-strip-types --test src/*.test.ts",
+    "test": "pnpm run build && pnpm run build:remote && pnpm run build:app-engine && pnpm run build:timer-host && node --experimental-strip-types --test src/*.test.ts",
     "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
   },
   "devDependencies": {

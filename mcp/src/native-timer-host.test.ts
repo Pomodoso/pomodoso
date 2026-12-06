@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { chmod, lstat, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { createConnection, type Socket } from 'node:net';
@@ -101,8 +104,8 @@ test('a hanging mutation reports uncertainty once, excludes a concurrent peer an
   assert.deepEqual(later, []);
 });
 
-test('disconnect after dispatch tears down the channel rather than replaying a mutation', opts, async t => {
-  const host = await hostFixture(t);
+test('a caller that goes away with a pending mutation does not cause a replay', opts, async t => {
+  const host = await hostFixture(t, 100);
   const socket = await host.connect();
   const outbound = readFrame(host.output);
   socket.write(encodeNativeTimerFrame(request));
@@ -110,6 +113,51 @@ test('disconnect after dispatch tears down the channel rather than replaying a m
   socket.destroy();
   await host.done;
   await assert.rejects(lstat(host.socketPath), { code: 'ENOENT' });
+});
+
+test('a half-closed caller can receive its reply and Chrome gets a separate deadline', opts, async t => {
+  const host = await hostFixture(t, 600);
+  const socket = await host.connect();
+  const result = readFrame(socket);
+  const outbound = readFrame(host.output);
+  await delay(375);
+  socket.end(encodeNativeTimerFrame(request));
+  assert.deepEqual(await outbound, request);
+  await delay(375);
+  host.input.write(encodeNativeTimerFrame(response));
+  assert.deepEqual(await result, response);
+});
+
+test('host recovers a dead socket but never replaces a live socket or a plain file', opts, async t => {
+  const dir = await directory(t);
+  const path = join(dir, 'bridge.sock');
+  const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(process.argv[1], () => console.log('ready'))`, path], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => { child.kill('SIGKILL'); });
+  await once(child.stdout, 'data');
+  const start = () => startNativeTimerHost({ directory: dir, input: new PassThrough(), output: new PassThrough() });
+  await assert.rejects(start(), /socket is in use/);
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exited;
+  assert.equal((await lstat(path)).isSocket(), true);
+  const host = await start();
+  try { assert.equal((await lstat(path)).isSocket(), true); }
+  finally { host.close(); await host.done; }
+  const { writeFile, readFile } = await import('node:fs/promises');
+  await writeFile(path, 'keep');
+  await assert.rejects(start(), /socket is in use/);
+  assert.equal(await readFile(path, 'utf8'), 'keep');
+});
+
+test('the bundled entry rejects the wrong Chrome origin before opening any socket', opts, async t => {
+  const home = await directory(t);
+  const entry = fileURLToPath(new URL('../dist/native-timer-host.cjs', import.meta.url));
+  const result = spawnSync(process.execPath, [entry, 'chrome-extension://not-pomodoso/'], {
+    env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 3000,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  await assert.rejects(lstat(join(home, '.pomodoso-timer')), { code: 'ENOENT' });
 });
 
 test('host refuses a shared or symlinked socket directory', opts, async t => {
