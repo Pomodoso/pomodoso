@@ -31,6 +31,7 @@ test('bundled CLI speaks MCP on stdio and authenticates a loopback API call', as
     env: { POMODOSO_AGENT_TOKEN: token, POMODOSO_API_URL: `http://127.0.0.1:${address.port}` },
     stderr: 'pipe',
   }));
+  assert.equal((await client.listTools()).tools.some(tool => tool.name === 'timer_status'), false);
   const result = await client.callTool({ name: 'whoami', arguments: {} });
   assert.equal(result.isError, undefined);
   assert.deepEqual(result.structuredContent, { agent_id: 'fixture', scopes: ['tasks:read'], uses_per_day: 10 });
