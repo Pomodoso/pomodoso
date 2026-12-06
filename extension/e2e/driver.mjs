@@ -44,8 +44,10 @@ export class PopupClosedError extends Error {
 }
 
 /** Launches Chrome with a throwaway profile and the extension loaded. */
-export async function launch(extensionDir) {
+export async function launch(extensionDir, { prepareProfile } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'pomodoso-e2e-'));
+  try { await prepareProfile?.(profile); }
+  catch (error) { rmSync(profile, { recursive: true, force: true }); throw error; }
   const chrome = spawn(CHROME, [
     '--remote-debugging-pipe',
     '--enable-unsafe-extension-debugging',
