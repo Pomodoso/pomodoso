@@ -41,6 +41,38 @@ export function parseLocalTimerRequest(value: unknown): LocalTimerRequest | null
   return null;
 }
 
+export type LocalTimerResponse =
+  | { version: 1; id: UUID; ok: true; timer: LocalTimerSnapshot }
+  | { version: 1; id: UUID; ok: false; error: 'state_changed' | 'unavailable' | 'outcome_unknown' };
+
+function exactObject(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+const isNumericField = (value: unknown): value is number | null => value === null
+  || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+
+/** Validate Chrome's reply independently before forwarding it to a local caller. */
+export function parseLocalTimerResponse(value: unknown): LocalTimerResponse | null {
+  if (exactObject(value, ['version', 'id', 'ok', 'error'])) {
+    const { version, id, ok, error } = value;
+    if (version === LOCAL_TIMER_PROTOCOL && isId(id) && ok === false
+      && (error === 'state_changed' || error === 'unavailable' || error === 'outcome_unknown')) return { version, id, ok, error };
+  }
+  if (!exactObject(value, ['version', 'id', 'ok', 'timer'])) return null;
+  const { version, id, ok, timer } = value;
+  if (version !== LOCAL_TIMER_PROTOCOL || !isId(id) || ok !== true || !exactObject(timer,
+    ['session_id', 'mode', 'status', 'started_at_ms', 'planned_seconds', 'paused_at_ms'])) return null;
+  const { session_id, mode, status, started_at_ms, planned_seconds, paused_at_ms } = timer;
+  if ((session_id !== null && !isId(session_id))
+    || (mode !== 'pomodoro' && mode !== 'stopwatch' && mode !== 'manual')
+    || (status !== 'idle' && status !== 'active' && status !== 'paused' && status !== 'break'
+      && status !== 'pomo-done' && status !== 'break-done')
+    || !isNumericField(started_at_ms) || !isNumericField(planned_seconds) || !isNumericField(paused_at_ms)) return null;
+  return { version, id, ok, timer: { session_id, mode, status, started_at_ms, planned_seconds, paused_at_ms } };
+}
+
 /** Explicit projection for an opt-in peer. In particular no task, ticket, user or device metadata. */
 export function localTimerSnapshot(state: TimerState): LocalTimerSnapshot {
   return {
