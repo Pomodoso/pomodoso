@@ -198,7 +198,22 @@ async fn retire_free_agent_mirror_guards_and_erases() {
     assert_eq!(mirror_rows(&pool, user).await, 8);
     let _ = other;
 
-    // An active grant or a paid plan: kept.
+    // An agent that is still connected: kept.
+    let (user, _) = mirror_account(&pool).await;
+    sqlx::query("INSERT INTO agent (id, user_id, name, token_hash, scopes) VALUES ($1, $2, 'Still connected', $3, ARRAY['tasks:read'])")
+        .bind(Uuid::new_v4())
+        .bind(user)
+        .bind(vec![7u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        retire_free_agent_mirror(&pool, user, true).await.unwrap(),
+        RetireOutcome::Held("active_grant".into())
+    );
+    assert_eq!(mirror_rows(&pool, user).await, 8);
+
+    // A paid plan: kept.
     let (user, _) = mirror_account(&pool).await;
     sqlx::query("UPDATE subscription SET plan = 'pro' WHERE user_id = $1")
         .bind(user)
