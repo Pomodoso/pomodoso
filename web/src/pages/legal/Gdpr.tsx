@@ -19,19 +19,25 @@ export default function Gdpr() {
           {[
             {
               title: 'Overview',
-              body: 'Pomodoso is designed with privacy first. The free tier of the product stores all data exclusively on your device and transmits nothing to our servers. If you are an EU resident using the Pro plan (cloud sync), this page describes how we handle your data under the General Data Protection Regulation (GDPR).',
+              body: 'Pomodoso is designed with privacy first. The free tier of the product stores all data exclusively on your device and transmits nothing to our servers'
+                + (MCP_LAUNCHED ? ', unless you connect an AI agent (see Data retention)' : '')
+                + '. If you are an EU resident using the Pro plan (cloud sync)'
+                + (MCP_LAUNCHED ? ' or an AI agent on Free' : '')
+                + ', this page describes how we handle your data under the General Data Protection Regulation (GDPR).',
             },
             {
               title: 'Data controller',
               body: 'The data controller for Pomodoso Pro cloud services is the Pomodoso team. You can contact us at privacy@pomodoso.com for any data-related requests.',
             },
             {
-              title: 'What data we collect (Pro only)',
-              body: 'When you use cloud sync (Pro), we store: your email address (from your Supabase auth account), your tasks, habits, habit logs, pomodoro sessions, and workspace metadata. This data is used solely to provide sync functionality and is encrypted in transit.',
+              title: MCP_LAUNCHED ? 'What data we collect (Pro, or an AI agent on Free)' : 'What data we collect (Pro only)',
+              body: (MCP_LAUNCHED ? 'When you use cloud sync (Pro), or connect an AI agent on Free, we store:' : 'When you use cloud sync (Pro), we store:') + ' your email address (from your Supabase auth account), your tasks, habits, habit logs, pomodoro sessions, and workspace metadata. This data is used solely to provide sync functionality and is encrypted in transit.',
             },
             {
               title: 'Legal basis for processing',
-              body: 'We process your data based on the performance of a contract (providing the Pro sync service you subscribed to) and your explicit consent at sign-up.',
+              body: 'We process your data based on the performance of a contract (providing the Pro sync service you subscribed to) and your explicit consent at sign-up'
+                + (MCP_LAUNCHED ? ', and, on Free, your consent when you connect an AI agent and choose the device it syncs with' : '')
+                + '.',
             },
             {
               title: 'Data retention',
