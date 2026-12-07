@@ -584,9 +584,12 @@ async function startTimerWithBeacon(payload: TimerStartPayload): Promise<TimerSt
 }
 
 async function stopTimerWithBeacon(): Promise<TimerState> {
+  // One `active_timer` row per user: only touch it if this device had a timer
+  // running before the stop or after it (a meeting stop resuming a Pomodoro).
+  // Stopping a leftover break here mustn't wipe another device's Pomodoro.
+  const before = await getTimerState();
   const state = await stopTimer();
-  // Stopping a meeting stopwatch can resume a paused Pomodoro: report that one.
-  updateActiveTimerBeacon(state);
+  if (before.status === 'active' || state.status === 'active') updateActiveTimerBeacon(state);
   return state;
 }
 
@@ -809,7 +812,9 @@ async function completePomodoro(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
-  updateActiveTimerBeacon(updated);
+  // Only a Pomodoro this device was running (active, or paused and already
+  // withdrawn) has anything to withdraw.
+  if (state.status === 'active') updateActiveTimerBeacon(updated);
   await timerAlarms.schedule('break-prompt-end', 3 / 60);
   await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
   await sendToActiveTab({ type: 'breakPrompt.show', endsAt: promptEndsAt, pomosCount: newCount, pomosGoal: updated.pomosGoal });
