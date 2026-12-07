@@ -213,8 +213,9 @@ export function useTimer() {
         // Same retraction as stopSession: a session that ran its course
         // isn't running any more either, and other devices shouldn't keep
         // counting it up. Guarded on winning the write for the same reason
-        // the sound is.
-        void clearActiveTimer();
+        // the sound is. Breaks never announce, so they never retract: a break
+        // ending here mustn't wipe another device's live Pomodoro.
+        if (active.kind === 'focus') void clearActiveTimer();
         triggerSync();
       }
     }
@@ -502,6 +503,9 @@ export function useTimer() {
       // 'focus-start' when it's the next pomodoro after one.
       playSound(kind === 'focus' ? 'focus-start' : 'break-start', settings.soundSettings);
       // No triggerSync() — same reasoning as startSession.
+      // The next focus after a break is a new running timer for other
+      // devices too (same beacon startSession sends).
+      if (kind === 'focus') void pushActiveTimer(startedAt, 'pomodoro', taskId, durationSeconds);
     } finally {
       isMutatingRef.current = false;
     }
@@ -532,7 +536,7 @@ export function useTimer() {
     isMutatingRef.current = true;
     try {
       const cancelled = await cancelScheduledNotification(active.notificationId);
-      db.update(pomodoroSession)
+      const paused = db.update(pomodoroSession)
         // If cancellation failed, keep the id around instead of discarding
         // it — nulling it here would permanently lose the only reference to
         // a notification that's still actually scheduled.
@@ -542,6 +546,9 @@ export function useTimer() {
         // resurrect it as "paused".
         .where(and(eq(pomodoroSession.id, active.id), eq(pomodoroSession.status, 'active')))
         .run();
+      // A paused timer isn't running: retract it so other devices don't count
+      // down; resume re-announces it with the shifted start.
+      if (paused.changes > 0 && active.kind === 'focus') void clearActiveTimer();
     } finally {
       isMutatingRef.current = false;
     }
@@ -587,6 +594,9 @@ export function useTimer() {
         .set({ status: 'active', startedAt: shiftedStartedAt, pausedAt: null, notificationId, updatedAt: nowIso() })
         .where(and(eq(pomodoroSession.id, active.id), eq(pomodoroSession.status, 'paused')))
         .run();
+      if (result.changes > 0 && active.kind === 'focus') {
+        void pushActiveTimer(shiftedStartedAt, active.mode, active.taskId, active.mode === 'pomodoro' ? active.plannedDurationSeconds : null);
+      }
       if (result.changes === 0 && notificationId) {
         // Lost the race (another instance already resumed/stopped this
         // session) — don't leave the notification we just scheduled orphaned.
@@ -691,13 +701,16 @@ export function useTimer() {
       // tracked/focus time in every downstream aggregation that computes
       // duration from (startedAt, endedAt).
       const endedAt = active.status === 'paused' && active.pausedAt ? active.pausedAt : nowIso();
-      db.update(pomodoroSession)
+      const stopped = db.update(pomodoroSession)
         .set({ status: 'interrupted', endedAt, notificationId: cancelled ? null : active.notificationId, updatedAt: nowIso() })
         .where(and(eq(pomodoroSession.id, active.id), inArray(pomodoroSession.status, ['active', 'paused'])))
         .run();
       // Retract the beacon: nothing is running here any more, and a stale one
-      // leaves other devices showing a timer that stopped.
-      void clearActiveTimer();
+      // leaves other devices showing a timer that stopped. Only when this
+      // write won, and only for a focus session (breaks never announce).
+      // A paused session already withdrew it; clearing again could wipe a
+      // Pomodoro another device started meanwhile.
+      if (stopped.changes > 0 && active.status === 'active' && active.kind === 'focus') void clearActiveTimer();
     } finally {
       isMutatingRef.current = false;
     }

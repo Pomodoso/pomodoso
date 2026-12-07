@@ -1299,7 +1299,16 @@ export async function clearActiveTimer(): Promise<void> {
   await sendBeacon(null);
 }
 
-async function sendBeacon(value: Record<string, unknown> | null): Promise<void> {
+// Beacon writes go out one at a time, each stamped when it was requested, so
+// a quick pause → resume can't reach the server reversed (LWW on updated_at).
+let beaconChain: Promise<void> = Promise.resolve();
+function sendBeacon(value: Record<string, unknown> | null): Promise<void> {
+  const ts = nowIso();
+  beaconChain = beaconChain.then(() => writeBeacon(value, ts));
+  return beaconChain;
+}
+
+async function writeBeacon(value: Record<string, unknown> | null, ts: string): Promise<void> {
   if (!API_URL || getSyncMode() !== 'full') return;
   try {
     const supabase = getMobileSupabase();
@@ -1307,7 +1316,6 @@ async function sendBeacon(value: Record<string, unknown> | null): Promise<void> 
       data: { session },
     } = await supabase.auth.getSession();
     if (!session?.access_token) return;
-    const ts = nowIso();
     const client = withSyncEpoch(new TokenApiClient(API_URL, session.access_token), localSyncEpoch(pullScope(session.user.id, API_URL)));
     await pushEntities(client, {
       entities: [
