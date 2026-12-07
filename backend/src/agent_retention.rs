@@ -233,3 +233,45 @@ async fn erase(tx: &mut Transaction<'_, Postgres>, user: Uuid) -> anyhow::Result
 #[cfg(test)]
 #[path = "agent_retention_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Code(&'static str);
+    impl std::fmt::Display for Code {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Code {}
+    impl sqlx::error::DatabaseError for Code {
+        fn message(&self) -> &str {
+            self.0
+        }
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(self.0.into())
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
+    }
+
+    #[test]
+    fn lock_waits_are_busy_and_statement_timeouts_are_reported() {
+        let error = |code| sqlx::Error::Database(Box::new(Code(code)));
+        assert!(busy(&error("55P03")) && busy(&error("40P01")));
+        assert!(!busy(&error("57014")) && timed_out(&error("57014")));
+        assert!(!busy(&error("23505")) && !timed_out(&error("23505")));
+    }
+}

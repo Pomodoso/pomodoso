@@ -135,6 +135,8 @@ INSERT INTO habit_log (id, habit_id, user_id, workspace_id, date) VALUES ('ac010
 
 -- The per-account foreign-reference check (038) must agree with the
 -- set-based view (037) plus the JSON order edges, for every fixture account.
+-- The order-edge SQL below must stay logically identical to the order_edges CTE in
+-- mirror-retention-query.sql (a drift there also shows up in the counts).
 DO $$
 BEGIN
     IF EXISTS (
