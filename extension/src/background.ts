@@ -18,6 +18,7 @@ import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
 
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
+import { activeTimerBeacon } from './active-timer-beacon';
 import { completedTimerSegmentEnd, timerSegmentId } from './timer-segment';
 import { chromeTimerAlarms } from './timer-alarms';
 import { LOCAL_TIMER_CONTROL_KEY, localTimerControlAllowed, nativeTimerControlResponse, nativeTimerPreviewResponse, registerNativeTimerPreview } from './native-timer-preview';
@@ -568,10 +569,10 @@ async function handleMessageAsync(message: ExtensionMessage): Promise<unknown> {
  *  let a popup start and an agent stop reach the server in the wrong order.
  *  Best effort, never part of the reply; Free/limited never push. */
 function updateActiveTimerBeacon(state: TimerState): void {
-  if (state.status !== 'active') { void clearActiveTimerFromWorker(); return; }
-  const startedAt = state.mode === 'pomodoro' && state.pomodoroStartedAt !== null ? state.pomodoroStartedAt : Date.now();
-  void pushActiveTimerFromWorker(new Date(startedAt).toISOString(), state.mode, state.taskId,
-    Intl.DateTimeFormat().resolvedOptions().timeZone, state.mode === 'pomodoro' ? state.plannedDurationSeconds : null);
+  const beacon = activeTimerBeacon(state, Date.now());
+  if (!beacon) { void clearActiveTimerFromWorker(); return; }
+  void pushActiveTimerFromWorker(beacon.startedAt, beacon.mode, beacon.taskId,
+    Intl.DateTimeFormat().resolvedOptions().timeZone, beacon.durationSeconds);
 }
 
 async function startTimerWithBeacon(payload: TimerStartPayload): Promise<TimerState> {
@@ -708,6 +709,7 @@ async function pausePomodoro(): Promise<TimerState> {
 
   const updated: TimerState = { ...state, status: 'paused', pomoPausedAt: Date.now() };
   await setTimerState(updated);
+  updateActiveTimerBeacon(updated);
   return updated;
 }
 
@@ -733,6 +735,7 @@ async function resumePomodoro(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
+  updateActiveTimerBeacon(updated);
   await timerAlarms.schedule('pomo-end', remaining / 60);
   if (remaining > 10) await timerAlarms.schedule('pomo-countdown', (remaining - 10) / 60);
   await chrome.alarms.create('badge-tick', { periodInMinutes: 1 });
@@ -946,7 +949,7 @@ async function startNextPomo(): Promise<TimerState> {
   await timerAlarms.clear('break-end', 'pomo-autostart');
   await sendToActiveTab({ type: 'breakPrompt.hide' });
 
-  return startTimer({
+  return startTimerWithBeacon({
     mode: 'pomodoro',
     taskId: state.taskId,
     taskTitle: state.taskTitle,
