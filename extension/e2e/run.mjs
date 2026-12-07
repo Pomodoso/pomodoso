@@ -211,6 +211,32 @@ async function testChallengeDecision(browser) {
 }
 
 /**
+ * A paused run whose today was logged some other way (sync, import, a habit
+ * clock) still shows its paused row on Today instead of folding under Done.
+ */
+async function testPausedChallengeStaysVisible(browser) {
+  const popup = await seedThenOpenPopup(browser, async tab => {
+    await tab.clickButton('/Use template/');
+    await sleep(4000);
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+  });
+  check('challenge: a paused habit logged today stays visible on Today',
+    await popup.js(`/Challenge paused/.test(document.body.innerText)`));
+  // The Habits tab shows Done unfolded by default, so "visible" isn't enough:
+  // the paused row must be in the pending list, above the Done toggle.
+  await popup.clickButton("/^Habits$/");
+  await sleep(2500);
+  check('challenge: on the Habits tab the paused habit stays above Done',
+    await popup.js(`(() => {
+      const text = document.body.innerText;
+      const paused = text.indexOf('Challenge paused');
+      const done = text.search(/Done \\(\\d+\\)/);
+      return paused >= 0 && (done < 0 || paused < done);
+    })()`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
+/**
  * With Challenges unpinned from Today, the habit row carries the decision.
  *
  * Its own test because spending the skip resolves the run: the pinned test
@@ -597,6 +623,7 @@ try {
   await run(testReorder, browser);
   await run(testChallengeDecision, browser);
   await run(testChallengeDecisionFromRow, browser);
+  await run(testPausedChallengeStaysVisible, browser);
   await run(testCustomTaskStatus, browser);
   await run(testCompletionAndAward, browser);
   await run(testChallengeStartIsPersisted, browser);

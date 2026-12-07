@@ -108,7 +108,10 @@ export default function HomeScreen() {
   // then reads as a fresh tick and gets the same pause before it moves.
   const habitSettling = useSettlingDone(todaysHabits.filter(h => liveOf(h).done && !liveOf(h).clock?.running).map(h => h.id), habitsReady);
   // A running clock stays in the list too: its stop button is on its row.
-  const habitStays = (h: (typeof habits)[number]) => !liveOf(h).done || habitSettling.has(h.id) || Boolean(liveOf(h).clock?.running);
+  // So does a run waiting on a decision, even if today got logged some other
+  // way (sync, import, a habit clock): its row says it's paused.
+  const habitStays = (h: (typeof habits)[number]) => !liveOf(h).done || habitSettling.has(h.id) || Boolean(liveOf(h).clock?.running)
+    || (habitsReady && h.paused);
   const pendingHabits = todaysHabits.filter(habitStays);
   const doneHabits = todaysHabits.filter(h => !habitStays(h));
   const habitStreak = pastPerfectStreak + (dayComplete(habitDayProgress(dayRules, dayLogOf, today)) ? 1 : 0);

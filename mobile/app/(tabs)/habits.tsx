@@ -55,7 +55,9 @@ export default function HabitsScreen() {
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(activeHabits.filter(h => liveOf(h).done && !liveOf(h).clock?.running).map(h => h.id), ready);
   // A running clock stays in the list too: its stop button is on its row.
-  const stays = (h: HabitWithProgress) => !liveOf(h).done || settling.has(h.id) || Boolean(liveOf(h).clock?.running);
+  // A run waiting on a decision stays in view too, even if today got logged.
+  const stays = (h: HabitWithProgress) => !liveOf(h).done || settling.has(h.id) || Boolean(liveOf(h).clock?.running)
+    || (ready && h.paused);
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
   // Habits not scheduled today stay in the list (they can still be logged),

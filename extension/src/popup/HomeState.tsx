@@ -1722,6 +1722,7 @@ export function HomeState({
                   today={today}
                   streak={habitStreak}
                   ready={habitDataReady}
+                  historyReady={habitHistoryReady}
                   runningHabitId={habitTimer.habitId}
                   challengeViews={challengeViews}
                   achievements={achievements}
@@ -2227,7 +2228,13 @@ function TodayHabits({
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(habits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = historyReady ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pending = habits.filter(stays);
   const done = habits.filter(h => !stays(h));
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
@@ -5125,11 +5132,13 @@ interface HabitsContentProps {
   streak: number;
   /** The day's data has loaded (useSettlingDone). */
   ready: boolean;
+  /** Full history has loaded: before that, every run looks paused. */
+  historyReady: boolean;
   /** A habit whose clock runs stays in the list: its stop button is on its row. */
   runningHabitId: string | null;
 }
 
-function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today, streak, ready, runningHabitId }: HabitsContentProps) {
+function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today, streak, ready, historyReady, runningHabitId }: HabitsContentProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_habits_done_open', true);
@@ -5158,7 +5167,13 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(activeHabits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = historyReady ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
   // Habits not scheduled today stay in the list (they can still be logged),
@@ -5234,7 +5249,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
                   <SortableHabitCard key={habit.id} id={habit.id}>
                     <HabitRow
                       habit={habit}
-                      paused={run ? challengeNeedsDecision(run.progress) : false}
+                      paused={run && historyReady ? challengeNeedsDecision(run.progress) : false}
                       count={habitCounters[habit.id] ?? 0}
                       checked={habitDone[habit.id] ?? false}
                       isDone={isDone}
@@ -5262,7 +5277,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
               key={habit.id}
               habit={habit}
               dimmed
-              paused={run ? challengeNeedsDecision(run.progress) : false}
+              paused={run && historyReady ? challengeNeedsDecision(run.progress) : false}
               count={habitCounters[habit.id] ?? 0}
               checked={habitDone[habit.id] ?? false}
               isDone
