@@ -74,7 +74,7 @@ export async function installNativeTimerHost(bundlePath: string): Promise<void> 
   if (!(await checkDirectory(p.directory, p.uid, true))) await mkdir(p.directory, { mode: 0o700 });
   if (!(await checkDirectory(p.nativeDir, p.uid, false))) await mkdir(p.nativeDir, { recursive: true, mode: 0o700 });
   if (!(await checkDirectory(p.directory, p.uid, true)) || !(await checkDirectory(p.nativeDir, p.uid, false))) throw new Error('missing native timer installation directory');
-  if (await pathExists(join(p.directory, 'bridge.sock'))) throw new NativeTimerInstallError('A timer socket is present. Quit Chrome and see the host recovery instructions before replacing it.');
+  if (await pathExists(join(p.directory, 'bridge.sock'))) throw new NativeTimerInstallError('A timer socket is present. Quit Chrome and try again. If it persists with Chrome closed, a crash left it behind: remove ~/.pomodoso-timer/bridge.sock (only that file) and retry.');
   // Pin Node, the installed bundle and the Chrome origin; never run from the
   // transient npm cache or invoke a shell with arguments from a timer request.
   await replaceFile(p.bundle, bundle, 0o600);
@@ -88,7 +88,7 @@ export async function installNativeTimerHost(bundlePath: string): Promise<void> 
 export async function removeNativeTimerHost(): Promise<void> {
   const p = await paths();
   const directoryExists = await checkDirectory(p.directory, p.uid, true);
-  if (directoryExists && await pathExists(join(p.directory, 'bridge.sock'))) throw new NativeTimerInstallError('A timer socket is present. Quit Chrome and see the host recovery instructions before removing it.');
+  if (directoryExists && await pathExists(join(p.directory, 'bridge.sock'))) throw new NativeTimerInstallError('A timer socket is present. Quit Chrome and try again. If it persists with Chrome closed, a crash left it behind: remove ~/.pomodoso-timer/bridge.sock (only that file) and retry.');
   if (await checkDirectory(p.nativeDir, p.uid, false)) await removeFile(p.manifest);
   if (directoryExists) {
     await removeFile(p.launcher);
