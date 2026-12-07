@@ -13,7 +13,7 @@ export default function Gdpr() {
       <div style={{ maxWidth: 680, margin: '0 auto' }}>
         <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'rgba(255,255,255,0.4)', textDecoration: 'none', marginBottom: 40 }}>Back</Link>
         <h1 style={{ fontSize: '2rem', fontWeight: 800, color: '#fff', margin: '0 0 6px', letterSpacing: '-0.02em' }}>GDPR</h1>
-        <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.35)', marginBottom: 48 }}>Last updated: June 2026</p>
+        <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.35)', marginBottom: 48 }}>Last updated: December 2026</p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 36, fontSize: 14, color: 'rgba(255,255,255,0.55)', lineHeight: 1.75 }}>
           {[
