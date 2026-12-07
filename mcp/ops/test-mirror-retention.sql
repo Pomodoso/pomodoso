@@ -13,7 +13,7 @@ END $$;
 INSERT INTO "user" (id, email, name)
 SELECT ('ba010000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
        'retention' || i || '@example.test', 'Fixture'
-FROM generate_series(1, 25) AS s(i);
+FROM generate_series(1, 38) AS s(i);
 
 INSERT INTO subscription (user_id, plan, feature_overrides)
 SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
@@ -36,9 +36,9 @@ SELECT id, id,
             -- Either side of the 7-day (168 h) retention wait.
             WHEN right(id::text, 2) = '24' THEN now() - interval '8 days'
             WHEN right(id::text, 2) = '25' THEN now() - interval '6 days'
-            WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16','18','19','20','21','22','23') THEN now() - interval '31 days' END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16','18','19','20','21','22','23','24','25') THEN id END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16','18','19','20','21','22','23','24','25') THEN 0 END
+            WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16','18','19','20','21','22','23','26','27','28','29','30','31','32','33','34','35','36','37','38') THEN now() - interval '31 days' END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16','18','19','20','21','22','23','24','25','26','27','28','29','30','31','32','33','34','35','36','37','38') THEN id END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16','18','19','20','21','22','23','24','25','26','27','28','29','30','31','32','33','34','35','36','37','38') THEN 0 END
 FROM "user";
 
 INSERT INTO agent (id, user_id, name, token_hash, scopes)
@@ -110,6 +110,48 @@ INSERT INTO workspace (id, owner_id, name) VALUES (
 INSERT INTO task_order (workspace_id, today_ids) VALUES (
     'bf010001-0000-4000-8000-000000000011', '["ce010000-0000-4000-8000-000000000011","ce010000-0000-4000-8000-000000000099"]');
 SET LOCAL pomodoso.agent_mirror_owner = '';
+
+-- One cross-account edge of each other kind, so every branch of the
+-- per-account check (038) has a positive case: each pair holds both accounts,
+-- and 30 (an ownerless log in its own workspace) holds just itself.
+INSERT INTO workspace (id, owner_id, name) SELECT id, id, 'Edge workspace'
+FROM "user" WHERE right(id::text, 2) BETWEEN '26' AND '38';
+INSERT INTO task (id, workspace_id, title) VALUES ('ce010000-0000-4000-8000-000000000027', 'ba010000-0000-4000-8000-000000000027', 'Parent');
+INSERT INTO task (id, workspace_id, title, parent_id) VALUES ('ce010000-0000-4000-8000-000000000026', 'ba010000-0000-4000-8000-000000000026', 'Child', 'ce010000-0000-4000-8000-000000000027');
+INSERT INTO habit (id, user_id, workspace_id, name) VALUES ('ab010000-0000-4000-8000-000000000028', 'ba010000-0000-4000-8000-000000000028', 'ba010000-0000-4000-8000-000000000029', 'In another workspace');
+INSERT INTO habit (id, user_id, workspace_id, name) VALUES ('ab010000-0000-4000-8000-000000000030', 'ba010000-0000-4000-8000-000000000030', 'ba010000-0000-4000-8000-000000000030', 'Own');
+INSERT INTO habit_log (id, habit_id, user_id, workspace_id, date) VALUES ('ac010000-0000-4000-8000-000000000030', 'ab010000-0000-4000-8000-000000000030', NULL, 'ba010000-0000-4000-8000-000000000030', CURRENT_DATE);
+INSERT INTO habit (id, user_id, name) VALUES ('ab010000-0000-4000-8000-000000000032', 'ba010000-0000-4000-8000-000000000032', 'Earned elsewhere');
+INSERT INTO achievement (id, user_id, kind, earned_on, habit_id) VALUES ('ad010000-0000-4000-8000-000000000031', 'ba010000-0000-4000-8000-000000000031', 'challenge_21', CURRENT_DATE, 'ab010000-0000-4000-8000-000000000032');
+INSERT INTO habit (id, user_id, name) VALUES ('ab010000-0000-4000-8000-000000000034', 'ba010000-0000-4000-8000-000000000034', 'Logged elsewhere');
+INSERT INTO habit_log (id, habit_id, user_id, date) VALUES ('ac010000-0000-4000-8000-000000000033', 'ab010000-0000-4000-8000-000000000034', 'ba010000-0000-4000-8000-000000000033', CURRENT_DATE);
+INSERT INTO task (id, workspace_id, title) VALUES ('ce010000-0000-4000-8000-000000000036', 'ba010000-0000-4000-8000-000000000036', 'Timed elsewhere');
+INSERT INTO pomodoro_session (id, workspace_id, task_id, mode, started_at, kind, status) VALUES ('ae010000-0000-4000-8000-000000000035', 'ba010000-0000-4000-8000-000000000035', 'ce010000-0000-4000-8000-000000000036', 'manual', now(), 'focus', 'completed');
+INSERT INTO project (id, workspace_id, name) VALUES ('de010000-0000-4000-8000-000000000038', 'ba010000-0000-4000-8000-000000000038', 'Met elsewhere');
+INSERT INTO meeting (id, workspace_id, time, project_id) VALUES ('af010000-0000-4000-8000-000000000037', 'ba010000-0000-4000-8000-000000000037', now(), 'de010000-0000-4000-8000-000000000038');
+
+-- The per-account foreign-reference check (038) must agree with the
+-- set-based view (037) plus the JSON order edges, for every fixture account.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM "user" u
+        WHERE agent_mirror_has_foreign_ref(u.id) <> (
+            u.id IN (SELECT user_id FROM agent_mirror_foreign_ref_accounts)
+            OR u.id IN (
+                SELECT owner FROM task_order o
+                JOIN workspace src ON src.id = o.workspace_id
+                CROSS JOIN LATERAL (VALUES (o.priority_ids), (o.today_ids), (o.backlog_ids)) l(ids)
+                CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(l.ids) = 'array' THEN l.ids ELSE '[]'::jsonb END) i(id)
+                CROSS JOIN LATERAL (VALUES (CASE WHEN length(i.id) IN (32,36,38,45) THEN translate(regexp_replace(i.id, '^urn:uuid:', ''), '{}-', '') END)) n(id)
+                JOIN task t ON t.id = CASE WHEN n.id ~ '^[0-9a-fA-F]{32}$' THEN n.id::uuid END
+                JOIN workspace tgt ON tgt.id = t.workspace_id
+                CROSS JOIN LATERAL unnest(ARRAY[src.owner_id, tgt.owner_id]) owner
+                WHERE src.owner_id <> tgt.owner_id))
+    ) THEN
+        RAISE EXCEPTION 'per-account foreign reference check disagrees with the set-based view';
+    END IF;
+END $$;
 
 \ir mirror-retention-query.sql
 ROLLBACK;

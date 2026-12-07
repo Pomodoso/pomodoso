@@ -63,6 +63,14 @@ jobs:
           AGENTS_APP_ENGINE_PATH: ${{ github.workspace }}/mcp/dist/app-engine.cjs
         run: cargo test pairing_lifecycle -- --ignored
 
+      - name: Mirror retirement integration test
+        env:
+          PGPASSWORD: pairing-test
+        # Its own disposable database: the test refuses any other name.
+        run: |
+          psql -h localhost -U postgres -c 'CREATE DATABASE pomodoso_mcp_e2e_ci'
+          DATABASE_URL=postgres://postgres:pairing-test@localhost:5432/pomodoso_mcp_e2e_ci cargo test retire_free_agent_mirror -- --ignored
+
   docker:
     runs-on: ubuntu-latest
     needs: check
