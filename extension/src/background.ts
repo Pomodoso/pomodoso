@@ -10,7 +10,7 @@ import type {
 import { IDLE_TIMER_STATE, DEFAULT_TIMER_SETTINGS } from '@pomodoso/types';
 import { db, getTimerSettingsFromDb, getTimezoneFromDb } from './db';
 import { connectCalendar, syncTodayMeetings } from './calendarSync';
-import { clearActiveTimer, performBackgroundSync, pushActiveTimer } from './syncEngine';
+import { clearActiveTimerFromWorker, performBackgroundSync, pushActiveTimerFromWorker } from './syncEngine';
 import { providerRuleAllows } from './ticketRules';
 import { googleSignInFlow } from './authFlow';
 import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } from './installRequest';
@@ -33,14 +33,14 @@ if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') {
       start: async () => {
         const state = await startTimer({ mode: 'pomodoro', taskId: null, taskTitle: null, ticketId: null, ticketExternalId: null });
         // Same Pro beacon the popup pushes; best effort and outside the reply.
-        void pushActiveTimer(new Date(state.pomodoroStartedAt ?? Date.now()).toISOString(), 'pomodoro', null,
+        void pushActiveTimerFromWorker(new Date(state.pomodoroStartedAt ?? Date.now()).toISOString(), 'pomodoro', null,
           Intl.DateTimeFormat().resolvedOptions().timeZone, state.plannedDurationSeconds).catch(() => {});
         return state;
       },
       pause: pausePomodoro, resume: resumePomodoro,
       stop: async () => {
         const state = await stopTimer();
-        void clearActiveTimer().catch(() => {});
+        void clearActiveTimerFromWorker().catch(() => {});
         return state;
       },
     }, stillCurrent)

@@ -244,62 +244,76 @@ export async function useThisDeviceForAgentSync(): Promise<void> {
   if (_config === config) syncNow();
 }
 
-/** The popup has `_config`. The service worker (a timer changed by the local
- *  bridge) resolves the session and entitlements itself, like background sync.
- *  Only full sync carries the beacon; Free and limited sync never push it. */
-async function beaconTarget(): Promise<{ apiUrl: string; token: string; userId: string } | null> {
-  if (_config) return _config.mode === 'full' ? _config : null;
+type BeaconTarget = { apiUrl: string; token: string; userId: string };
+
+/** Popup: only its own full-sync config. Never refresh the session here:
+ *  only one context may rotate the refresh token (supabaseClient.ts). */
+async function popupBeaconTarget(): Promise<BeaconTarget | null> {
+  return _config?.mode === 'full' ? _config : null;
+}
+
+/** Service worker (a timer changed by the local bridge): check the cached
+ *  entitlement first, so Free and limited users never trigger a session
+ *  refresh or a push, then resolve the session like background sync. */
+async function workerBeaconTarget(): Promise<BeaconTarget | null> {
   const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
   if (!apiUrl) return null;
-  const session = await ensureFreshSession();
-  if (!session?.access_token) return null;
   const ent = (await db.settings.get('entitlements'))?.value as
     | { features?: { sync: boolean; agent_sync?: boolean } }
     | undefined;
   if (!ent?.features || syncModeFor(ent.features) !== 'full') return null;
+  const session = await ensureFreshSession();
+  if (!session?.access_token) return null;
   return { apiUrl, token: session.access_token, userId: session.user.id };
 }
 
-/** Push the existing Pro timer beacon immediately (no debounce). */
-export async function pushActiveTimer(
-  startedAt: string,
-  mode: string,
-  taskId: string | null,
-  timezone: string,
-  durationSeconds: number | null,
-) {
-  const target = await beaconTarget();
-  if (!target) return;
-  const { apiUrl, token, userId } = target;
-  const client = withSyncEpoch(new TokenApiClient(apiUrl, token), await localSyncEpoch(pullScope(userId, apiUrl)));
-  const deviceId = await getDeviceId();
-  const entity: SyncEntity = {
-    table: 'user_setting',
-    id: settingId('active_timer'),
-    data: {
-      key: 'active_timer',
-      value: { started_at: startedAt, mode, task_id: taskId, timezone, duration_seconds: durationSeconds, device_id: deviceId },
-    },
-    updated_at: now(),
-    deleted_at: null,
+type BeaconValue = { started_at: string; mode: string; task_id: string | null; timezone: string; duration_seconds: number | null } | null;
+
+// Beacon writes run one at a time, each stamped when it was requested, so a
+// quick start → stop can't reach the server as stop → start (LWW keeps the
+// later `updated_at`).
+let beaconChain: Promise<void> = Promise.resolve();
+function queueBeacon(resolveTarget: () => Promise<BeaconTarget | null>, value: BeaconValue): Promise<void> {
+  const requestedAt = now();
+  const run = async () => {
+    const target = await resolveTarget();
+    if (!target) return;
+    const { apiUrl, token, userId } = target;
+    const client = withSyncEpoch(new TokenApiClient(apiUrl, token), await localSyncEpoch(pullScope(userId, apiUrl)));
+    const entity: SyncEntity = {
+      table: 'user_setting',
+      id: settingId('active_timer'),
+      data: { key: 'active_timer', value: value ? { ...value, device_id: await getDeviceId() } : null },
+      updated_at: requestedAt,
+      deleted_at: value ? null : requestedAt,
+    };
+    await pushEntities(client, { entities: [entity] }).catch(() => {});
   };
-  await pushEntities(client, { entities: [entity] }).catch(() => {});
+  // Best effort: a missing session or network error never surfaces.
+  const safe = () => run().catch(() => {});
+  beaconChain = beaconChain.then(safe);
+  return beaconChain;
 }
 
-/** Clear active timer beacon on stop. */
-export async function clearActiveTimer() {
-  const target = await beaconTarget();
-  if (!target) return;
-  const { apiUrl, token, userId } = target;
-  const client = withSyncEpoch(new TokenApiClient(apiUrl, token), await localSyncEpoch(pullScope(userId, apiUrl)));
-  const entity: SyncEntity = {
-    table: 'user_setting',
-    id: settingId('active_timer'),
-    data: { key: 'active_timer', value: null },
-    updated_at: now(),
-    deleted_at: now(),
-  };
-  await pushEntities(client, { entities: [entity] }).catch(() => {});
+const beaconValue = (startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null): BeaconValue =>
+  ({ started_at: startedAt, mode, task_id: taskId, timezone, duration_seconds: durationSeconds });
+
+/** Push the existing Pro timer beacon immediately (no debounce). Popup only. */
+export function pushActiveTimer(startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null) {
+  return queueBeacon(popupBeaconTarget, beaconValue(startedAt, mode, taskId, timezone, durationSeconds));
+}
+
+/** Clear active timer beacon on stop. Popup only. */
+export function clearActiveTimer() {
+  return queueBeacon(popupBeaconTarget, null);
+}
+
+/** The same beacon from the service worker, for timers changed by the bridge. */
+export function pushActiveTimerFromWorker(startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null) {
+  return queueBeacon(workerBeaconTarget, beaconValue(startedAt, mode, taskId, timezone, durationSeconds));
+}
+export function clearActiveTimerFromWorker() {
+  return queueBeacon(workerBeaconTarget, null);
 }
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
