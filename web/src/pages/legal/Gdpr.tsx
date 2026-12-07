@@ -27,12 +27,12 @@ export default function Gdpr() {
             },
             {
               title: 'Data controller',
-              body: 'The data controller for Pomodoso Pro cloud services is the Pomodoso team. You can contact us at privacy@pomodoso.com for any data-related requests.',
+              body: (MCP_LAUNCHED ? 'The data controller for Pomodoso cloud services (Pro sync and the server copy made when you connect an AI agent) is the Pomodoso team.' : 'The data controller for Pomodoso Pro cloud services is the Pomodoso team.') + ' You can contact us at privacy@pomodoso.com for any data-related requests.',
             },
             {
               title: MCP_LAUNCHED ? 'What data we collect (Pro, or an AI agent on Free)' : 'What data we collect (Pro only)',
               body: MCP_LAUNCHED
-                ? 'When you use cloud sync (Pro), or connect an AI agent on Free, we store: your email address (from your Supabase auth account), your tasks, projects, habits, habit logs, pomodoro sessions, meetings (including those derived from Google Calendar), Apps and their entries, settings, detection rules and workspace metadata. This data is used solely to provide sync and the AI agent access you enable, and is encrypted in transit.'
+                ? 'When you use cloud sync (Pro), or connect an AI agent on Free, we store: your email address (from your Supabase auth account), your tasks, projects, habits, habit logs, pomodoro sessions, meetings (including those derived from Google Calendar), Today and priority order, Apps and their entries, achievements, settings, detection rules, workspace metadata, your devices (name, browser, app version, last sync) and your connected agents (name, permissions, last use, daily usage count). This data is used solely to provide sync and the AI agent access you enable, and is encrypted in transit.'
                 : 'When you use cloud sync (Pro), we store: your email address (from your Supabase auth account), your tasks, habits, habit logs, pomodoro sessions, and workspace metadata. This data is used solely to provide sync functionality and is encrypted in transit.',
             },
             {

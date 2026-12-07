@@ -48,7 +48,7 @@ export default function Privacy() {
                   <tr>
                     <td className="py-2.5 pr-4">Google Calendar events (today)</td>
                     <td className="py-2.5 pr-4">Show today's meetings next to your tasks and let you log time against them</td>
-                    <td className="py-2.5 text-zinc-500">{`Read on your device; if you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices`}</td>
+                    <td className="py-2.5 text-zinc-500">{`Read on your device; if you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices${MCP_LAUNCHED ? ' or for the AI agent you connected' : ''}`}</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 pr-4">Active tab URL</td>
@@ -243,7 +243,7 @@ export default function Privacy() {
               <li>
                 <strong className="text-zinc-300">Your entries</strong> stay on your device. If you sign in and
                 {` enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
-                dashboard. Apps can hold whatever you choose to enter, which may include sensitive information such
+                {` dashboard${MCP_LAUNCHED ? ' (with an AI agent on Free: so the agent can read and change them)' : ''}.`} Apps can hold whatever you choose to enter, which may include sensitive information such
                 as health notes. App authors never receive your entries.
               </li>
               <li>
@@ -275,7 +275,7 @@ export default function Privacy() {
               <h2 className="text-white font-semibold text-lg mb-3">AI agents (MCP)</h2>
               <p>
                 On Free, connecting an agent copies your Pomodoso data from one device of your choice to our servers,
-                so the agent can read and change it. The copy is kept while an agent is connected. After you disconnect
+                so the agent can read and change it. The agent, and the AI provider that runs it, receives the data it reads, under that provider’s terms. The copy is kept while an agent is connected. After you disconnect
                 your last agent, your device has 30 days to download the final copy; once it confirms, the server copy
                 becomes eligible for deletion 7 days later. We keep it if your device never confirms, or if it can’t be
                 safely separated from data you didn’t sync through an agent. Your device keeps its own copy either way.
