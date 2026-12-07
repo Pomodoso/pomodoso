@@ -89,7 +89,7 @@ const local = { openWorldHint: false } as const;
  * change requires the session and status you observed; nothing is replayed. */
 export function registerLocalTimerControl(server: McpServer): void {
   server.registerTool('start_pomodoro', {
-    description: 'Start a Pomodoro on this computer’s Chrome timer with the person’s configured focus length, only when the timer is idle. No task is attached. This is the person’s timer, not start_work; do not also log the same time. Only when the person asks. Cloud views (get_today live timer, other devices) may not show agent-started timers.',
+    description: 'Start a Pomodoro on this computer’s Chrome timer with the person’s configured focus length, only when the timer is idle. No task is attached. This is the person’s timer, not start_work; do not also log the same time. Only when the person asks.',
     annotations: { ...local, readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, async () => result(await sendNativeTimer({ op: 'start' })));
   server.registerTool('pause_pomodoro', {
