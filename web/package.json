@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite-react-ssg build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sitemap-dates": "UPDATE_SITEMAP_DATES=1 pnpm build"
   },
   "dependencies": {
     "@pomodoso/api": "workspace:^",

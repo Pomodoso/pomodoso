@@ -31,6 +31,10 @@ const WORKSPACE_SCOPED_TABLES = new Set(['task', 'project', 'pomodoroSession', '
 //   - welcome_seen is this device's answer to the welcome screen; a restore
 //     must neither erase it nor answer it from another device.
 const EXCLUDED_SETTINGS = new Set([
+  // Google Calendar's tokens. Mobile keeps them in SecureStore, outside this
+  // table, so they never reach a backup; the key is here so that a backup
+  // that carries it (an extension's, say) can't write them into settings.
+  'calendar_connections',
   'device_id',
   'sync_last_pull',
   'sync_choice',
