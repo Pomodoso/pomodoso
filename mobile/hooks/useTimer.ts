@@ -708,7 +708,9 @@ export function useTimer() {
       // Retract the beacon: nothing is running here any more, and a stale one
       // leaves other devices showing a timer that stopped. Only when this
       // write won, and only for a focus session (breaks never announce).
-      if (stopped.changes > 0 && active.kind === 'focus') void clearActiveTimer();
+      // A paused session already withdrew it; clearing again could wipe a
+      // Pomodoro another device started meanwhile.
+      if (stopped.changes > 0 && active.status === 'active' && active.kind === 'focus') void clearActiveTimer();
     } finally {
       isMutatingRef.current = false;
     }
