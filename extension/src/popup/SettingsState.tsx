@@ -999,9 +999,11 @@ function NativeTimerPreviewCard() {
   return (
     <section aria-label="Local timer preview">
       <h3>Local timer preview</h3>
-      <p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer in this preview.</p>
+      {import.meta.env.VITE_MCP_TIMER_CONTROL === 'true'
+        ? <p>Apps running as your computer user, including your MCP client, can read your timer’s status and timing and start, pause, resume or cancel a Pomodoro. They cannot see task names, and cannot cancel a Pomodoro that has a task attached.</p>
+        : <p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer in this preview.</p>}
       <button type="button" className="btn btn-ghost" disabled={busy || allowed === null} onClick={() => void toggle()}>
-        {allowed ? 'Revoke local timer access' : 'Allow local timer status'}
+        {allowed ? 'Revoke local timer access' : import.meta.env.VITE_MCP_TIMER_CONTROL === 'true' ? 'Allow local timer control' : 'Allow local timer status'}
       </button>
       <p role="status">{message}</p>
     </section>

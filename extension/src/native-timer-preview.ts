@@ -1,5 +1,6 @@
 import {
-  LOCAL_TIMER_HOST_NAME, LOCAL_TIMER_PROTOCOL, localTimerSnapshot, parseLocalTimerRequest, type LocalTimerResponse,
+  LOCAL_TIMER_HOST_NAME, LOCAL_TIMER_PROTOCOL, localTimerCanApply, localTimerSnapshot, parseLocalTimerRequest,
+  type LocalTimerRequest, type LocalTimerResponse,
 } from '@pomodoso/types/local-timer-bridge';
 import type { TimerState } from '@pomodoso/types';
 
@@ -13,6 +14,45 @@ export async function nativeTimerPreviewResponse(value: unknown, read: () => Pro
   if (request.op !== 'status') return { version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: false, error: 'unavailable' };
   try { return { version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: true, timer: localTimerSnapshot(await read()) }; }
   catch { return { version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: false, error: 'unavailable' }; }
+}
+
+export interface NativeTimerActions {
+  /** Runs `operation` as one item on the worker's timer queue. Must not re-enter it. */
+  serialize<T>(operation: () => Promise<T>): Promise<T>;
+  read(): Promise<TimerState>;
+  start(): Promise<TimerState>;
+  pause(): Promise<TimerState>;
+  resume(): Promise<TimerState>;
+  stop(): Promise<TimerState>;
+}
+
+/** Control build: check the observed session and status inside the same
+ * queued operation that applies the change, so a human click, an alarm or
+ * another agent between the read and the write turns into `state_changed`. */
+export async function nativeTimerControlResponse(value: unknown, actions: NativeTimerActions): Promise<LocalTimerResponse | null> {
+  const request = parseLocalTimerRequest(value);
+  if (!request) return null;
+  const reply = (timer: TimerState): LocalTimerResponse => ({ version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: true, timer: localTimerSnapshot(timer) });
+  const fail = (error: 'state_changed' | 'task_attached' | 'unavailable'): LocalTimerResponse =>
+    ({ version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: false, error });
+  try {
+    return await actions.serialize(async () => {
+      const state = await actions.read();
+      if (!localTimerCanApply(request, state)) return fail('state_changed');
+      if (request.op === 'stop' && state.taskId) return fail('task_attached');
+      return reply(await apply(request, actions));
+    });
+  } catch { return fail('unavailable'); }
+}
+
+function apply(request: LocalTimerRequest, actions: NativeTimerActions): Promise<TimerState> {
+  switch (request.op) {
+    case 'status': return actions.read();
+    case 'start': return actions.start();
+    case 'pause': return actions.pause();
+    case 'resume': return actions.resume();
+    case 'stop': return actions.stop();
+  }
 }
 
 interface NativeTimerPort {
@@ -32,7 +72,9 @@ interface NativeTimerChrome {
 
 /** No browser message or web origin can open this port. Permission is the
  * local opt-in and is never placed in Dexie, Chrome storage, sync, or backups. */
-export function registerNativeTimerPreview(read: () => Promise<TimerState>, browser: NativeTimerChrome = chrome): void {
+export function registerNativeTimerPreview(
+  respond: (value: unknown) => Promise<LocalTimerResponse | null>, browser: NativeTimerChrome = chrome,
+): void {
   let port: NativeTimerPort | undefined;
   let generation = 0;
   let retries = 0;
@@ -70,7 +112,7 @@ export function registerNativeTimerPreview(read: () => Promise<TimerState>, brow
         pending = true;
         void (async () => {
           if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
-          const response = await nativeTimerPreviewResponse(value, read);
+          const response = await respond(value);
           if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
           if (!response) { stopPort(); return; }
           current.postMessage(response);

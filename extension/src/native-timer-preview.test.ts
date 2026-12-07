@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IDLE_TIMER_STATE } from '../../shared/types/src/types/index.ts';
-import { registerNativeTimerPreview, nativeTimerPreviewResponse } from './native-timer-preview.ts';
+import { nativeTimerControlResponse, registerNativeTimerPreview, nativeTimerPreviewResponse, type NativeTimerActions } from './native-timer-preview.ts';
 
 const id = 'a0bc17bd-0dcf-4d86-b1ea-0a0a9c302ce1';
 const request = { version: 1, id };
@@ -42,7 +42,7 @@ test('preview ports require permission, drop concurrent requests and never publi
       postMessage: (msg: unknown) => replies.push(msg), onMessage: listener<unknown>(), onDisconnect: listener<void>() };
   }
   let resolveRead!: (state: typeof IDLE_TIMER_STATE) => void;
-  registerNativeTimerPreview(() => new Promise(resolve => { resolveRead = resolve; }), {
+  registerNativeTimerPreview(value => nativeTimerPreviewResponse(value, () => new Promise(resolve => { resolveRead = resolve; })), {
     runtime: { connectNative: () => { const p = port(); ports.push(p); return p; } },
     permissions: { contains: async () => allowed, onAdded: added, onRemoved: removed },
   });
@@ -72,4 +72,36 @@ test('preview ports require permission, drop concurrent requests and never publi
   await flush();
   assert.equal(second.disconnects, 1);
   assert.deepEqual(second.replies, []);
+});
+
+test('control applies only to the observed Pomodoro session, inside one queued operation', async () => {
+  const session = '9cb3150b-9b78-43c0-9cb6-abe7908df195';
+  let state = { ...IDLE_TIMER_STATE };
+  const calls: string[] = [];
+  let queued = 0;
+  const actions: NativeTimerActions = {
+    serialize: async op => { queued++; return op(); },
+    read: async () => state,
+    start: async () => { calls.push('start'); state = { ...state, status: 'active', sessionId: session, pomodoroStartedAt: 1, plannedDurationSeconds: 1500 }; return state; },
+    pause: async () => { calls.push('pause'); state = { ...state, status: 'paused', pomoPausedAt: 2 }; return state; },
+    resume: async () => { calls.push('resume'); state = { ...state, status: 'active', pomoPausedAt: null }; return state; },
+    stop: async () => { calls.push('stop'); state = { ...IDLE_TIMER_STATE }; return state; },
+  };
+  const send = (payload: object) => nativeTimerControlResponse({ ...request, ...payload }, actions);
+  assert.equal(((await send({ op: 'start' })) as { ok: boolean }).ok, true);
+  assert.deepEqual(await send({ op: 'start' }), { version: 1, id, ok: false, error: 'state_changed' });
+  assert.deepEqual(await send({ op: 'pause', session_id: id }), { version: 1, id, ok: false, error: 'state_changed' });
+  assert.equal(((await send({ op: 'pause', session_id: session })) as { ok: boolean }).ok, true);
+  assert.deepEqual(await send({ op: 'stop', session_id: session, expected_status: 'active' }), { version: 1, id, ok: false, error: 'state_changed' });
+  assert.equal(((await send({ op: 'resume', session_id: session })) as { ok: boolean }).ok, true);
+  state = { ...state, taskId: id };
+  assert.deepEqual(await send({ op: 'stop', session_id: session, expected_status: 'active' }), { version: 1, id, ok: false, error: 'task_attached' });
+  state = { ...state, taskId: null };
+  const stopped = await send({ op: 'stop', session_id: session, expected_status: 'active' });
+  assert.equal((stopped as { ok: boolean }).ok, true);
+  assert.deepEqual(calls, ['start', 'pause', 'resume', 'stop']);
+  assert.equal(queued, 8);
+  assert.equal(await send({ op: 'start', task_id: id }), null);
+  assert.deepEqual(await nativeTimerControlResponse({ ...request, op: 'start' }, { ...actions, start: async () => { throw new Error('private'); } }),
+    { version: 1, id, ok: false, error: 'unavailable' });
 });

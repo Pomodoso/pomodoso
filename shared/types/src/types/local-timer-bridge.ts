@@ -44,7 +44,12 @@ export function parseLocalTimerRequest(value: unknown): LocalTimerRequest | null
 
 export type LocalTimerResponse =
   | { version: 1; id: UUID; ok: true; timer: LocalTimerSnapshot }
-  | { version: 1; id: UUID; ok: false; error: 'state_changed' | 'unavailable' | 'outcome_unknown' };
+  | { version: 1; id: UUID; ok: false; error: LocalTimerError };
+
+/** `task_attached`: stop would discard a task's focus time like the popup's
+ * Cancel, so the bridge leaves that decision to the person. */
+export type LocalTimerError = 'state_changed' | 'task_attached' | 'unavailable' | 'outcome_unknown';
+const timerErrors: readonly unknown[] = ['state_changed', 'task_attached', 'unavailable', 'outcome_unknown'] satisfies LocalTimerError[];
 
 function exactObject(value: unknown, keys: string[]): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -59,7 +64,7 @@ export function parseLocalTimerResponse(value: unknown): LocalTimerResponse | nu
   if (exactObject(value, ['version', 'id', 'ok', 'error'])) {
     const { version, id, ok, error } = value;
     if (version === LOCAL_TIMER_PROTOCOL && isId(id) && ok === false
-      && (error === 'state_changed' || error === 'unavailable' || error === 'outcome_unknown')) return { version, id, ok, error };
+      && timerErrors.includes(error)) return { version, id, ok, error: error as LocalTimerError };
   }
   if (!exactObject(value, ['version', 'id', 'ok', 'timer'])) return null;
   const { version, id, ok, timer } = value;
