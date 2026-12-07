@@ -18,15 +18,18 @@ export default defineConfig({
       // web-bridge content script in that build only; the store build keeps
       // pomodoso.com alone.
       let webUrl: string | undefined;
+      let timerPreview = false;
       let outDir = resolve(__dirname, 'dist');
       return {
         name: 'copy-manifest',
         configResolved(config) {
           webUrl = config.env.VITE_WEB_URL as string | undefined;
+          timerPreview = config.env.VITE_MCP_TIMER_PREVIEW === 'true';
           outDir = config.build.outDir;
         },
         closeBundle() {
           const manifest = JSON.parse(readFileSync(resolve(__dirname, 'manifest.json'), 'utf8'));
+          if (timerPreview) manifest.optional_permissions = [...(manifest.optional_permissions ?? []), 'nativeMessaging'];
           const bridge = manifest.content_scripts.find((c: { js: string[] }) => c.js.includes('content-scripts/web-bridge.js'));
           const matches: string[] = bridge.matches;
           const extra = webUrl ? `${new URL(webUrl).origin}/*` : null;
