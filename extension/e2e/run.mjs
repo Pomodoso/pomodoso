@@ -222,6 +222,17 @@ async function testPausedChallengeStaysVisible(browser) {
   });
   check('challenge: a paused habit logged today stays visible on Today',
     await popup.js(`/Challenge paused/.test(document.body.innerText)`));
+  // The Habits tab shows Done unfolded by default, so "visible" isn't enough:
+  // the paused row must be in the pending list, above the Done toggle.
+  await popup.clickButton("/^Habits$/");
+  await sleep(2500);
+  check('challenge: on the Habits tab the paused habit stays above Done',
+    await popup.js(`(() => {
+      const text = document.body.innerText;
+      const paused = text.indexOf('Challenge paused');
+      const done = text.search(/Done \\(\\d+\\)/);
+      return paused >= 0 && (done < 0 || paused < done);
+    })()`));
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 
