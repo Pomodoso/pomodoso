@@ -966,10 +966,22 @@ function NativeTimerPreviewCard() {
   const permission: chrome.permissions.Permissions = { permissions: ['nativeMessaging'] };
   useEffect(() => {
     let mounted = true;
-    void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(value => {
-      if (mounted) setAllowed(value);
-    }, () => { if (mounted) setMessage('Could not check the Chrome permission.'); });
-    return () => { mounted = false; };
+    let revision = 0;
+    const permissionChanged = (value: chrome.permissions.Permissions) => {
+      if (!value.permissions?.includes('nativeMessaging')) return;
+      const current = ++revision;
+      void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(allowed => {
+        if (mounted && revision === current) setAllowed(allowed);
+      }, () => { if (mounted && revision === current) setMessage('Could not check the Chrome permission.'); });
+    };
+    chrome.permissions.onAdded.addListener(permissionChanged);
+    chrome.permissions.onRemoved.addListener(permissionChanged);
+    permissionChanged({ permissions: ['nativeMessaging'] });
+    return () => {
+      mounted = false;
+      chrome.permissions.onAdded.removeListener(permissionChanged);
+      chrome.permissions.onRemoved.removeListener(permissionChanged);
+    };
   }, []);
   async function toggle() {
     if (busy || allowed === null) return;
@@ -977,7 +989,6 @@ function NativeTimerPreviewCard() {
     try {
       // Called directly on click: Chrome requires a user gesture for request().
       const changed = allowed ? await chrome.permissions.remove(permission) : await chrome.permissions.request(permission);
-      if (changed) setAllowed(!allowed);
       setMessage(changed ? (allowed ? 'Permission removed.' : 'Permission granted.') : 'Chrome did not change the permission.');
     } catch { setMessage('Could not update the Chrome permission.'); }
     finally { setBusy(false); }
@@ -985,7 +996,7 @@ function NativeTimerPreviewCard() {
   return (
     <section aria-label="Local timer preview">
       <h3>Local timer preview</h3>
-      <p>Allow the installed Pomodoso host to read your timer on this computer. The preview cannot start, pause or stop it.</p>
+      <p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer in this preview.</p>
       <button type="button" className="btn btn-ghost" disabled={busy || allowed === null} onClick={() => void toggle()}>
         {allowed ? 'Revoke local timer access' : 'Allow local timer status'}
       </button>

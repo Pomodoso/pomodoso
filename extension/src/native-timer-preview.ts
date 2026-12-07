@@ -15,13 +15,29 @@ export async function nativeTimerPreviewResponse(value: unknown, read: () => Pro
   catch { return { version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: false, error: 'unavailable' }; }
 }
 
+interface NativeTimerPort {
+  disconnect(): void;
+  postMessage(message: LocalTimerResponse): void;
+  onDisconnect: { addListener(listener: () => void): void };
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+}
+interface NativeTimerChrome {
+  runtime: { connectNative(name: string): NativeTimerPort; readonly lastError?: unknown };
+  permissions: {
+    contains(value: chrome.permissions.Permissions): Promise<boolean>;
+    onAdded: { addListener(listener: (value: chrome.permissions.Permissions) => void): void };
+    onRemoved: { addListener(listener: (value: chrome.permissions.Permissions) => void): void };
+  };
+}
+
 /** No browser message or web origin can open this port. Permission is the
  * local opt-in and is never placed in Dexie, Chrome storage, sync, or backups. */
-export function registerNativeTimerPreview(read: () => Promise<TimerState>): void {
-  let port: chrome.runtime.Port | undefined;
+export function registerNativeTimerPreview(read: () => Promise<TimerState>, browser: NativeTimerChrome = chrome): void {
+  let port: NativeTimerPort | undefined;
   let generation = 0;
   let retries = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let stable: ReturnType<typeof setTimeout> | undefined;
 
   function schedule(expected: number) {
     if (expected !== generation || retries >= 3) return;
@@ -30,18 +46,20 @@ export function registerNativeTimerPreview(read: () => Promise<TimerState>): voi
 
   async function open(expected: number) {
     try {
-      if (!await chrome.permissions.contains(permission) || expected !== generation || port) return;
-      const current = chrome.runtime.connectNative(LOCAL_TIMER_HOST_NAME);
+      if (!await browser.permissions.contains(permission) || expected !== generation || port) return;
+      const current = browser.runtime.connectNative(LOCAL_TIMER_HOST_NAME);
       port = current;
+      stable = setTimeout(() => { if (port === current) retries = 0; }, 10000);
       let pending = false;
       const disconnected = () => {
         if (port !== current) return;
         port = undefined;
+        clearTimeout(stable);
         schedule(expected);
       };
       const stopPort = () => { disconnected(); current.disconnect(); };
       current.onDisconnect.addListener(() => {
-        void chrome.runtime.lastError; // Do not leak host or OS details.
+        void browser.runtime.lastError; // Do not leak host or OS details.
         disconnected();
       });
       current.onMessage.addListener((value: unknown) => {
@@ -51,9 +69,9 @@ export function registerNativeTimerPreview(read: () => Promise<TimerState>): voi
         if (pending) { stopPort(); return; }
         pending = true;
         void (async () => {
-          if (!await chrome.permissions.contains(permission) || port !== current || generation !== expected) return;
+          if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
           const response = await nativeTimerPreviewResponse(value, read);
-          if (!await chrome.permissions.contains(permission) || port !== current || generation !== expected) return;
+          if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
           if (!response) { stopPort(); return; }
           current.postMessage(response);
           retries = 0;
@@ -66,11 +84,12 @@ export function registerNativeTimerPreview(read: () => Promise<TimerState>): voi
     generation++;
     retries = 0;
     clearTimeout(retry);
+    clearTimeout(stable);
     const current = port;
     port = undefined;
     current?.disconnect();
   }
-  chrome.permissions.onAdded.addListener(value => { if (relevant(value)) { reset(); void open(generation); } });
-  chrome.permissions.onRemoved.addListener(value => { if (relevant(value)) reset(); });
+  browser.permissions.onAdded.addListener(value => { if (relevant(value)) { reset(); void open(generation); } });
+  browser.permissions.onRemoved.addListener(value => { if (relevant(value)) reset(); });
   void open(generation);
 }
