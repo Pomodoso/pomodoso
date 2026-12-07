@@ -1,9 +1,15 @@
+import { Seo } from '../../seo.tsx';
 export default function Privacy() {
   return (
     <div className="min-h-screen bg-[#0a0a0f] px-6 py-16">
+      <Seo
+        title="Privacy Policy — Pomodoso"
+        description="How Pomodoso handles your data: local-first, nothing leaves your browser without an account, and what sync, the app directory and Google Calendar send."
+        path="/privacy"
+      />
       <div className="max-w-2xl mx-auto">
         <h1 className="text-3xl font-bold text-white mb-2">Privacy Policy</h1>
-        <p className="text-zinc-500 text-sm mb-10">Last updated: November 2026</p>
+        <p className="text-zinc-500 text-sm mb-10">Last updated: December 2026</p>
 
         <div className="space-y-8 text-zinc-400 leading-relaxed text-sm">
           <section>
@@ -16,6 +22,8 @@ export default function Privacy() {
               Your content reaches our servers only if you sign in and enable sync. Signing in, browsing the app
               directory and publishing an app involve the limited requests described under{' '}
               <a href="#apps" className="text-orange-400 hover:text-orange-300 underline">Apps</a> and Third-party services.
+              If you connect Google Calendar, the extension's sign-in and hourly token renewal are relayed through
+              our server to Google without being stored, as described under Google Calendar.
             </p>
           </section>
 
@@ -84,11 +92,16 @@ export default function Privacy() {
               any purpose other than these user-facing features, and it is never sold.
             </p>
             <p className="mt-2">
-              <strong className="text-zinc-300">Where it is stored:</strong> the OAuth token is stored locally in
-              your browser and never leaves your device. Calendar events are fetched directly from Google on your
-              device. If you sign in and enable sync, the derived meeting records (title, time, duration, and any
-              time you log) are stored on Pomodoso's backend so they appear across your devices — the raw Google
-              token and any other calendar data are not transmitted to us.
+              <strong className="text-zinc-300">Where it is stored:</strong> the OAuth tokens are stored locally on
+              your device. Calendar events are fetched directly from Google on your device. To obtain and renew
+              those tokens, the Chrome extension passes the one-time sign-in code and, about once an hour, the
+              refresh token through Pomodoso's server, which adds Pomodoso's own app credential (it must not be
+              shipped inside the extension) and forwards the request to Google. The server only relays them: it
+              does not store them, log them or use them for anything else, and it forwards them only to Google, to
+              complete the sign-in or the renewal. Exported
+              backup files do not include them. If you sign in and enable sync, the derived meeting records (title,
+              time, duration, and any time you log) are stored on Pomodoso's backend so they appear across your
+              devices — the Google tokens and any other calendar data are not stored by us.
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Retention & deletion:</strong> disconnecting Calendar in Settings
@@ -137,15 +150,18 @@ export default function Privacy() {
               Google Calendar data.
             </p>
             <p className="mt-2">
-              <strong className="text-zinc-300">The only case in which Google user data leaves your device</strong>{' '}
-              is optional cloud sync. If you sign in and enable sync, calendar-derived meeting records (each
+              <strong className="text-zinc-300">Google user data is stored outside your device</strong>{' '}
+              only with optional cloud sync. (Separately, the extension's sign-in and hourly token renewal pass
+              through Pomodoso's server, which relays them to Google without storing or logging them; see Google
+              Calendar above.) If you sign in and enable sync, calendar-derived meeting records (each
               event's title, start time, duration, and any time you log against it) are transmitted to and stored
               on Pomodoso's own backend so they appear across your devices. That backend and its database are
               hosted by <strong className="text-zinc-300">Railway</strong> (our infrastructure provider), which
               stores and serves this data solely on our behalf as a sub-processor and does not use it for its own
-              purposes. The raw Google OAuth token, your calendar list, and any Google data beyond those derived
-              meeting records are <strong className="text-zinc-300">never transmitted to us or to anyone else</strong>.
-              If you do not enable sync, no Google user data ever leaves your device.
+              purposes. The Google OAuth tokens are only relayed as described above, never stored. Your calendar list
+              and any Google data beyond those derived meeting records are <strong className="text-zinc-300">never
+              transmitted to us or to anyone else</strong>. If you do not enable sync, no Google user data is stored
+              anywhere but your device.
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Legal and safety disclosures:</strong> we may disclose Google user
@@ -204,7 +220,7 @@ export default function Privacy() {
               <li><strong className="text-zinc-300">Google Analytics</strong> — anonymous usage analytics for the web app. <strong className="text-zinc-300">Vercel</strong> — web app hosting.</li>
               <li><strong className="text-zinc-300">Crisp</strong> — support chat on the website; receives your email and name when you start a conversation.</li>
             </ul>
-            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync or publish an app. The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
+            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory and, if you connect Google Calendar, the token relay described under Google Calendar. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync or publish an app. The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
           </section>
 
           <section id="apps">

@@ -8,7 +8,7 @@ Read `docs/pomodoso-spec-en.md` for the complete product and technical context. 
 
 - **Backend:** Rust + Axum + sqlx + PostgreSQL
 - **Auth:** Supabase. Each client owns its Supabase client and session (`web/src/lib/supabase.ts`, `extension/src/supabaseClient.ts`, `mobile/hooks/useAuth.ts`); `@pomodoso/api` holds the shared auth helpers (sign in, sign up, magic link, reset)
-- **Frontend (web):** React + Vite (`vite-react-ssg`) + TypeScript — public site and dashboard
+- **Frontend (web):** React + Vite (`vite-react-ssg`) + TypeScript — public site and dashboard. Public pages are listed once in `PUBLIC_PAGES` (`web/vite.config.ts`): prerendered, in the generated `sitemap.xml`, each with one `<Seo>`. A page's `lastmod` is the day its text last changed (`web/sitemap-dates.json`): after changing what a public page shows, run `pnpm --filter web sitemap-dates` and commit the file (CI's build fails otherwise)
 - **Frontend (extension):** Chrome MV3 + React + TypeScript
 - **Mobile:** Expo + React Native + TypeScript
 - **Local storage on clients:** extension → IndexedDB via Dexie.js; mobile → SQLite via `expo-sqlite` + Drizzle
@@ -97,7 +97,8 @@ pomodoso/
 - **Don't** mix Rust and Node tooling in the same directory. Backend lives in `backend/` and uses Cargo only.
 - **Don't** introduce a state management library (Redux, Zustand, etc.) without strong justification. React state + TanStack Query is the default.
 - **Don't** put business logic in components. Components consume hooks; hooks consume `@pomodoso/types`.
-- **Don't** call third-party APIs from the client (extension, web or mobile); new external calls go through the backend. The one exception today is Google Calendar: the extension (`extension/src/calendarSync.ts`) and mobile (`mobile/utils/googleCalendar.ts`) call Google directly with the user's own OAuth token.
+- **Don't** call third-party APIs from the client (extension, web or mobile); new external calls go through the backend. The one exception today is Google Calendar: the extension (`extension/src/calendarSync.ts`) and mobile (`mobile/utils/googleCalendar.ts`) call Google directly with the user's own OAuth token. The OAuth token exchange is the exception's limit: the extension's client secret lives only in the backend (`POST /calendar/token`, `routes/calendar.rs`), because the Web Store bundle is public.
+- **Don't** put a secret in a client bundle (`VITE_*`, `EXPO_PUBLIC_*`): everything there ships to users and can be read. Only public identifiers (client ids, publishable keys) go in a client; anything that needs a secret goes through the backend.
 
 ## Extension and mobile parity
 

@@ -4,6 +4,11 @@
 
 - **Apps 0.4:** add plain-text collection and field descriptions to explain what to enter. Forms and connected agents can read them; they never run actions.
 
+### Calendar
+
+- **Safer Google Calendar sign-in** — Pomodoso's Google key no longer ships inside the extension; signing in and staying signed in to Calendar now goes through Pomodoso's server, which keeps nothing. Nothing changes for you: Calendar stays connected after the update.
+- **Backups no longer carry your Calendar sign-in** — An exported backup used to include Google's sign-in tokens. Now it doesn't: after restoring on another device, connect Calendar there again and pick your calendars. If you keep older backup files, or shared one, replace them with a new export; you can also remove Pomodoso's access at myaccount.google.com/permissions and connect again.
+
 ### Today
 
 - **Challenges inside Habits** — On Today, challenges are a folding group under the habits, like Done. They start folded, and open by themselves when a run needs you to keep going or start over.

@@ -37,6 +37,15 @@ pub struct Config {
     // Optional — emails won't send without this
     pub postmark_server_token: Option<String>,
     pub postmark_from_email: Option<String>,
+
+    // Optional — Google Calendar sign-in (the extension's OAuth client). The
+    // secret lives only here, never in a client bundle.
+    pub google_calendar_client_id: Option<String>,
+    pub google_calendar_client_secret: Option<String>,
+    /// The extension ids whose redirect `/calendar/token` accepts: the Web
+    /// Store's by default, plus an unpacked build's id in development
+    /// (comma-separated, CALENDAR_EXTENSION_IDS).
+    pub calendar_extension_ids: Vec<String>,
 }
 
 impl Config {
@@ -83,6 +92,20 @@ impl Config {
             postmark_from_email: std::env::var("POSTMARK_FROM_EMAIL")
                 .ok()
                 .filter(|s| !s.is_empty()),
+            google_calendar_client_id: std::env::var("GOOGLE_CALENDAR_CLIENT_ID")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            google_calendar_client_secret: std::env::var("GOOGLE_CALENDAR_CLIENT_SECRET")
+                .ok()
+                .filter(|s| !s.is_empty()),
+            calendar_extension_ids: std::env::var("CALENDAR_EXTENSION_IDS")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| WEB_STORE_EXTENSION_ID.into())
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
         };
 
         anyhow::ensure!(
@@ -100,6 +123,9 @@ impl Config {
         }
         if cfg.supabase_service_role_key.is_none() {
             tracing::warn!("SUPABASE_SERVICE_ROLE_KEY not set — account deletion will fail");
+        }
+        if cfg.google_calendar_client_id.is_none() || cfg.google_calendar_client_secret.is_none() {
+            tracing::warn!("GOOGLE_CALENDAR_CLIENT_ID/SECRET not set — Calendar sign-in will fail");
         }
         if cfg.postmark_server_token.is_none() {
             tracing::warn!("POSTMARK_SERVER_TOKEN not set — emails will not be sent");
@@ -155,6 +181,9 @@ fn optional_mcp_audience(value: Option<String>) -> Result<Option<String>> {
     );
     Ok(Some(value))
 }
+
+/// Pomodoso's id on the Chrome Web Store.
+const WEB_STORE_EXTENSION_ID: &str = "kloaflkoffpkpldhaipegeabhhkijhbj";
 
 fn required(key: &str) -> Result<String> {
     std::env::var(key).with_context(|| format!("missing required env var: {key}"))

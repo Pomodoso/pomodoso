@@ -11,6 +11,7 @@ mod agent_today;
 mod agent_tools;
 pub mod agents;
 pub mod billing;
+pub mod calendar;
 pub mod feedback;
 pub mod habits;
 pub mod health;
