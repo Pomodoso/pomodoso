@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_REMOTE_URL } from '../lib/mcp-launch.ts';
+import { MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_REMOTE_URL, MCP_TIMER_LAUNCHED } from '../lib/mcp-launch.ts';
 import { Seo } from '../seo.tsx';
 
 export default function Mcp() {
@@ -25,6 +25,12 @@ export default function Mcp() {
             <p className="mt-3 text-sm text-neutral-300">Configure the client to run <code>npx</code> with arguments <code>-y</code> and <code>@pomodoso/mcp</code>.</p>
           </section>
         </div>
+        {MCP_TIMER_LAUNCHED && <section aria-labelledby="mcp-timer-title" className="mt-8">
+          <h2 id="mcp-timer-title" className="text-lg font-bold text-white">Optional: your Chrome Pomodoro (macOS/Linux)</h2>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-300">A local connection can read and control the Pomodoro in the Pomodoso Chrome extension on the same computer. Remote connections and the iOS app can’t. Install the bridge, then allow it in the extension under Settings → Agents. Reading and changing the timer are separate opt-ins.</p>
+          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp install-timer-host'}</code></pre>
+          <p className="mt-3 text-sm leading-relaxed text-neutral-300">Add <code>--local-timer-status</code> (read only) or <code>--local-timer-control</code> to the client’s arguments. A change only applies to the Pomodoro the agent last read, so a click or an alarm in between makes it fail safely. Cancelling never logs time and is refused while a task is attached. To uninstall, revoke access in the extension, quit Chrome and run <code>npx -y @pomodoso/mcp remove-timer-host</code>.</p>
+        </section>}
         <section aria-labelledby="mcp-skills-title" className="mt-8">
           <h2 id="mcp-skills-title" className="text-lg font-bold text-white">Optional: install the Claude Code skills</h2>
           <p className="mt-2 text-sm leading-relaxed text-neutral-300">The Claude Code plugin includes skills for using Pomodoso and authoring App YAML. The HTTP URL or npm pairing command alone connects the tools but does not install skills into your client. Inside Claude Code:</p>
