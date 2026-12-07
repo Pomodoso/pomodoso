@@ -35,7 +35,7 @@ WITH order_edges AS (
         WHEN a.agent_sync_device_id IS NULL OR a.drain_receipt IS NULL OR a.drained_at IS NULL
             OR a.drained_at >= a.drain_until THEN 'no_confirmed_download'
         WHEN a.drain_recovery_epoch IS DISTINCT FROM a.sync_epoch THEN 'epoch_recovery_unproven'
-        WHEN a.drained_at + interval '720 hours' > statement_timestamp() THEN 'retention_open'
+        WHEN a.drained_at + interval '168 hours' > statement_timestamp() THEN 'retention_open'
         WHEN EXISTS (
             SELECT 1 FROM workspace w JOIN workspace_member m ON m.workspace_id = w.id
             WHERE w.owner_id = a.user_id AND m.user_id <> a.user_id

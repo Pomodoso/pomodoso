@@ -481,7 +481,7 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   'Everything in Free',
-  'Multi-device sync (end-to-end encrypted)',
+  'Multi-device sync (encrypted in transit)',
   'Web dashboard and analytics',
   'Full history in the extension and web',
   'Unlimited workspaces',
@@ -597,14 +597,14 @@ function Pricing({ authed, store }: { authed: boolean; store: Store }) {
 // ─── FAQ ──────────────────────────────────────────────────────────────────────
 
 const FAQS = [
-  { q: 'Does Pomodoso work without an account?', a: 'Yes. The full extension works completely offline, no account required. Everything is stored locally on your device. An account is only needed for Pro cloud features like multi-device sync and the web dashboard.' },
+  { q: 'Does Pomodoso work without an account?', a: 'Yes. The full extension works completely offline, no account required. Everything is stored locally on your device. An account is only needed for Pro cloud features like multi-device sync and the web dashboard' + (MCP_LAUNCHED ? ', for apps, and to connect an AI agent.' : '.') },
   { q: 'Does Pomodoso read my browser history or ticket content?', a: 'No. Pomodoso only detects tickets on pages you currently have open, by reading the URL and page title. It never reads body content, sends browsing history to any server, or tracks you across sites.' },
   { q: 'What happens to my data if I cancel Pro?', a: 'Your data stays on your device forever. If you cancel Pro, sync and the web dashboard become unavailable but all your local data remains intact. Nothing is deleted.' },
   { q: 'What are Pomodoso apps?', a: 'Small trackers that live inside Pomodoso: a water counter, a reading list, a mood calendar. Install one from the directory, or describe what you want to ChatGPT, Claude or any AI assistant and paste the file it writes. Apps are free and unlimited with an account; keeping your own apps private is part of Pro.' },
   { q: 'Are apps safe to install?', a: 'An app is a single file that describes what to show, not code. Pomodoso checks it before installing and shows you the app first. It cannot run scripts or send your data anywhere, and its data stays with the rest of yours.' },
   { q: 'Is Pomodoso open source?', a: 'Yes. The Chrome extension is MIT licensed and fully auditable on GitHub. The backend sync server is source-available.' },
   { q: 'What is the Founder Lifetime Deal?', a: 'A one-time payment that gives you Pro forever, including all future features. Available for a limited time after launch as a thank-you to early supporters. Once it closes, it is gone.' },
-  { q: 'Can I use Pomodoso on multiple devices?', a: 'The Free plan is single-device (local storage only). Pro includes sync across unlimited devices via end-to-end encrypted cloud sync.' },
+  { q: 'Can I use Pomodoso on multiple devices?', a: (MCP_LAUNCHED ? 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' : 'The Free plan is single-device (local storage only).') + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
   { q: 'Which browsers are supported?', a: 'Chrome and Edge are fully supported today. Firefox and Safari support is planned.' },
 ]
 

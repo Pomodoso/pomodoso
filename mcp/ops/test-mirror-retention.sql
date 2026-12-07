@@ -13,7 +13,7 @@ END $$;
 INSERT INTO "user" (id, email, name)
 SELECT ('ba010000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
        'retention' || i || '@example.test', 'Fixture'
-FROM generate_series(1, 23) AS s(i);
+FROM generate_series(1, 25) AS s(i);
 
 INSERT INTO subscription (user_id, plan, feature_overrides)
 SELECT id, CASE WHEN right(id::text, 2) = '02' THEN 'pro' ELSE 'free' END,
@@ -33,9 +33,12 @@ SELECT id, id,
            ELSE now() - interval '1 day'
        END,
        CASE WHEN right(id::text, 2) = '14' THEN now() - interval '2 days'
+            -- Either side of the 7-day (168 h) retention wait.
+            WHEN right(id::text, 2) = '24' THEN now() - interval '8 days'
+            WHEN right(id::text, 2) = '25' THEN now() - interval '6 days'
             WHEN right(id::text, 2) IN ('08','09','10','11','12','13','15','16','18','19','20','21','22','23') THEN now() - interval '31 days' END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16','18','19','20','21','22','23') THEN id END,
-       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16','18','19','20','21','22','23') THEN 0 END
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','13','14','15','16','18','19','20','21','22','23','24','25') THEN id END,
+       CASE WHEN right(id::text, 2) IN ('08','10','11','12','14','15','16','18','19','20','21','22','23','24','25') THEN 0 END
 FROM "user";
 
 INSERT INTO agent (id, user_id, name, token_hash, scopes)
@@ -66,6 +69,11 @@ INSERT INTO task (id, workspace_id, title) VALUES (
 INSERT INTO user_setting (user_id, key, value) VALUES
     ('ba010000-0000-4000-8000-000000000011', 'limited', '0'),
     ('ba010000-0000-4000-8000-000000000010', 'mismatched_account', '0');
+SET LOCAL pomodoso.agent_mirror_owner = '';
+SET LOCAL pomodoso.agent_mirror_owner = 'ba010000-0000-4000-8000-000000000024';
+INSERT INTO user_setting (user_id, key, value) VALUES ('ba010000-0000-4000-8000-000000000024', 'limited', '0');
+SET LOCAL pomodoso.agent_mirror_owner = 'ba010000-0000-4000-8000-000000000025';
+INSERT INTO user_setting (user_id, key, value) VALUES ('ba010000-0000-4000-8000-000000000025', 'limited', '0');
 SET LOCAL pomodoso.agent_mirror_owner = '';
 DO $$
 BEGIN

@@ -1,4 +1,5 @@
 import { Seo } from '../../seo.tsx';
+import { MCP_LAUNCHED } from '../../lib/mcp-launch.ts';
 export default function Privacy() {
   return (
     <div className="min-h-screen bg-[#0a0a0f] px-6 py-16">
@@ -19,7 +20,7 @@ export default function Privacy() {
               <code className="bg-white/5 px-1.5 py-0.5 rounded text-zinc-300">IndexedDB</code>
               ). Uninstalling the extension permanently removes this data.{' '}
               <strong className="text-zinc-300">Without an account, none of it is transmitted to any Pomodoso server.</strong>{' '}
-              Your content reaches our servers only if you sign in and enable sync. Signing in, browsing the app
+              {`Your content reaches our servers only if you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}.`} Signing in, browsing the app
               directory and publishing an app involve the limited requests described under{' '}
               <a href="#apps" className="text-orange-400 hover:text-orange-300 underline">Apps</a> and Third-party services.
               If you connect Google Calendar, the extension's sign-in and hourly token renewal are relayed through
@@ -47,7 +48,7 @@ export default function Privacy() {
                   <tr>
                     <td className="py-2.5 pr-4">Google Calendar events (today)</td>
                     <td className="py-2.5 pr-4">Show today's meetings next to your tasks and let you log time against them</td>
-                    <td className="py-2.5 text-zinc-500">Read on your device; if you sign in and enable sync, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices</td>
+                    <td className="py-2.5 text-zinc-500">{`Read on your device; if you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices${MCP_LAUNCHED ? ' or for the AI agent you connected' : ''}`}</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 pr-4">Active tab URL</td>
@@ -67,7 +68,7 @@ export default function Privacy() {
                   <tr>
                     <td className="py-2.5 pr-4">Active tab URL and title, when you add an entry to an app that asks for them</td>
                     <td className="py-2.5 pr-4">Pre-fill the entry (for example, a link in a reading list)</td>
-                    <td className="py-2.5 text-zinc-500">Stored locally as your entry; on Pomodoso's backend only if you enable sync</td>
+                    <td className="py-2.5 text-zinc-500">{`Stored locally as your entry; on Pomodoso's backend only if you enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}`}</td>
                   </tr>
                 </tbody>
               </table>
@@ -99,9 +100,9 @@ export default function Privacy() {
               shipped inside the extension) and forwards the request to Google. The server only relays them: it
               does not store them, log them or use them for anything else, and it forwards them only to Google, to
               complete the sign-in or the renewal. Exported
-              backup files do not include them. If you sign in and enable sync, the derived meeting records (title,
+              backup files do not include them. {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} the derived meeting records (title,
               time, duration, and any time you log) are stored on Pomodoso's backend so they appear across your
-              devices — the Google tokens and any other calendar data are not stored by us.
+              {` devices${MCP_LAUNCHED ? ' or to the AI agent you connected' : ''}`} — the Google tokens and any other calendar data are not stored by us.
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Retention & deletion:</strong> disconnecting Calendar in Settings
@@ -151,18 +152,27 @@ export default function Privacy() {
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Google user data is stored outside your device</strong>{' '}
-              only with optional cloud sync. (Separately, the extension's sign-in and hourly token renewal pass
+              {`only with optional cloud sync${MCP_LAUNCHED ? ' or when you connect an AI agent' : ''}.`} (Separately, the extension's sign-in and hourly token renewal pass
               through Pomodoso's server, which relays them to Google without storing or logging them; see Google
-              Calendar above.) If you sign in and enable sync, calendar-derived meeting records (each
+              Calendar above.) {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} calendar-derived meeting records (each
               event's title, start time, duration, and any time you log against it) are transmitted to and stored
-              on Pomodoso's own backend so they appear across your devices. That backend and its database are
+              on Pomodoso's own backend so they appear across your {`devices${MCP_LAUNCHED ? ' or to the AI agent you connected' : ''}.`} That backend and its database are
               hosted by <strong className="text-zinc-300">Railway</strong> (our infrastructure provider), which
               stores and serves this data solely on our behalf as a sub-processor and does not use it for its own
               purposes. The Google OAuth tokens are only relayed as described above, never stored. Your calendar list
               and any Google data beyond those derived meeting records are <strong className="text-zinc-300">never
-              transmitted to us or to anyone else</strong>. If you do not enable sync, no Google user data is stored
+              transmitted to us or to anyone else</strong>. {`If you do not enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} no Google user data is stored
               anywhere but your device.
             </p>
+            {MCP_LAUNCHED && (
+              <p className="mt-2">
+                <strong className="text-zinc-300">AI agents you connect:</strong> if you connect an AI agent and
+                grant it meeting access, that agent (and the AI provider that runs it) receives the meeting records
+                it asks for — title, time, duration and logged time — so it can show them to you and log time
+                against them at your request. It never receives your Google account, tokens or calendar list. You
+                choose the permissions and can revoke the agent at any time in Settings → Agents.
+              </p>
+            )}
             <p className="mt-2">
               <strong className="text-zinc-300">Legal and safety disclosures:</strong> we may disclose Google user
               data if required to do so by law or valid legal process, or where we reasonably believe disclosure
@@ -220,7 +230,7 @@ export default function Privacy() {
               <li><strong className="text-zinc-300">Google Analytics</strong> — anonymous usage analytics for the web app. <strong className="text-zinc-300">Vercel</strong> — web app hosting.</li>
               <li><strong className="text-zinc-300">Crisp</strong> — support chat on the website; receives your email and name when you start a conversation.</li>
             </ul>
-            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory and, if you connect Google Calendar, the token relay described under Google Calendar. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync or publish an app. The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
+            <p className="mt-3">The browser extension itself contains no analytics, crash-reporting, or advertising SDK. Without an account it transmits nothing to Pomodoso, except the app directory requests described under Apps if you browse the directory and, if you connect Google Calendar, the token relay described under Google Calendar. With a free account it also signs you in and checks your plan; your content is transmitted only if you enable sync{`${MCP_LAUNCHED ? ', connect an AI agent' : ''} or publish an app.`} The services above apply to the Pomodoso web app and dashboard (and, for Supabase, to any account; for Stripe, to paid plans).</p>
           </section>
 
           <section id="apps">
@@ -232,8 +242,8 @@ export default function Privacy() {
             <ul className="list-disc pl-5 mt-2 space-y-2">
               <li>
                 <strong className="text-zinc-300">Your entries</strong> stay on your device. If you sign in and
-                enable sync, they are stored on Pomodoso's backend so they appear across your devices and in your
-                dashboard. Apps can hold whatever you choose to enter, which may include sensitive information such
+                {` enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
+                {` dashboard${MCP_LAUNCHED ? ' (Pro), or so the agent can read and change them (AI agent on Free)' : ''}.`} Apps can hold whatever you choose to enter, which may include sensitive information such
                 as health notes. App authors never receive your entries.
               </li>
               <li>
@@ -259,6 +269,21 @@ export default function Privacy() {
               </li>
             </ul>
           </section>
+
+          {MCP_LAUNCHED && (
+            <section id="agents">
+              <h2 className="text-white font-semibold text-lg mb-3">AI agents (MCP)</h2>
+              <p>
+                On Free, connecting an agent copies your Pomodoso data from one device of your choice to our servers,
+                so the agent can read and change it. The agent, and the AI provider that runs it, receives the data it reads, under that provider’s terms. The copy is kept while an agent is connected. After you disconnect
+                your last agent, your device has 30 days to download the final copy; once it confirms, the server copy
+                becomes eligible for deletion 7 days later. We keep it if your device never confirms, or if it can’t be
+                safely separated from data you didn’t sync through an agent. Your device keeps its own copy either way.
+                Data synced with Pro or Founder Lifetime is kept for as long as you have an account. You can revoke an
+                agent at any time in Settings → Agents.
+              </p>
+            </section>
+          )}
 
           <section>
             <h2 className="text-white font-semibold text-lg mb-3">Changes to this policy</h2>
