@@ -100,3 +100,9 @@ Other things that cost time once, recorded so they don't again:
 - `driver.mjs` — Chrome launch, CDP pipe transport, popup/tab sessions, `drag`
 - `fixtures.mjs` — seeding and reading habit/challenge/achievement state
 - `run.mjs` — the checks themselves
+
+Standalone timer smokes (run after `pnpm --filter extension build:dev`; not part of `run.mjs`):
+
+- `node extension/e2e/timer-queue.mjs` — concurrent timer messages are serialized
+- `node extension/e2e/timer-completion.mjs` — completion with the popup closed logs time exactly once
+- `node extension/e2e/timer-stale-alarm.mjs` — a superseded alarm is ignored after a reset
