@@ -102,7 +102,7 @@ export default function Privacy() {
               complete the sign-in or the renewal. Exported
               backup files do not include them. {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} the derived meeting records (title,
               time, duration, and any time you log) are stored on Pomodoso's backend so they appear across your
-              devices — the Google tokens and any other calendar data are not stored by us.
+              {` devices${MCP_LAUNCHED ? ' or to the AI agent you connected' : ''}`} — the Google tokens and any other calendar data are not stored by us.
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Retention & deletion:</strong> disconnecting Calendar in Settings
@@ -156,7 +156,7 @@ export default function Privacy() {
               through Pomodoso's server, which relays them to Google without storing or logging them; see Google
               Calendar above.) {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} calendar-derived meeting records (each
               event's title, start time, duration, and any time you log against it) are transmitted to and stored
-              on Pomodoso's own backend so they appear across your devices. That backend and its database are
+              on Pomodoso's own backend so they appear across your {`devices${MCP_LAUNCHED ? ' or to the AI agent you connected' : ''}.`} That backend and its database are
               hosted by <strong className="text-zinc-300">Railway</strong> (our infrastructure provider), which
               stores and serves this data solely on our behalf as a sub-processor and does not use it for its own
               purposes. The Google OAuth tokens are only relayed as described above, never stored. Your calendar list
@@ -164,6 +164,15 @@ export default function Privacy() {
               transmitted to us or to anyone else</strong>. {`If you do not enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} no Google user data is stored
               anywhere but your device.
             </p>
+            {MCP_LAUNCHED && (
+              <p className="mt-2">
+                <strong className="text-zinc-300">AI agents you connect:</strong> if you connect an AI agent and
+                grant it meeting access, that agent (and the AI provider that runs it) receives the meeting records
+                it asks for — title, time, duration and logged time — so it can show them to you and log time
+                against them at your request. It never receives your Google account, tokens or calendar list. You
+                choose the permissions and can revoke the agent at any time in Settings → Agents.
+              </p>
+            )}
             <p className="mt-2">
               <strong className="text-zinc-300">Legal and safety disclosures:</strong> we may disclose Google user
               data if required to do so by law or valid legal process, or where we reasonably believe disclosure
@@ -233,7 +242,7 @@ export default function Privacy() {
             <ul className="list-disc pl-5 mt-2 space-y-2">
               <li>
                 <strong className="text-zinc-300">Your entries</strong> stay on your device. If you sign in and
-                {`enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
+                {` enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
                 dashboard. Apps can hold whatever you choose to enter, which may include sensitive information such
                 as health notes. App authors never receive your entries.
               </li>
@@ -270,7 +279,7 @@ export default function Privacy() {
                 your last agent, your device has 30 days to download the final copy; once it confirms, the server copy
                 becomes eligible for deletion 7 days later. We keep it if your device never confirms, or if it can’t be
                 safely separated from data you didn’t sync through an agent. Your device keeps its own copy either way.
-                With Pro, synced data is kept while you’re on Pro, and with Founder Lifetime for good. You can revoke an
+                Data synced with Pro or Founder Lifetime is kept for as long as you have an account. You can revoke an
                 agent at any time in Settings → Agents.
               </p>
             </section>
