@@ -244,6 +244,22 @@ export async function useThisDeviceForAgentSync(): Promise<void> {
   if (_config === config) syncNow();
 }
 
+/** The popup has `_config`. The service worker (a timer changed by the local
+ *  bridge) resolves the session and entitlements itself, like background sync.
+ *  Only full sync carries the beacon; Free and limited sync never push it. */
+async function beaconTarget(): Promise<{ apiUrl: string; token: string; userId: string } | null> {
+  if (_config) return _config.mode === 'full' ? _config : null;
+  const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
+  if (!apiUrl) return null;
+  const session = await ensureFreshSession();
+  if (!session?.access_token) return null;
+  const ent = (await db.settings.get('entitlements'))?.value as
+    | { features?: { sync: boolean; agent_sync?: boolean } }
+    | undefined;
+  if (!ent?.features || syncModeFor(ent.features) !== 'full') return null;
+  return { apiUrl, token: session.access_token, userId: session.user.id };
+}
+
 /** Push the existing Pro timer beacon immediately (no debounce). */
 export async function pushActiveTimer(
   startedAt: string,
@@ -252,8 +268,9 @@ export async function pushActiveTimer(
   timezone: string,
   durationSeconds: number | null,
 ) {
-  if (_config?.mode !== 'full') return;
-  const { apiUrl, token, userId } = _config;
+  const target = await beaconTarget();
+  if (!target) return;
+  const { apiUrl, token, userId } = target;
   const client = withSyncEpoch(new TokenApiClient(apiUrl, token), await localSyncEpoch(pullScope(userId, apiUrl)));
   const deviceId = await getDeviceId();
   const entity: SyncEntity = {
@@ -271,8 +288,9 @@ export async function pushActiveTimer(
 
 /** Clear active timer beacon on stop. */
 export async function clearActiveTimer() {
-  if (_config?.mode !== 'full') return;
-  const { apiUrl, token, userId } = _config;
+  const target = await beaconTarget();
+  if (!target) return;
+  const { apiUrl, token, userId } = target;
   const client = withSyncEpoch(new TokenApiClient(apiUrl, token), await localSyncEpoch(pullScope(userId, apiUrl)));
   const entity: SyncEntity = {
     table: 'user_setting',
