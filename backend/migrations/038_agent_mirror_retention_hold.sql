@@ -38,7 +38,7 @@ SELECT
  OR EXISTS (SELECT 1 FROM habit h JOIN achievement a ON a.habit_id = h.id
             WHERE h.user_id = target AND a.user_id IS DISTINCT FROM target)
     -- non-FK: pomodoro_session.task_id, meeting.project_id (both directions;
-    -- the reverse direction scans these tables, which have no such index)
+    -- the reverse direction uses the indexes created below)
  OR EXISTS (SELECT 1 FROM workspace w JOIN pomodoro_session s ON s.workspace_id = w.id JOIN task t ON t.id = s.task_id
             JOIN workspace tw ON tw.id = t.workspace_id WHERE w.owner_id = target AND tw.owner_id <> target)
  OR EXISTS (SELECT 1 FROM pomodoro_session s JOIN task t ON t.id = s.task_id JOIN workspace tw ON tw.id = t.workspace_id
@@ -87,6 +87,13 @@ $$;
 -- The reverse non-FK checks start from a task or project id.
 CREATE INDEX IF NOT EXISTS pomodoro_session_task_idx ON pomodoro_session(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS meeting_project_idx ON meeting(project_id) WHERE project_id IS NOT NULL;
+-- The other per-account checks run while the erasure holds the account row:
+-- index the joins that had none (existing workspace indexes are partial on
+-- deleted_at IS NULL, and these checks must also see tombstones).
+CREATE INDEX IF NOT EXISTS habit_log_workspace_idx ON habit_log(workspace_id) WHERE workspace_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS achievement_habit_idx ON achievement(habit_id) WHERE habit_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS habit_any_workspace_idx ON habit(workspace_id) WHERE workspace_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS project_any_workspace_idx ON project(workspace_id);
 
 -- `known_foreign_ref`: the audit computes cross-account references for every
 -- account in one set-based pass and passes the answer in; the erasure leaves

@@ -32,9 +32,9 @@ A device-bound acknowledgement tells us a device accepted a final download. It d
 
 ## How the holds work
 
-- Migration 035 captures provenance in the write transaction. Existing rows start unproven. Limited push and agent writes use a transaction-local, account-bound marker after admission; a cloud or first-party write clears provenance and later limited writes cannot take it back. The inventory excludes directory publications, subscriptions and grants. An eventual erasure transaction still has to recheck the inventory, ownership and **inbound foreign-key references**, including legacy references created before write validation.
+- Migration 035 captures provenance in the write transaction. Existing rows start unproven. Limited push and agent writes use a transaction-local, account-bound marker after admission; a cloud or first-party write clears provenance and later limited writes cannot take it back. The inventory excludes directory publications, subscriptions and grants. The erasure (`src/agent_retention.rs`) rechecks the inventory, ownership and **inbound references** in both directions, including legacy references created before write validation, under its own locks.
 - Recheck under the account lock used by both sync variants and agent mutations; serialize with subscription changes, re-pairing and account deletion. Workspaces with shared membership or uncertain origin stay protected.
-- **No confirmed download, no automatic purge.** Keep those accounts on hold indefinitely. The download window still closes 30 days after revocation, but the retention wait is a separate 7 days (168 hours) from the valid confirmation (policy above). Only an epoch-aware acknowledgement from the matching device and receipt can clear the recovery hold. An old ACK cannot be retroactively upgraded by a retry. Migration 037 adds the epoch proof column and a view of both sides of legacy cross-account references. The audit applies the holds, but it is only a candidate screen, not an erasure. Both accounts are held when a JSON priority, Today or backlog list references a task in the other. The erasure (below) rechecks every hold for its one account under its own locks; an audit result is never proof of safety. (The comment in migration 037 that the audit computes references once still holds for the reference set: `mirror-retention-query.sql` builds it in one pass and passes it to the per-account function.)
+- **No confirmed download, no automatic purge.** Keep those accounts on hold indefinitely. The download window still closes 30 days after revocation, but the retention wait is a separate 7 days (168 hours) from the valid confirmation (policy above). Only an epoch-aware acknowledgement from the matching device and receipt can clear the recovery hold. An old ACK cannot be retroactively upgraded by a retry. Migration 037 adds the epoch proof column and a view of both sides of legacy cross-account references. The audit applies the holds, but it is only a candidate screen, not an erasure. Both accounts are held when a JSON priority, Today or backlog list references a task in the other. The erasure (see “Retiring one account” above) rechecks every hold for its one account under its own locks; an audit result is never proof of safety. (The comment in migration 037 that the audit computes references once still holds for the reference set: `mirror-retention-query.sql` builds it in one pass and passes it to the per-account function.)
 - Change `sync_epoch` atomically with the purge; a failed/empty purge must not bump it. Afterward, both clients must clear stale sync metadata and push local rows without offering destructive cloud replacement or clobbering records. Before enabling automatic cleanup, test the failure points in the native extension and mobile apps, including interrupted pull, slot handoff, reconnection during cleanup and re-upload after an epoch change.
 
 ## Disposable concurrency experiment (rejected table-barrier design)
@@ -50,7 +50,7 @@ active_grant|1
 awaiting_download|1
 empty|1
 epoch_recovery_unproven|1
-foreign_reference|21
+foreign_reference|23
 full_sync_or_dashboard|3
 no_confirmed_download|2
 no_drain|1
