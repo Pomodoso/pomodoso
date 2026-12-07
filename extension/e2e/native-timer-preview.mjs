@@ -73,6 +73,8 @@ try {
   assert.equal(status.ok, true);
   assert.equal(status.timer.status, 'active');
   assert.equal(Object.hasOwn(status.timer, 'taskTitle'), false);
+  const control = process.env.POMODOSO_E2E_TIMER_CONTROL === '1'; // build with VITE_MCP_TIMER_CONTROL=true too
+  // Without the separate change opt-in, every build rejects changes.
   assert.equal((await rpc('start')).error, 'unavailable');
   // The real local MCP entry point, opted in, reads the same Chrome timer with no API running.
   const sdk = new URL('../../mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/', import.meta.url);
@@ -81,10 +83,43 @@ try {
   const client = new Client({ name: 'chrome-native-status-fixture', version: '0.1.0' });
   try {
     await client.connect(new StdioClientTransport({ command: process.execPath,
-      args: [fileURLToPath(new URL('../../mcp/dist/cli.cjs', import.meta.url)), '--local-timer-status'],
+      args: [fileURLToPath(new URL('../../mcp/dist/cli.cjs', import.meta.url)), process.env.POMODOSO_E2E_TIMER_CONTROL === '1' ? '--local-timer-control' : '--local-timer-status'],
       env: { HOME: home, POMODOSO_AGENT_TOKEN: `pmd_${'0'.repeat(64)}`, POMODOSO_API_URL: 'http://127.0.0.1:1' }, stderr: 'pipe' }));
     const reply = await client.callTool({ name: 'timer_status', arguments: {} });
     assert.deepEqual(reply.structuredContent, status.timer);
+    if (control) {
+      const call = async (name, args = {}) => {
+        const result = await client.callTool({ name, arguments: args });
+        if (result.isError) return { error: result.content[0].text };
+        return result.structuredContent;
+      };
+      const chromeTimer = () => tab.js(`chrome.runtime.sendMessage({ type: 'timer.getState' }).then(r => r.data)`);
+      const seeded = status.timer.session_id;
+      // Read permission alone never allows changes; the separate opt-in does.
+      assert.match((await call('stop_pomodoro', { session_id: seeded, expected_status: 'active' })).error, /not allowed/);
+      await tab.js(`chrome.storage.local.set({ pomodosoLocalTimerControl: true })`);
+      assert.equal((await rpc('start')).error, 'state_changed'); // not idle
+      assert.equal((await call('stop_pomodoro', { session_id: seeded, expected_status: 'active' })).status, 'idle');
+      const started = await call('start_pomodoro');
+      assert.equal(started.status, 'active');
+      assert.ok(started.session_id && started.session_id !== seeded);
+      const real = await chromeTimer();
+      assert.equal(real.sessionId, started.session_id);
+      assert.equal(real.taskId, null);
+      assert.ok(await tab.js(`chrome.alarms.getAll().then(a => a.some(x => x.name.startsWith('pomodoso-timer/pomo-end/')))`));
+      assert.match((await call('pause_pomodoro', { session_id: seeded })).error, /timer changed/);
+      assert.equal((await call('pause_pomodoro', { session_id: started.session_id })).status, 'paused');
+      assert.equal((await chromeTimer()).status, 'paused');
+      assert.equal((await call('resume_pomodoro', { session_id: started.session_id })).status, 'active');
+      assert.match((await call('stop_pomodoro', { session_id: started.session_id, expected_status: 'paused' })).error, /timer changed/);
+      await tab.js(`chrome.runtime.sendMessage({ type: 'timer.attachTask', payload: { taskId: '00000000-0000-4000-8000-00000000000a', taskTitle: 'Private', ticketId: null, ticketExternalId: null } })`);
+      assert.match((await call('stop_pomodoro', { session_id: started.session_id, expected_status: 'active' })).error, /task is attached/);
+      assert.equal((await chromeTimer()).status, 'active');
+      await tab.js(`chrome.runtime.sendMessage({ type: 'timer.detachTask' })`);
+      assert.equal((await call('stop_pomodoro', { session_id: started.session_id, expected_status: 'active' })).status, 'idle');
+      assert.equal((await chromeTimer()).status, 'idle');
+      console.log('Real Chrome control: start/pause/resume/stop via stdio MCP; stale session and attached task refused');
+    }
   } finally { await client.close(); }
   console.log('Real Chrome → native host → Unix socket → stdio MCP timer_status passed; mutations rejected');
 } finally {

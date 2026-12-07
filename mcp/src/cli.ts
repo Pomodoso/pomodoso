@@ -6,10 +6,10 @@ import { agentTokenPattern, createAgentApi, parseApiOrigin } from './agent-api.t
 import { connect, savedToken } from './connection.ts';
 import { createPomodosoServer } from './tools.ts';
 import { installNativeTimerHost, NativeTimerInstallError, removeNativeTimerHost } from './native-timer-install.ts';
-import { registerLocalTimerStatus } from './native-timer-status.ts';
+import { registerLocalTimerControl, registerLocalTimerStatus } from './native-timer-status.ts';
 
 const help = `Pomodoso MCP development server (stdio)
-  pomodoso-mcp [--profile <profile>] [--local-timer-status]
+  pomodoso-mcp [--profile <profile>] [--local-timer-status] [--local-timer-control]
   pomodoso-mcp connect [--name <display name>] [--profile <profile>]
   pomodoso-mcp install-timer-host  (Chrome on macOS/Linux; does not enable control)
   pomodoso-mcp remove-timer-host
@@ -37,8 +37,9 @@ async function main(): Promise<void> {
   const pairing = args[0] === 'connect';
   const { values } = parseArgs({ args: pairing ? args.slice(1) : args, options: {
     help: { type: 'boolean' }, profile: { type: 'string' }, name: { type: 'string' }, 'local-timer-status': { type: 'boolean' },
+    'local-timer-control': { type: 'boolean' },
   } });
-  if (pairing ? values['local-timer-status'] !== undefined : values.name !== undefined) throw new Error('incompatible arguments');
+  if (pairing ? values['local-timer-status'] !== undefined || values['local-timer-control'] !== undefined : values.name !== undefined) throw new Error('incompatible arguments');
   if (values.help) { process.stdout.write(help); return; }
   const base = parseApiOrigin(process.env.POMODOSO_API_URL ?? 'https://api.pomodoso.com');
   const profile = values.profile ?? 'default';
@@ -70,7 +71,9 @@ async function main(): Promise<void> {
     return;
   }
   const server = createPomodosoServer(createAgentApi(base.origin, token));
-  if (values['local-timer-status']) registerLocalTimerStatus(server);
+  // Control implies status: every change needs the session from a read.
+  if (values['local-timer-status'] || values['local-timer-control']) registerLocalTimerStatus(server);
+  if (values['local-timer-control']) registerLocalTimerControl(server);
   await server.connect(new StdioServerTransport());
 }
 

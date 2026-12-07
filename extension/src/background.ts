@@ -20,11 +20,25 @@ import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTi
 import { createTimerQueue, runTimerUiEffect } from './timer-queue';
 import { completedTimerSegmentEnd, timerSegmentId } from './timer-segment';
 import { chromeTimerAlarms } from './timer-alarms';
-import { registerNativeTimerPreview } from './native-timer-preview';
+import { LOCAL_TIMER_CONTROL_KEY, localTimerControlAllowed, nativeTimerControlResponse, nativeTimerPreviewResponse, registerNativeTimerPreview } from './native-timer-preview';
 
 const enqueueTimer = createTimerQueue();
 const timerAlarms = chromeTimerAlarms();
-if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') registerNativeTimerPreview(() => enqueueTimer(getTimerState));
+if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') {
+  // Control is a separate build flag on top of the read-only preview.
+  registerNativeTimerPreview(import.meta.env.VITE_MCP_TIMER_CONTROL === 'true'
+    ? (value, stillCurrent) => nativeTimerControlResponse(value, {
+      serialize: enqueueTimer, read: getTimerState, controlAllowed: localTimerControlAllowed,
+      // A local agent starts a plain Pomodoro: no task, ticket or stopwatch.
+      start: () => startTimer({ mode: 'pomodoro', taskId: null, taskTitle: null, ticketId: null, ticketExternalId: null }),
+      pause: pausePomodoro, resume: resumePomodoro, stop: stopTimer,
+    }, stillCurrent)
+    : value => nativeTimerPreviewResponse(value, () => enqueueTimer(getTimerState)));
+  // Revoking the read permission also withdraws the change opt-in.
+  chrome.permissions.onRemoved.addListener(value => {
+    if (value.permissions?.includes('nativeMessaging')) void chrome.storage.local.remove(LOCAL_TIMER_CONTROL_KEY);
+  });
+}
 chrome.alarms.onAlarm.addListener(alarm => {
   const run = () => handleAlarm(alarm);
   const operation = alarm.name === HABIT_TIMER_ALARM || alarm.name === 'periodic-sync'
