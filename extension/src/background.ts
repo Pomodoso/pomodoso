@@ -34,10 +34,13 @@ if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') {
       pause: pausePomodoro, resume: resumePomodoro, stop: stopTimer,
     }, stillCurrent)
     : value => nativeTimerPreviewResponse(value, () => enqueueTimer(getTimerState)));
-  // Revoking the read permission also withdraws the change opt-in.
-  chrome.permissions.onRemoved.addListener(value => {
-    if (value.permissions?.includes('nativeMessaging')) void chrome.storage.local.remove(LOCAL_TIMER_CONTROL_KEY);
-  });
+  // The change opt-in never outlives (or predates) a grant of the read
+  // permission, including a revoke made while running a build without the
+  // bridge: re-granting read access starts with changes off again.
+  const withdrawControl = () => void chrome.storage.local.remove(LOCAL_TIMER_CONTROL_KEY);
+  chrome.permissions.onRemoved.addListener(value => { if (value.permissions?.includes('nativeMessaging')) withdrawControl(); });
+  chrome.permissions.onAdded.addListener(value => { if (value.permissions?.includes('nativeMessaging')) withdrawControl(); });
+  void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(granted => { if (!granted) withdrawControl(); }, () => {});
 }
 chrome.alarms.onAlarm.addListener(alarm => {
   const run = () => handleAlarm(alarm);
@@ -329,7 +332,16 @@ async function handleAlarm(alarm: chrome.alarms.Alarm): Promise<void> {
 
     const settings = await getTimerSettings();
 
-    const pendingSegment = await recordCompletedTimerSegment(state);
+    let pendingSegment: TimerState['pendingSegment'];
+    try {
+      pendingSegment = await recordCompletedTimerSegment(state);
+    } catch (error) {
+      // A delivered alarm doesn't fire again. Retry the completion in a
+      // minute instead of leaving the timer active at 0:00; the stable
+      // segment id keeps a retry from logging the time twice.
+      await timerAlarms.schedule('pomo-end', 1);
+      throw error;
+    }
 
     const newCount = state.pomosCompletedToday + 1;
     const isLongBreak = newCount % settings.longBreakEvery === 0;
