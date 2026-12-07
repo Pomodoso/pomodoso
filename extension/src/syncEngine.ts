@@ -246,13 +246,7 @@ export async function useThisDeviceForAgentSync(): Promise<void> {
 
 type BeaconTarget = { apiUrl: string; token: string; userId: string };
 
-/** Popup: only its own full-sync config. Never refresh the session here:
- *  only one context may rotate the refresh token (supabaseClient.ts). */
-async function popupBeaconTarget(): Promise<BeaconTarget | null> {
-  return _config?.mode === 'full' ? _config : null;
-}
-
-/** Service worker (a timer changed by the local bridge): check the cached
+/** Check the cached
  *  entitlement first, so Free and limited users never trigger a session
  *  refresh or a push, then resolve the session like background sync. */
 async function workerBeaconTarget(): Promise<BeaconTarget | null> {
@@ -298,17 +292,9 @@ function queueBeacon(resolveTarget: () => Promise<BeaconTarget | null>, value: B
 const beaconValue = (startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null): BeaconValue =>
   ({ started_at: startedAt, mode, task_id: taskId, timezone, duration_seconds: durationSeconds });
 
-/** Push the existing Pro timer beacon immediately (no debounce). Popup only. */
-export function pushActiveTimer(startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null) {
-  return queueBeacon(popupBeaconTarget, beaconValue(startedAt, mode, taskId, timezone, durationSeconds));
-}
-
-/** Clear active timer beacon on stop. Popup only. */
-export function clearActiveTimer() {
-  return queueBeacon(popupBeaconTarget, null);
-}
-
-/** The same beacon from the service worker, for timers changed by the bridge. */
+/** The Pro `active_timer` beacon. Worker only: it stamps inside the timer
+ *  queue for every source (popup and bridge) and is the one context that
+ *  refreshes the session. */
 export function pushActiveTimerFromWorker(startedAt: string, mode: string, taskId: string | null, timezone: string, durationSeconds: number | null) {
   return queueBeacon(workerBeaconTarget, beaconValue(startedAt, mode, taskId, timezone, durationSeconds));
 }

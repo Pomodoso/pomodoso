@@ -30,19 +30,8 @@ if (import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true') {
     ? (value, stillCurrent) => nativeTimerControlResponse(value, {
       serialize: enqueueTimer, read: getTimerState, controlAllowed: localTimerControlAllowed,
       // A local agent starts a plain Pomodoro: no task, ticket or stopwatch.
-      start: async () => {
-        const state = await startTimer({ mode: 'pomodoro', taskId: null, taskTitle: null, ticketId: null, ticketExternalId: null });
-        // Same Pro beacon the popup pushes; best effort and outside the reply.
-        void pushActiveTimerFromWorker(new Date(state.pomodoroStartedAt ?? Date.now()).toISOString(), 'pomodoro', null,
-          Intl.DateTimeFormat().resolvedOptions().timeZone, state.plannedDurationSeconds).catch(() => {});
-        return state;
-      },
-      pause: pausePomodoro, resume: resumePomodoro,
-      stop: async () => {
-        const state = await stopTimer();
-        void clearActiveTimerFromWorker().catch(() => {});
-        return state;
-      },
+      start: () => startTimerWithBeacon({ mode: 'pomodoro', taskId: null, taskTitle: null, ticketId: null, ticketExternalId: null }),
+      pause: pausePomodoro, resume: resumePomodoro, stop: stopTimerWithBeacon,
     }, stillCurrent)
     : value => nativeTimerPreviewResponse(value, () => enqueueTimer(getTimerState)));
   // The change opt-in never outlives (or predates) a grant of the read
@@ -486,7 +475,7 @@ async function handleMessageAsync(message: ExtensionMessage): Promise<unknown> {
       return getTimerState();
 
     case 'timer.start':
-      return startTimer(message.payload);
+      return startTimerWithBeacon(message.payload);
 
     case 'timer.attachTask':
       return attachTask(message.payload);
@@ -510,7 +499,7 @@ async function handleMessageAsync(message: ExtensionMessage): Promise<unknown> {
       return snooze();
 
     case 'timer.stop':
-      return stopTimer();
+      return stopTimerWithBeacon();
 
     case 'timer.clearPendingSegment':
       return clearPendingSegment();
@@ -573,6 +562,30 @@ async function handleMessageAsync(message: ExtensionMessage): Promise<unknown> {
 }
 
 // ─── Timer actions ────────────────────────────────────────────────────────────
+
+/** The Pro `active_timer` beacon is stamped here, inside the timer queue, for
+ *  every source (popup, bridge). Stamping in the caller after the reply would
+ *  let a popup start and an agent stop reach the server in the wrong order.
+ *  Best effort, never part of the reply; Free/limited never push. */
+function updateActiveTimerBeacon(state: TimerState): void {
+  if (state.status !== 'active') { void clearActiveTimerFromWorker(); return; }
+  const startedAt = state.mode === 'pomodoro' && state.pomodoroStartedAt !== null ? state.pomodoroStartedAt : Date.now();
+  void pushActiveTimerFromWorker(new Date(startedAt).toISOString(), state.mode, state.taskId,
+    Intl.DateTimeFormat().resolvedOptions().timeZone, state.mode === 'pomodoro' ? state.plannedDurationSeconds : null);
+}
+
+async function startTimerWithBeacon(payload: TimerStartPayload): Promise<TimerState> {
+  const state = await startTimer(payload);
+  updateActiveTimerBeacon(state);
+  return state;
+}
+
+async function stopTimerWithBeacon(): Promise<TimerState> {
+  const state = await stopTimer();
+  // Stopping a meeting stopwatch can resume a paused Pomodoro: report that one.
+  updateActiveTimerBeacon(state);
+  return state;
+}
 
 async function startTimer(payload: TimerStartPayload): Promise<TimerState> {
   const current = await getTimerState();

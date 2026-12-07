@@ -20,7 +20,7 @@ import {
 import { syncAllConnectedWorkspaces } from '../calendarSync';
 import { detectTicketFromRules } from '../ticketRules';
 import { taskMatchesTicket, urlsMatch } from '../urlMatch';
-import { initSync, clearSync, triggerSync, syncNow, pushActiveTimer, clearActiveTimer, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
+import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
 import { activeOccurrence } from '../recurrence';
@@ -931,8 +931,8 @@ function AppContent() {
         }
       }
     }
+    // The worker updates the live-timer beacon inside the timer queue.
     await stop();
-    void clearActiveTimer();
     triggerSync();
   }, [timerState, stop, allTasks, markRecurringDoneToday, taskStatusConfig]);
 
@@ -952,13 +952,6 @@ function AppContent() {
     await start(payload);
     if (payload.mode === 'pomodoro') playSound('focus-start', soundSettings);
     if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' });
-    void pushActiveTimer(
-      new Date().toISOString(),
-      payload.mode,
-      payload.taskId,
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
-      payload.mode === 'pomodoro' ? timerSettings.focusSeconds : null,
-    );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerState, start, soundSettings, updateTask, timerSettings]);
 
@@ -969,7 +962,6 @@ function AppContent() {
 
   const handleCancelTimer = useCallback(async () => {
     await stop();
-    void clearActiveTimer();
   }, [stop]);
 
   // ── Project mutations ──────────────────────────────────────────────────────
