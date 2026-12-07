@@ -1,4 +1,5 @@
 import { Seo } from '../../seo.tsx';
+import { MCP_LAUNCHED } from '../../lib/mcp-launch.ts';
 export default function Privacy() {
   return (
     <div className="min-h-screen bg-[#0a0a0f] px-6 py-16">
@@ -259,6 +260,21 @@ export default function Privacy() {
               </li>
             </ul>
           </section>
+
+          {MCP_LAUNCHED && (
+            <section id="agents">
+              <h2 className="text-white font-semibold text-lg mb-3">AI agents (MCP)</h2>
+              <p>
+                On Free, connecting an agent copies your Pomodoso data from one device of your choice to our servers,
+                so the agent can read and change it. The copy is kept while an agent is connected. After you disconnect
+                your last agent, your device has 30 days to download the final copy; once it confirms, the server copy
+                becomes eligible for deletion 7 days later. We keep it if your device never confirms, or if it can’t be
+                safely separated from data you didn’t sync through an agent. Your device keeps its own copy either way.
+                With Pro, synced data is kept while you’re on Pro, and with Founder Lifetime for good. You can revoke an
+                agent at any time in Settings → Agents.
+              </p>
+            </section>
+          )}
 
           <section>
             <h2 className="text-white font-semibold text-lg mb-3">Changes to this policy</h2>

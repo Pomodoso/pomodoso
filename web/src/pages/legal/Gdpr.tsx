@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Seo } from '../../seo.tsx'
+import { MCP_LAUNCHED } from '../../lib/mcp-launch.ts'
 
 export default function Gdpr() {
   return (
@@ -34,7 +35,8 @@ export default function Gdpr() {
             },
             {
               title: 'Data retention',
-              body: 'Your data is retained for as long as your account is active. If you delete your account, all associated data is permanently deleted within 30 days.',
+              body: 'Your data is retained for as long as your account is active. If you delete your account, all associated data is permanently deleted within 30 days.'
+                + (MCP_LAUNCHED ? ' On Free, the server copy made when you connect an AI agent is kept while an agent is connected; after you disconnect the last one and your device confirms the final download, it becomes eligible for deletion 7 days later (see the Privacy Policy).' : ''),
             },
             {
               title: 'Your rights',
