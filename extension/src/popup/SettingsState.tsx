@@ -971,8 +971,10 @@ function NativeTimerPreviewCard() {
       if (!value.permissions?.includes('nativeMessaging')) return;
       const current = ++revision;
       void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(allowed => {
-        if (mounted && revision === current) setAllowed(allowed);
-      }, () => { if (mounted && revision === current) setMessage('Could not check the Chrome permission.'); });
+        if (mounted && revision === current) { setAllowed(allowed); setMessage(''); }
+      }, () => {
+        if (mounted && revision === current) { setAllowed(false); setMessage('Could not check the Chrome permission.'); }
+      });
     };
     chrome.permissions.onAdded.addListener(permissionChanged);
     chrome.permissions.onRemoved.addListener(permissionChanged);
@@ -989,7 +991,8 @@ function NativeTimerPreviewCard() {
     try {
       // Called directly on click: Chrome requires a user gesture for request().
       const changed = allowed ? await chrome.permissions.remove(permission) : await chrome.permissions.request(permission);
-      setMessage(changed ? (allowed ? 'Permission removed.' : 'Permission granted.') : 'Chrome did not change the permission.');
+      // The button label follows Chrome's permission events; only report a no-op.
+      if (!changed) setMessage('Chrome did not change the permission.');
     } catch { setMessage('Could not update the Chrome permission.'); }
     finally { setBusy(false); }
   }
