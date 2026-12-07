@@ -243,7 +243,7 @@ export default function Privacy() {
               <li>
                 <strong className="text-zinc-300">Your entries</strong> stay on your device. If you sign in and
                 {` enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
-                {` dashboard${MCP_LAUNCHED ? ' (with an AI agent on Free: so the agent can read and change them)' : ''}.`} Apps can hold whatever you choose to enter, which may include sensitive information such
+                {` dashboard${MCP_LAUNCHED ? ' (Pro), or so the agent can read and change them (AI agent on Free)' : ''}.`} Apps can hold whatever you choose to enter, which may include sensitive information such
                 as health notes. App authors never receive your entries.
               </li>
               <li>

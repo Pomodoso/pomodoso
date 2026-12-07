@@ -481,7 +481,7 @@ const FREE_FEATURES = [
 
 const PRO_FEATURES = [
   'Everything in Free',
-  'Multi-device sync (end-to-end encrypted)',
+  'Multi-device sync (encrypted in transit)',
   'Web dashboard and analytics',
   'Full history in the extension and web',
   'Unlimited workspaces',
