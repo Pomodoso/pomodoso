@@ -62,7 +62,7 @@ async function sendNativeTimer(operation: Operation): Promise<Outcome> {
 const explain: Record<LocalTimerError, string> = {
   state_changed: 'The timer changed since your last read (a person, an alarm or another client). Call timer_status and decide again.',
   task_attached: 'A task is attached to this Pomodoro. Cancelling would discard its focus time, so ask the person to stop it in Chrome.',
-  unavailable: 'The local timer is unavailable. Check Chrome, the installed timer host, and the local timer permission.',
+  unavailable: 'The local timer is unavailable, or changes are not allowed. Nothing was changed. Check Chrome, the installed timer host, and the local timer settings in Settings → Agents.',
   outcome_unknown: 'The connection was lost after the request was sent; it may or may not have been applied. Call timer_status before trying again. Do not repeat it blindly.',
 };
 
@@ -80,6 +80,8 @@ export function registerLocalTimerStatus(server: McpServer): void {
 }
 
 const sessionId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  // The bridge rejects the nil UUID; refuse it here so it is never sent.
+  .refine(id => id !== '00000000-0000-0000-0000-000000000000')
   .describe('session_id from the most recent timer_status or control result');
 const local = { openWorldHint: false } as const;
 
@@ -87,7 +89,7 @@ const local = { openWorldHint: false } as const;
  * change requires the session and status you observed; nothing is replayed. */
 export function registerLocalTimerControl(server: McpServer): void {
   server.registerTool('start_pomodoro', {
-    description: 'Start a Pomodoro on this computer’s Chrome timer with the person’s configured focus length, only when the timer is idle. No task is attached. This is the person’s timer, not start_work; do not also log the same time. Only when the person asks.',
+    description: 'Start a Pomodoro on this computer’s Chrome timer with the person’s configured focus length, only when the timer is idle. No task is attached. This is the person’s timer, not start_work; do not also log the same time. Only when the person asks. Cloud views (get_today live timer, other devices) may not show agent-started timers.',
     annotations: { ...local, readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   }, async () => result(await sendNativeTimer({ op: 'start' })));
   server.registerTool('pause_pomodoro', {

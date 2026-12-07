@@ -24,25 +24,37 @@ export interface NativeTimerActions {
   pause(): Promise<TimerState>;
   resume(): Promise<TimerState>;
   stop(): Promise<TimerState>;
+  /** Device-local opt-in for changes, separate from the read permission. */
+  controlAllowed(): Promise<boolean>;
 }
 
 /** Control build: check the observed session and status inside the same
  * queued operation that applies the change, so a human click, an alarm or
  * another agent between the read and the write turns into `state_changed`. */
-export async function nativeTimerControlResponse(value: unknown, actions: NativeTimerActions): Promise<LocalTimerResponse | null> {
+export async function nativeTimerControlResponse(
+  value: unknown, actions: NativeTimerActions, stillCurrent: () => boolean = () => true,
+): Promise<LocalTimerResponse | null> {
   const request = parseLocalTimerRequest(value);
   if (!request) return null;
   const reply = (timer: TimerState): LocalTimerResponse => ({ version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: true, timer: localTimerSnapshot(timer) });
-  const fail = (error: 'state_changed' | 'task_attached' | 'unavailable'): LocalTimerResponse =>
+  const fail = (error: 'state_changed' | 'task_attached' | 'unavailable' | 'outcome_unknown'): LocalTimerResponse =>
     ({ version: LOCAL_TIMER_PROTOCOL, id: request.id, ok: false, error });
+  let applying = false;
   try {
     return await actions.serialize(async () => {
+      // The host may already have given up (deadline, revoked port): don't
+      // apply a change nobody will hear about.
+      if (!stillCurrent()) return fail('unavailable');
+      if (request.op !== 'status' && !await actions.controlAllowed()) return fail('unavailable');
       const state = await actions.read();
       if (!localTimerCanApply(request, state)) return fail('state_changed');
-      if (request.op === 'stop' && state.taskId) return fail('task_attached');
+      // Cancelling must never drop focus time: an attached task, or a segment
+      // the popup hasn't logged yet after a detach.
+      if (request.op === 'stop' && (state.taskId || state.pendingSegment)) return fail('task_attached');
+      applying = request.op !== 'status';
       return reply(await apply(request, actions));
     });
-  } catch { return fail('unavailable'); }
+  } catch { return fail(applying ? 'outcome_unknown' : 'unavailable'); }
 }
 
 function apply(request: LocalTimerRequest, actions: NativeTimerActions): Promise<TimerState> {
@@ -73,7 +85,7 @@ interface NativeTimerChrome {
 /** No browser message or web origin can open this port. Permission is the
  * local opt-in and is never placed in Dexie, Chrome storage, sync, or backups. */
 export function registerNativeTimerPreview(
-  respond: (value: unknown) => Promise<LocalTimerResponse | null>, browser: NativeTimerChrome = chrome,
+  respond: (value: unknown, stillCurrent: () => boolean) => Promise<LocalTimerResponse | null>, browser: NativeTimerChrome = chrome,
 ): void {
   let port: NativeTimerPort | undefined;
   let generation = 0;
@@ -112,7 +124,7 @@ export function registerNativeTimerPreview(
         pending = true;
         void (async () => {
           if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
-          const response = await respond(value);
+          const response = await respond(value, () => port === current && generation === expected);
           if (!await browser.permissions.contains(permission) || port !== current || generation !== expected) return;
           if (!response) { stopPort(); return; }
           current.postMessage(response);
@@ -134,4 +146,11 @@ export function registerNativeTimerPreview(
   browser.permissions.onAdded.addListener(value => { if (relevant(value)) { reset(); void open(generation); } });
   browser.permissions.onRemoved.addListener(value => { if (relevant(value)) reset(); });
   void open(generation);
+}
+
+/** Device-local consent for changes. Lives in chrome.storage.local (never in
+ * Dexie, sync or backups) and is cleared whenever the permission is revoked. */
+export const LOCAL_TIMER_CONTROL_KEY = 'pomodosoLocalTimerControl';
+export async function localTimerControlAllowed(): Promise<boolean> {
+  return (await chrome.storage.local.get(LOCAL_TIMER_CONTROL_KEY))[LOCAL_TIMER_CONTROL_KEY] === true;
 }

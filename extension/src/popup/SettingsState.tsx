@@ -24,6 +24,7 @@ import {
 } from '@pomodoso/types';
 import { updateTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { WEB_URL } from '../webUrl';
+import { LOCAL_TIMER_CONTROL_KEY, localTimerControlAllowed } from '../native-timer-preview';
 import { localDate, type ProjectRow } from '../db';
 import { projectArchived, projectArchiveEndDate } from '@pomodoso/types';
 import { PROJECT_PALETTE } from './TaskDetailState';
@@ -999,14 +1000,35 @@ function NativeTimerPreviewCard() {
   return (
     <section aria-label="Local timer preview">
       <h3>Local timer preview</h3>
-      {import.meta.env.VITE_MCP_TIMER_CONTROL === 'true'
-        ? <p>Apps running as your computer user, including your MCP client, can read your timer’s status and timing and start, pause, resume or cancel a Pomodoro. They cannot see task names, and cannot cancel a Pomodoro that has a task attached.</p>
-        : <p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer in this preview.</p>}
+      {<p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer unless you allow it below.</p>}
       <button type="button" className="btn btn-ghost" disabled={busy || allowed === null} onClick={() => void toggle()}>
-        {allowed ? 'Revoke local timer access' : import.meta.env.VITE_MCP_TIMER_CONTROL === 'true' ? 'Allow local timer control' : 'Allow local timer status'}
+        {allowed ? 'Revoke local timer access' : 'Allow local timer status'}
       </button>
+      {import.meta.env.VITE_MCP_TIMER_CONTROL === 'true' && allowed && <LocalTimerControlToggle />}
       <p role="status">{message}</p>
     </section>
+  );
+}
+
+/** A separate opt-in: reading the timer never implies changing it. */
+function LocalTimerControlToggle() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    const sync = () => { void localTimerControlAllowed().then(v => { if (mounted) setEnabled(v); }, () => { if (mounted) setEnabled(false); }); };
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && LOCAL_TIMER_CONTROL_KEY in changes) sync();
+    };
+    chrome.storage.onChanged.addListener(changed);
+    sync();
+    return () => { mounted = false; chrome.storage.onChanged.removeListener(changed); };
+  }, []);
+  return (
+    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+      <input type="checkbox" disabled={enabled === null} checked={enabled === true}
+        onChange={e => { void chrome.storage.local.set({ [LOCAL_TIMER_CONTROL_KEY]: e.target.checked }); }} />
+      <span>Also let those apps start, pause, resume or cancel a Pomodoro. They can’t cancel one with a task attached or unlogged task time.</span>
+    </label>
   );
 }
 

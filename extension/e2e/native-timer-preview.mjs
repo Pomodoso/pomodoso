@@ -74,8 +74,8 @@ try {
   assert.equal(status.timer.status, 'active');
   assert.equal(Object.hasOwn(status.timer, 'taskTitle'), false);
   const control = process.env.POMODOSO_E2E_TIMER_CONTROL === '1'; // build with VITE_MCP_TIMER_CONTROL=true too
-  // The preview rejects every change; the control build rejects a start that isn't from idle.
-  assert.equal((await rpc('start')).error, control ? 'state_changed' : 'unavailable');
+  // Without the separate change opt-in, every build rejects changes.
+  assert.equal((await rpc('start')).error, 'unavailable');
   // The real local MCP entry point, opted in, reads the same Chrome timer with no API running.
   const sdk = new URL('../../mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/', import.meta.url);
   const { Client } = await import(new URL('index.js', sdk).href);
@@ -95,6 +95,10 @@ try {
       };
       const chromeTimer = () => tab.js(`chrome.runtime.sendMessage({ type: 'timer.getState' }).then(r => r.data)`);
       const seeded = status.timer.session_id;
+      // Read permission alone never allows changes; the separate opt-in does.
+      assert.match((await call('stop_pomodoro', { session_id: seeded, expected_status: 'active' })).error, /not allowed/);
+      await tab.js(`chrome.storage.local.set({ pomodosoLocalTimerControl: true })`);
+      assert.equal((await rpc('start')).error, 'state_changed'); // not idle
       assert.equal((await call('stop_pomodoro', { session_id: seeded, expected_status: 'active' })).status, 'idle');
       const started = await call('start_pomodoro');
       assert.equal(started.status, 'active');

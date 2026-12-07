@@ -86,7 +86,15 @@ test('control applies only to the observed Pomodoro session, inside one queued o
     pause: async () => { calls.push('pause'); state = { ...state, status: 'paused', pomoPausedAt: 2 }; return state; },
     resume: async () => { calls.push('resume'); state = { ...state, status: 'active', pomoPausedAt: null }; return state; },
     stop: async () => { calls.push('stop'); state = { ...IDLE_TIMER_STATE }; return state; },
+    controlAllowed: async () => consent,
   };
+  let consent = false;
+  assert.deepEqual(await nativeTimerControlResponse({ ...request, op: 'start' }, actions), { version: 1, id, ok: false, error: 'unavailable' });
+  assert.equal(((await nativeTimerControlResponse({ ...request, op: 'status' }, actions)) as { ok: boolean }).ok, true);
+  consent = true;
+  assert.deepEqual(await nativeTimerControlResponse({ ...request, op: 'start' }, actions, () => false), { version: 1, id, ok: false, error: 'unavailable' });
+  assert.deepEqual(calls, []);
+  queued = 0;
   const send = (payload: object) => nativeTimerControlResponse({ ...request, ...payload }, actions);
   assert.equal(((await send({ op: 'start' })) as { ok: boolean }).ok, true);
   assert.deepEqual(await send({ op: 'start' }), { version: 1, id, ok: false, error: 'state_changed' });
@@ -96,12 +104,17 @@ test('control applies only to the observed Pomodoro session, inside one queued o
   assert.equal(((await send({ op: 'resume', session_id: session })) as { ok: boolean }).ok, true);
   state = { ...state, taskId: id };
   assert.deepEqual(await send({ op: 'stop', session_id: session, expected_status: 'active' }), { version: 1, id, ok: false, error: 'task_attached' });
-  state = { ...state, taskId: null };
+  state = { ...state, taskId: null, pendingSegment: { taskId: id, durationSeconds: 60, startedAt: '2026-12-06T10:00:00.000Z' } };
+  assert.deepEqual(await send({ op: 'stop', session_id: session, expected_status: 'active' }), { version: 1, id, ok: false, error: 'task_attached' });
+  state = { ...state, pendingSegment: null };
   const stopped = await send({ op: 'stop', session_id: session, expected_status: 'active' });
   assert.equal((stopped as { ok: boolean }).ok, true);
   assert.deepEqual(calls, ['start', 'pause', 'resume', 'stop']);
-  assert.equal(queued, 8);
+  assert.equal(queued, 9);
   assert.equal(await send({ op: 'start', task_id: id }), null);
+  // A failure after the change began may have half-applied it.
   assert.deepEqual(await nativeTimerControlResponse({ ...request, op: 'start' }, { ...actions, start: async () => { throw new Error('private'); } }),
+    { version: 1, id, ok: false, error: 'outcome_unknown' });
+  assert.deepEqual(await nativeTimerControlResponse({ ...request, op: 'start' }, { ...actions, read: async () => { throw new Error('private'); } }),
     { version: 1, id, ok: false, error: 'unavailable' });
 });
