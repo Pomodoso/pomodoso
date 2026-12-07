@@ -2227,7 +2227,13 @@ function TodayHabits({
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(habits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = historyReady ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pending = habits.filter(stays);
   const done = habits.filter(h => !stays(h));
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
@@ -5158,7 +5164,13 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(activeHabits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = ready ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
   // Habits not scheduled today stay in the list (they can still be logged),
