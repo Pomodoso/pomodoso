@@ -48,7 +48,7 @@ export default function Privacy() {
                   <tr>
                     <td className="py-2.5 pr-4">Google Calendar events (today)</td>
                     <td className="py-2.5 pr-4">Show today's meetings next to your tasks and let you log time against them</td>
-                    <td className="py-2.5 text-zinc-500">Read on your device; if you sign in and enable sync, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices</td>
+                    <td className="py-2.5 text-zinc-500">{`Read on your device; if you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}, the meeting's title, time and duration are stored on Pomodoso's backend to sync across your devices`}</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 pr-4">Active tab URL</td>
@@ -68,7 +68,7 @@ export default function Privacy() {
                   <tr>
                     <td className="py-2.5 pr-4">Active tab URL and title, when you add an entry to an app that asks for them</td>
                     <td className="py-2.5 pr-4">Pre-fill the entry (for example, a link in a reading list)</td>
-                    <td className="py-2.5 text-zinc-500">Stored locally as your entry; on Pomodoso's backend only if you enable sync</td>
+                    <td className="py-2.5 text-zinc-500">{`Stored locally as your entry; on Pomodoso's backend only if you enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''}`}</td>
                   </tr>
                 </tbody>
               </table>
@@ -100,7 +100,7 @@ export default function Privacy() {
               shipped inside the extension) and forwards the request to Google. The server only relays them: it
               does not store them, log them or use them for anything else, and it forwards them only to Google, to
               complete the sign-in or the renewal. Exported
-              backup files do not include them. If you sign in and enable sync, the derived meeting records (title,
+              backup files do not include them. {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} the derived meeting records (title,
               time, duration, and any time you log) are stored on Pomodoso's backend so they appear across your
               devices — the Google tokens and any other calendar data are not stored by us.
             </p>
@@ -152,16 +152,16 @@ export default function Privacy() {
             </p>
             <p className="mt-2">
               <strong className="text-zinc-300">Google user data is stored outside your device</strong>{' '}
-              only with optional cloud sync. (Separately, the extension's sign-in and hourly token renewal pass
+              {`only with optional cloud sync${MCP_LAUNCHED ? ' or when you connect an AI agent' : ''}.`} (Separately, the extension's sign-in and hourly token renewal pass
               through Pomodoso's server, which relays them to Google without storing or logging them; see Google
-              Calendar above.) If you sign in and enable sync, calendar-derived meeting records (each
+              Calendar above.) {`If you sign in and enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} calendar-derived meeting records (each
               event's title, start time, duration, and any time you log against it) are transmitted to and stored
               on Pomodoso's own backend so they appear across your devices. That backend and its database are
               hosted by <strong className="text-zinc-300">Railway</strong> (our infrastructure provider), which
               stores and serves this data solely on our behalf as a sub-processor and does not use it for its own
               purposes. The Google OAuth tokens are only relayed as described above, never stored. Your calendar list
               and any Google data beyond those derived meeting records are <strong className="text-zinc-300">never
-              transmitted to us or to anyone else</strong>. If you do not enable sync, no Google user data is stored
+              transmitted to us or to anyone else</strong>. {`If you do not enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} no Google user data is stored
               anywhere but your device.
             </p>
             <p className="mt-2">
@@ -233,7 +233,7 @@ export default function Privacy() {
             <ul className="list-disc pl-5 mt-2 space-y-2">
               <li>
                 <strong className="text-zinc-300">Your entries</strong> stay on your device. If you sign in and
-                enable sync, they are stored on Pomodoso's backend so they appear across your devices and in your
+                {`enable sync${MCP_LAUNCHED ? ' or connect an AI agent' : ''},`} they are stored on Pomodoso's backend so they appear across your devices and in your
                 dashboard. Apps can hold whatever you choose to enter, which may include sensitive information such
                 as health notes. App authors never receive your entries.
               </li>
