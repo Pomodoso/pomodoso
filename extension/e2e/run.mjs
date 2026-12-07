@@ -117,7 +117,9 @@ async function testChallengeDecision(browser) {
   const popup = await seedThenOpenPopup(browser, async tab => {
     await tab.clickButton('/Use template/');
     await sleep(4000);
-    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+    // Today left unlogged as well: a paused run's tick is locked, so it can't
+    // be done today, and Today folds done habits away (out of sight here).
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [0, 3], 21)`);
   });
   // Today first: the card is pinned there by default, and a broken run you can
   // only read is a dead end on the tab where you actually notice it.
@@ -218,7 +220,9 @@ async function testChallengeDecisionFromRow(browser) {
   let popup = await seedThenOpenPopup(browser, async tab => {
     await tab.clickButton('/Use template/');
     await sleep(4000);
-    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+    // Today left unlogged as well: a paused run's tick is locked, so it can't
+    // be done today, and Today folds done habits away (out of sight here).
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [0, 3], 21)`);
   });
 
   // Unpin through the pin itself rather than by writing storage — the storage
