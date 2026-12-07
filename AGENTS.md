@@ -76,7 +76,7 @@ pomodoso/
 
 3. **All IDs are client-generated UUIDs.** Never use database auto-increment IDs. This enables offline creation and conflict-free sync.
 
-4. **Soft delete via `deleted_at`.** Never `DELETE FROM` directly. Sync needs tombstones.
+4. **Soft delete via `deleted_at`.** Never `DELETE FROM` directly. Sync needs tombstones. Two exceptions, both hard deletes that also stop sync from expecting tombstones: account deletion (`routes/account.rs`), and retiring a Free account's agent-sync server copy (`mcp/ops/mirror-retention.md`), which deletes only rows with proven mirror provenance and bumps `sync_epoch` in the same transaction.
 
 5. **Every syncable entity has `created_at`, `updated_at`, `deleted_at` (nullable), `synced_at` (nullable).**
 

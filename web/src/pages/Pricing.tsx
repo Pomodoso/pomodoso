@@ -162,6 +162,7 @@ export default function Pricing() {
               <div><dt className="font-semibold text-white">Pro and Founder Lifetime</dt><dd>Unlimited MCP uses and multi-device sync.</dd></div>
             </dl>
             <p className="mt-3 text-sm text-neutral-400">Changes, reports and App computed values count towards the daily limit. Ordinary reads and work heartbeats don’t. <Link to="/mcp" className="text-orange-400 hover:underline">See how to connect</Link>.</p>
+            <p className="mt-2 text-sm text-neutral-400">On Free, the server copy exists only while an agent is connected. After you disconnect your last agent, your device has 30 days to download the final copy, and we delete the server copy 7 days after it confirms. If your device never confirms, we keep it. Pro and Founder Lifetime keep synced data for as long as you have an account.</p>
           </section>
         )}
         <p className="text-xs text-neutral-500 text-center">
