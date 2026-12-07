@@ -74,7 +74,19 @@ try {
   assert.equal(status.timer.status, 'active');
   assert.equal(Object.hasOwn(status.timer, 'taskTitle'), false);
   assert.equal((await rpc('start')).error, 'unavailable');
-  console.log('Real Chrome → Native Messaging host → Unix socket: timer status and mutation rejection passed');
+  // The real local MCP entry point, opted in, reads the same Chrome timer with no API running.
+  const sdk = new URL('../../mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/', import.meta.url);
+  const { Client } = await import(new URL('index.js', sdk).href);
+  const { StdioClientTransport } = await import(new URL('stdio.js', sdk).href);
+  const client = new Client({ name: 'chrome-native-status-fixture', version: '0.1.0' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath,
+      args: [fileURLToPath(new URL('../../mcp/dist/cli.cjs', import.meta.url)), '--local-timer-status'],
+      env: { HOME: home, POMODOSO_AGENT_TOKEN: `pmd_${'0'.repeat(64)}`, POMODOSO_API_URL: 'http://127.0.0.1:1' }, stderr: 'pipe' }));
+    const reply = await client.callTool({ name: 'timer_status', arguments: {} });
+    assert.deepEqual(reply.structuredContent, status.timer);
+  } finally { await client.close(); }
+  console.log('Real Chrome → native host → Unix socket → stdio MCP timer_status passed; mutations rejected');
 } finally {
   chrome?.close();
   await rm(home, { recursive: true, force: true });
