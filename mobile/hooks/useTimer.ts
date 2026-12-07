@@ -213,8 +213,9 @@ export function useTimer() {
         // Same retraction as stopSession: a session that ran its course
         // isn't running any more either, and other devices shouldn't keep
         // counting it up. Guarded on winning the write for the same reason
-        // the sound is.
-        void clearActiveTimer();
+        // the sound is. Breaks never announce, so they never retract: a break
+        // ending here mustn't wipe another device's live Pomodoro.
+        if (active.kind === 'focus') void clearActiveTimer();
         triggerSync();
       }
     }
@@ -700,13 +701,14 @@ export function useTimer() {
       // tracked/focus time in every downstream aggregation that computes
       // duration from (startedAt, endedAt).
       const endedAt = active.status === 'paused' && active.pausedAt ? active.pausedAt : nowIso();
-      db.update(pomodoroSession)
+      const stopped = db.update(pomodoroSession)
         .set({ status: 'interrupted', endedAt, notificationId: cancelled ? null : active.notificationId, updatedAt: nowIso() })
         .where(and(eq(pomodoroSession.id, active.id), inArray(pomodoroSession.status, ['active', 'paused'])))
         .run();
       // Retract the beacon: nothing is running here any more, and a stale one
-      // leaves other devices showing a timer that stopped.
-      void clearActiveTimer();
+      // leaves other devices showing a timer that stopped. Only when this
+      // write won, and only for a focus session (breaks never announce).
+      if (stopped.changes > 0 && active.kind === 'focus') void clearActiveTimer();
     } finally {
       isMutatingRef.current = false;
     }

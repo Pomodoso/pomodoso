@@ -366,6 +366,8 @@ async function handleAlarm(alarm: chrome.alarms.Alarm): Promise<void> {
     };
 
     await setTimerState(updated);
+    // A finished Pomodoro isn't running any more: withdraw it (as mobile does).
+    updateActiveTimerBeacon(updated);
     await chrome.alarms.clear('badge-tick');
     await timerAlarms.schedule('break-prompt-end', 3 / 60);
     await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 }); // update badge every 10s
@@ -807,6 +809,7 @@ async function completePomodoro(): Promise<TimerState> {
   };
 
   await setTimerState(updated);
+  updateActiveTimerBeacon(updated);
   await timerAlarms.schedule('break-prompt-end', 3 / 60);
   await chrome.alarms.create('badge-tick', { periodInMinutes: 1 / 6 });
   await sendToActiveTab({ type: 'breakPrompt.show', endsAt: promptEndsAt, pomosCount: newCount, pomosGoal: updated.pomosGoal });
