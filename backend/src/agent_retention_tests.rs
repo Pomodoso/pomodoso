@@ -203,7 +203,7 @@ async fn retire_free_agent_mirror_guards_and_erases() {
     sqlx::query("INSERT INTO agent (id, user_id, name, token_hash, scopes) VALUES ($1, $2, 'Still connected', $3, ARRAY['tasks:read'])")
         .bind(Uuid::new_v4())
         .bind(user)
-        .bind(vec![7u8; 32])
+        .bind(Uuid::new_v4().as_bytes().repeat(2))
         .execute(&pool)
         .await
         .unwrap();
