@@ -2,7 +2,6 @@
   "name": "@pomodoso/mcp",
   "mcpName": "io.github.Pomodoso/pomodoso",
   "version": "0.1.0",
-  "private": true,
   "description": "Connect MCP clients to your Pomodoso tasks, focus history and habits.",
   "repository": { "type": "git", "url": "git+https://github.com/Pomodoso/pomodoso.git", "directory": "mcp" },
   "files": ["dist/cli.cjs", "dist/native-timer-host.cjs"],

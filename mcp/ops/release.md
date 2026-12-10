@@ -1,6 +1,6 @@
 # Paired MCP release runbook
 
-The npm package remains `private` in development, and the release jobs do nothing unless the repository variable `MCP_RELEASE_ENABLED` is exactly `true`. Don't set it or create a release tag during staging. Shipping one transport by itself is not a release.
+The first release PR removes the npm package's `private` marker so it can be packed and published. Merging that PR does not publish to npm: the release jobs do nothing unless the repository variable `MCP_RELEASE_ENABLED` is exactly `true`, and automated npm uploads only run on matching tag pushes. Don't enable the variable or create a release tag during staging. Shipping one transport by itself is not a release.
 
 ## Staging the HTTP service
 
