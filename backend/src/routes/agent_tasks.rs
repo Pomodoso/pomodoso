@@ -77,6 +77,20 @@ fn require_write_revision(expected: DateTime<Utc>, current: DateTime<Utc>) -> Re
     Ok(())
 }
 
+/// Routes that historically accepted no revision can keep that contract
+/// for read-authorized grants, but write-only grants must have a receipt.
+fn require_optional_write_revision(
+    expected: Option<DateTime<Utc>>,
+    current: DateTime<Utc>,
+    can_read: bool,
+) -> Result<()> {
+    match expected {
+        Some(expected) => require_write_revision(expected, current),
+        None if !can_read => Err(AppError::BadRequest("expected_updated_at_required".into())),
+        None => Ok(()),
+    }
+}
+
 #[derive(Deserialize)]
 struct TaskQuery {
     workspace_id: Option<Uuid>,
@@ -344,6 +358,7 @@ async fn update_task(
 struct AddTaskNote {
     id: Uuid,
     content: String,
+    expected_updated_at: Option<DateTime<Utc>>,
 }
 
 async fn append_note(
@@ -365,6 +380,8 @@ async fn append_note(
     }
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let task = lock_task(&mut tx, agent.user_id, id).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    require_optional_write_revision(body.expected_updated_at, task.updated_at, can_read)?;
     let mut extra = task.extra;
     let fields = extra
         .as_object_mut()
@@ -384,9 +401,14 @@ async fn append_note(
         if existing["content"].as_str() != Some(content) {
             return Err(AppError::Conflict("note_id_already_used".into()));
         }
-        // Echo only the submitted fields and the write timestamp, never
-        // arbitrary keys from a saved note entry.
-        let note = json!({"id": body.id, "createdAt": existing["createdAt"], "content": content});
+        // Echo only the submitted fields and timestamps, never arbitrary
+        // data from a saved note entry. A write-only grant already proved
+        // it has this task revision, so the retry cannot refresh it.
+        let created = existing["createdAt"]
+            .as_str()
+            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+            .map(|stamp| stamp.to_utc());
+        let note = json!({"id": body.id, "createdAt": created, "content": content, "task_updated_at": task.updated_at});
         tx.commit().await?;
         return Ok(([(CACHE_CONTROL, "no-store")], Json(note)).into_response());
     }
@@ -402,10 +424,12 @@ async fn append_note(
     let created = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
         .fetch_one(&mut *tx)
         .await?;
-    let note = json!({"id": body.id, "createdAt": created, "content": content});
+    let mut note = json!({"id": body.id, "createdAt": created, "content": content});
     notes.push(note.clone());
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-    update_task_details(&mut tx, id, &task.title, &extra, legacy).await?;
+    let updated = update_task_details(&mut tx, id, &task.title, &extra, legacy).await?;
+    // Receipt metadata is not part of the synced note.
+    note["task_updated_at"] = json!(updated.updated_at);
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,

@@ -106,13 +106,7 @@ pub(super) async fn move_task(
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let task = lock_task(&mut tx, agent.user_id, id).await?;
     let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
-    match body.expected_updated_at {
-        Some(expected) => super::require_write_revision(expected, task.updated_at)?,
-        None if !can_read => {
-            return Err(AppError::BadRequest("expected_updated_at_required".into()))
-        }
-        None => {}
-    }
+    super::require_optional_write_revision(body.expected_updated_at, task.updated_at, can_read)?;
     if body.to != Placement::Backlog && matches!(task.status.as_str(), "done" | "cancelled") {
         let reason = if can_read {
             "task_already_resolved"

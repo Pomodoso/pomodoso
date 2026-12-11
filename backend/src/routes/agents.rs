@@ -2658,7 +2658,11 @@ mod tests {
             .json(&a)
             .await;
         replay.assert_status_ok();
-        replay.assert_json(&first.json::<serde_json::Value>());
+        let replay = replay.json::<serde_json::Value>();
+        let first = first.json::<serde_json::Value>();
+        for field in ["id", "content", "createdAt"] {
+            assert_eq!(replay[field], first[field]);
+        }
         let changed = json!({"id": a["id"], "content": "Not the first update"});
         server
             .post(&path)
@@ -2673,6 +2677,7 @@ mod tests {
         response.assert_status_ok();
         let updated = response.json::<serde_json::Value>();
         assert_eq!(updated["notes"], "");
+        assert_eq!(replay["task_updated_at"], updated["updated_at"]);
         assert_eq!(updated["extra"]["links"], json!(["https://example.com/"]));
         let entries = updated["extra"]["noteEntries"].as_array().unwrap();
         assert_eq!(entries.len(), 3);
@@ -3430,8 +3435,41 @@ mod tests {
             .json(&create)
             .await
             .assert_json(&created);
-        let mut revision = created["updated_at"].clone();
         let task_path = format!("/agent/v1/tasks/{id}");
+        let notes_path = format!("{task_path}/notes");
+        let note_id = Uuid::new_v4();
+        let mut note = json!({"id":note_id,"content":"Handoff"});
+        server
+            .post(&notes_path)
+            .add_header("authorization", &bearer)
+            .json(&note)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        note["expected_updated_at"] = created["updated_at"].clone();
+        let saved = server
+            .post(&notes_path)
+            .add_header("authorization", &bearer)
+            .json(&note)
+            .await;
+        saved.assert_status(StatusCode::CREATED);
+        let saved = saved.json::<Value>();
+        let mut revision = saved["task_updated_at"].clone();
+        assert!(revision.is_string());
+        assert_ne!(revision, created["updated_at"]);
+        server
+            .post(&notes_path)
+            .add_header("authorization", &bearer)
+            .json(&note)
+            .await
+            .assert_status(StatusCode::CONFLICT);
+        note["expected_updated_at"] = revision.clone();
+        let replay = server
+            .post(&notes_path)
+            .add_header("authorization", &bearer)
+            .json(&note)
+            .await;
+        replay.assert_status_ok();
+        replay.assert_json(&saved);
         server
             .post(&format!("{task_path}/placement"))
             .add_header("authorization", &bearer)

@@ -172,19 +172,19 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, input => call(api.request('POST', path('tasks'), input)));
 
   server.registerTool('update_task', {
-    description: 'Change the title or description using the exact updated_at from a recent get_task result. An empty description clears it.', annotations: write,
+    description: 'Change the title or description using the current revision from get_task or the latest write receipt. An empty description clears it.', annotations: write,
     inputSchema: { task_id: uuid, expected_updated_at: timestamp, title: z.string().trim().min(1).max(240).optional(), description: z.string().max(6000).optional() },
   }, ({ task_id, ...input }) => call(api.request('PATCH', path(`tasks/${task_id}`), input)));
 
   server.registerTool('set_task_status', {
-    description: 'Change a task to one visible built-in status OR one custom status_id. Get the current task revision first.', annotations: write,
+    description: 'Change a task to one visible built-in status OR one custom status_id. Use the current revision from get_task or the latest write receipt.', annotations: write,
     inputSchema: z.object({ task_id: uuid, expected_updated_at: timestamp, status: status.optional(), status_id: z.string().min(1).max(240).optional() })
       .refine(input => (input.status !== undefined) !== (input.status_id !== undefined), 'Specify status or status_id, not both.'),
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/status`), input)));
 
   server.registerTool('add_task_note', {
-    description: 'Append a note without editing earlier notes. Generate a UUID for id and reuse it for a retry.', annotations: write,
-    inputSchema: { task_id: uuid, id: uuid, content: z.string().trim().min(1).max(6000) },
+    description: 'Append a note without editing earlier notes. Generate a UUID for id and reuse it for a retry. Write-only connections must pass the current task revision. The receipt includes task_updated_at for the next write.', annotations: write,
+    inputSchema: { task_id: uuid, id: uuid, content: z.string().trim().min(1).max(6000), expected_updated_at: timestamp.optional() },
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/notes`), input)));
 
   server.registerTool('move_task', {
@@ -193,7 +193,7 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/placement`), input)));
 
   server.registerTool('schedule_task', {
-    description: 'Schedule an existing task for a calendar day, or clear its schedule with null. Get the current task revision first.', annotations: write,
+    description: 'Schedule an existing task for a calendar day, or clear its schedule with null. Use the current revision from get_task or the latest write receipt.', annotations: write,
     inputSchema: { task_id: uuid, expected_updated_at: timestamp, date: z.iso.date().nullable() },
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/schedule`), input)));
 
@@ -220,7 +220,7 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   })));
 
   server.registerTool('delete_task', {
-    description: 'Soft-delete one task without removing child tasks or focus history. Use the exact updated_at from a recent get_task result.',
+    description: 'Soft-delete one task without removing child tasks or focus history. Use the current revision from get_task or the latest write receipt.',
     annotations: destructive,
     inputSchema: { task_id: uuid, expected_updated_at: timestamp },
   }, ({ task_id, expected_updated_at }) => call(api.request('DELETE', path(`tasks/${task_id}`, { expected_updated_at }))));
