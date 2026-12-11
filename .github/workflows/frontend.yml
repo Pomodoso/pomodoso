@@ -13,6 +13,9 @@ jobs:
       VITE_API_URL: https://api.pomodoso.com
       VITE_SUPABASE_URL: https://placeholder.supabase.co
       VITE_SUPABASE_ANON_KEY: placeholder
+      # MCP is public (agentic landing, /mcp guide). Must match Vercel's
+      # VITE_MCP_LAUNCHED: the sitemap dates are hashed from the built pages.
+      VITE_MCP_LAUNCHED: 'true'
 
     steps:
       - uses: actions/checkout@v4
