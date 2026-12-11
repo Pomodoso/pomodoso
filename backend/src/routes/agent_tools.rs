@@ -1,7 +1,7 @@
 //! Authorization and quota for data-bearing agent tools. Use one transaction
 //! for the account lock, grant recheck, and mutation/usage charge. In particular
 //! no write can slip through after the last-agent revoke starts its final drain.
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -149,12 +149,30 @@ pub(super) async fn remember_timezone(
 /// habits and a later timezone change can't move the reset. A new window
 /// never reopens a date already counted: after a move to a zone behind, it
 /// runs to the end of the next date instead of closing within the hour.
-/// One instant (`now()`, the transaction's) decides everything, and the
+/// One instant decides everything: the clock read here, once, after the
+/// caller's account lock (charges run at the end of the write), and the
 /// upsert's row lock serializes concurrent charges.
+///
+/// Known edge: where DST repeats midnight (e.g. Atlantic/Azores in October),
+/// Postgres resolves that local midnight to the later one, so that night the
+/// allowance renews an hour late.
 pub(super) async fn charge(
     conn: &mut PgConnection,
     user: Uuid,
     daily_limit: Option<i32>,
+) -> Result<()> {
+    let at: DateTime<Utc> = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
+        .fetch_one(&mut *conn)
+        .await?;
+    charge_at(conn, user, daily_limit, at).await
+}
+
+/// `charge` at a given instant (tests pin it).
+pub(super) async fn charge_at(
+    conn: &mut PgConnection,
+    user: Uuid,
+    daily_limit: Option<i32>,
+    at: DateTime<Utc>,
 ) -> Result<()> {
     let Some(limit) = daily_limit else {
         return Ok(());
@@ -168,19 +186,20 @@ pub(super) async fn charge(
     let result = sqlx::query!(
         r#"INSERT INTO agent_daily_usage AS u (user_id, day, used, resets_at)
            SELECT $1, today, 1, ((today + 1)::timestamp AT TIME ZONE $3)
-           FROM (SELECT (now() AT TIME ZONE $3)::date AS today) t
+           FROM (SELECT ($4::timestamptz AT TIME ZONE $3)::date AS today) t
            ON CONFLICT (user_id) DO UPDATE SET
-              used = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+              used = CASE WHEN $4 >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
                           THEN 1 ELSE u.used + 1 END,
-              day = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+              day = CASE WHEN $4 >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
                          THEN GREATEST(EXCLUDED.day, u.day + 1) ELSE u.day END,
-              resets_at = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+              resets_at = CASE WHEN $4 >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
                                THEN (GREATEST(EXCLUDED.day, u.day + 1) + 1)::timestamp AT TIME ZONE $3
                                ELSE COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') END
-           WHERE now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') OR u.used < $2"#,
+           WHERE $4 >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') OR u.used < $2"#,
         user,
         limit,
         zone,
+        at,
     )
     .execute(conn)
     .await?;

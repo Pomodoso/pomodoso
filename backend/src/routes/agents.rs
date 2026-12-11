@@ -1104,6 +1104,11 @@ mod tests {
     async fn check_local_day_allowance(pool: &sqlx::PgPool, user: Uuid) {
         let mut tx = pool.begin().await.unwrap();
         let conn: &mut sqlx::PgConnection = &mut tx;
+        // The instant every charge here is made at: the transaction's now().
+        let at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT now()")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
         for sql in [
             "DELETE FROM agent_daily_usage WHERE user_id = $1",
             "DELETE FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
@@ -1154,11 +1159,17 @@ mod tests {
             .unwrap();
 
         // A window ends at the next local midnight (UTC-11 here).
-        agent_tools::charge(conn, user, Some(2)).await.unwrap();
+        agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
         assert!(truth("SELECT resets_at = (((now() AT TIME ZONE 'Pacific/Pago_Pago')::date + 1)::timestamp AT TIME ZONE 'Pacific/Pago_Pago') FROM agent_daily_usage WHERE user_id = $1")
             .fetch_one(&mut *conn).await.unwrap());
-        agent_tools::charge(conn, user, Some(2)).await.unwrap();
-        assert!(agent_tools::charge(conn, user, Some(2)).await.is_err());
+        agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
+        assert!(agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .is_err());
 
         // Moving to a zone already in tomorrow (UTC+14), or back again, keeps
         // the window: no early reset.
@@ -1169,14 +1180,18 @@ mod tests {
                 .execute(&mut *conn)
                 .await
                 .unwrap();
-            assert!(agent_tools::charge(conn, user, Some(2)).await.is_err());
+            assert!(agent_tools::charge_at(conn, user, Some(2), at)
+                .await
+                .is_err());
         }
         assert_eq!(usage_window(conn, user).await, (2, true));
 
         // Once the reset passes, a new window opens with one call counted.
         run("UPDATE agent_daily_usage SET resets_at = now() - interval '1 second' WHERE user_id = $1")
             .execute(&mut *conn).await.unwrap();
-        agent_tools::charge(conn, user, Some(2)).await.unwrap();
+        agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
         assert_eq!(usage_window(conn, user).await, (1, true));
 
         // A window that closed on a date the zone hasn't left yet (a move to
@@ -1184,7 +1199,9 @@ mod tests {
         // end of the next one.
         run("UPDATE agent_daily_usage SET day = (now() AT TIME ZONE 'Pacific/Pago_Pago')::date, resets_at = now() - interval '1 second' WHERE user_id = $1")
             .execute(&mut *conn).await.unwrap();
-        agent_tools::charge(conn, user, Some(2)).await.unwrap();
+        agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
         assert!(truth("SELECT day = (now() AT TIME ZONE 'Pacific/Pago_Pago')::date + 1
                          AND resets_at = (((now() AT TIME ZONE 'Pacific/Pago_Pago')::date + 2)::timestamp AT TIME ZONE 'Pacific/Pago_Pago')
                        FROM agent_daily_usage WHERE user_id = $1")
@@ -1193,10 +1210,14 @@ mod tests {
         // A row the previous release wrote (no resets_at) is its UTC day.
         run("UPDATE agent_daily_usage SET day = (now() AT TIME ZONE 'UTC')::date, used = 2, resets_at = NULL WHERE user_id = $1")
             .execute(&mut *conn).await.unwrap();
-        assert!(agent_tools::charge(conn, user, Some(2)).await.is_err());
+        assert!(agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .is_err());
         run("UPDATE agent_daily_usage SET day = (now() AT TIME ZONE 'UTC')::date - 1, resets_at = NULL WHERE user_id = $1")
             .execute(&mut *conn).await.unwrap();
-        agent_tools::charge(conn, user, Some(2)).await.unwrap();
+        agent_tools::charge_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
         assert_eq!(usage_window(conn, user).await, (1, true));
 
         tx.rollback().await.unwrap();
