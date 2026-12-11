@@ -1160,8 +1160,9 @@ mod tests {
     /// The daily allowance follows the account's midnight, learns the
     /// timezone from the approving browser without touching synced settings,
     /// keeps each window's reset fixed whatever the timezone does, and never
-    /// reopens a counted date. Runs in one transaction, so `now()` (what
-    /// `charge` reads) is a single instant and the test can't cross a midnight.
+    /// reopens a counted date. Charges and usage reads are pinned to the
+    /// transaction's `now()` via `charge_at`/`usage_at`, so the test can't
+    /// cross a midnight.
     async fn check_local_day_allowance(pool: &sqlx::PgPool, user: Uuid) {
         let mut tx = pool.begin().await.unwrap();
         let conn: &mut sqlx::PgConnection = &mut tx;
@@ -1894,11 +1895,10 @@ mod tests {
             .await
             .assert_same_receipt(&daily.json::<Value>());
         let values = format!("/agent/v1/apps/{installation}/values?keys=book_count");
-        server
-            .get(&values)
-            .add_header("authorization", token)
-            .await
-            .assert_json(&json!({"app_id":installation,"values":{"book_count":1}}));
+        let computed = server.get(&values).add_header("authorization", token).await;
+        computed.assert_same_receipt(&json!({"app_id":installation,"values":{"book_count":1}}));
+        // Metered: the evaluation reports the day's usage.
+        assert!(computed.json::<Value>()["usage"]["used"].is_number());
         let daily_report = format!("/agent/v1/reports/daily?date=2026-03-05&app_id={installation}");
         let weekly_report =
             format!("/agent/v1/reports/weekly?date=2026-03-05&app_id={installation}");
@@ -1944,7 +1944,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&remove)
             .await
-            .assert_json(&json!({"deleted_count":2}));
+            .assert_same_receipt(&json!({"deleted_count":2}));
         server
             .post(&path)
             .add_header("authorization", token)
