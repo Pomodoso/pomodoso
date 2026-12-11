@@ -161,6 +161,14 @@ pub(super) async fn charge(
     user: Uuid,
     daily_limit: Option<i32>,
 ) -> Result<()> {
+    // No limit (Pro) or none left: decided without the clock.
+    match daily_limit {
+        None => return Ok(()),
+        Some(limit) if limit <= 0 => {
+            return Err(AppError::TooManyRequests("agent_daily_limit".into()))
+        }
+        Some(_) => {}
+    }
     let at: DateTime<Utc> = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
         .fetch_one(&mut *conn)
         .await?;
