@@ -27,7 +27,7 @@ import { PRESET_UNIT_NAMES, UnitPicker } from './UnitPicker';
 import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
-import { marked } from 'marked';
+import { renderTaskMarkdown } from '../render-markdown';
 import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import {
@@ -53,7 +53,7 @@ import {
   type HabitIconKind,
   type MeetingTrackMode,
 } from '../db';
-import { triggerSync } from '../syncEngine';
+import { triggerSync, type SyncStatus } from '../syncEngine';
 import { INSTALL_REQUEST_KEY, INSTALL_REQUEST_TTL_MS, isPluginSlug, type InstallRequest } from '../installRequest';
 import { useTaskStatusConfig } from './useTaskStatusConfig';
 import { formatRecurrenceLabel } from '../recurrence';
@@ -63,8 +63,6 @@ const AppsTab = lazy(() => import('./apps/AppsTab').then((m) => ({ default: m.Ap
 const TodayApps = lazy(() => import('./apps/TodayApps').then((m) => ({ default: m.TodayApps })));
 const UpdatesWatcher = lazy(() => import('./apps/UpdatesWatcher').then((m) => ({ default: m.UpdatesWatcher })));
 const PluginPrompts = lazy(() => import('./apps/PluginPrompts').then((m) => ({ default: m.PluginPrompts })));
-
-marked.use({ breaks: true });
 
 export type Tab = 'today' | 'habits' | 'tasks' | 'schedule' | 'apps';
 
@@ -115,7 +113,8 @@ interface HomeStateProps {
   onSignOut: () => void;
   onSyncNow?: (() => void) | undefined;
   isSignedIn: boolean;
-  syncStatus: 'disconnected' | 'connected' | 'syncing' | 'offline' | 'error';
+  syncStatus: SyncStatus;
+  onUseThisDevice?: (() => void) | undefined;
   selectedText: string | null;
   onCreateFromText: (text: string) => void;
   onAddTextToNotes: (text: string) => void;
@@ -272,7 +271,7 @@ export function HomeState({
   onUpdateTaskStatus, onAddToBacklog, onLinkToTask, onOpenSettings, onOpenCalendarSettings, onOpenAccount, onSignOut, onSyncNow,
   currentUrl, currentTitle, urlMatchesRule, onAddDetectionRule,
   selectedText, onCreateFromText, onAddTextToNotes, onCreateTask, onCreateFollowup, onReorderToday, onReorderBacklog,
-  weekStart, workDays, activeTab, onSetActiveTab: setActiveTab, isSignedIn, syncStatus,
+  weekStart, workDays, activeTab, onSetActiveTab: setActiveTab, isSignedIn, syncStatus, onUseThisDevice,
 }: HomeStateProps) {
   const projectById = (id: string | null) => id ? projects.find(p => p.id === id) : undefined;
   const filterChipStyle = (active: boolean): React.CSSProperties => ({
@@ -962,6 +961,8 @@ export function HomeState({
                         {syncStatus === 'syncing' ? 'Syncing…'
                           : syncStatus === 'offline' ? 'Offline — changes saved on this device'
                           : syncStatus === 'error' ? 'Sync paused — will retry automatically'
+                          : syncStatus === 'device_limit' ? 'Agent sync is on another device — changes stay here'
+                          : syncStatus === 'agent_sync_draining' ? 'Only the other device can download the last agent changes'
                           : 'Connected'}
                       </span>
                     </div>
@@ -969,6 +970,9 @@ export function HomeState({
                     <MenuRow icon="◉" label="Sign in to sync" onClick={() => { setShowMenu(false); onOpenAccount(); }} />
                   )}
                   <div style={{ height: 1, background: 'var(--color-border)', margin: '2px 0' }} />
+                  {syncStatus === 'device_limit' && onUseThisDevice && (
+                    <MenuRow icon="↺" label="Use this device instead" onClick={() => { setShowMenu(false); onUseThisDevice(); }} />
+                  )}
                   {onSyncNow && (
                     <MenuRow icon="↺" label={syncStatus === 'syncing' ? 'Syncing…' : 'Sync now'} onClick={() => { setShowMenu(false); onSyncNow(); }} />
                   )}
@@ -1718,6 +1722,7 @@ export function HomeState({
                   today={today}
                   streak={habitStreak}
                   ready={habitDataReady}
+                  historyReady={habitHistoryReady}
                   runningHabitId={habitTimer.habitId}
                   challengeViews={challengeViews}
                   achievements={achievements}
@@ -2223,7 +2228,13 @@ function TodayHabits({
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(habits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = historyReady ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pending = habits.filter(stays);
   const done = habits.filter(h => !stays(h));
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_today_habits_done_open', false);
@@ -3467,8 +3478,8 @@ function MeetingDetailState({
     (!p.endDate || p.endDate >= today) &&
     (!p.workspaceId || !meeting.workspaceId || p.workspaceId === meeting.workspaceId)
   );
-  const previewHtml = marked.parse(notes || '_No notes yet._') as string;
-  const descPreviewHtml = marked.parse(description || '_No description yet._') as string;
+  const previewHtml = renderTaskMarkdown(notes || '_No notes yet._');
+  const descPreviewHtml = renderTaskMarkdown(description || '_No description yet._');
 
   // Imported meetings take their title and description from Google, and
   // every calendar refresh rewrites them (calendarSync.ts), so an edit here
@@ -5121,11 +5132,13 @@ interface HabitsContentProps {
   streak: number;
   /** The day's data has loaded (useSettlingDone). */
   ready: boolean;
+  /** Full history has loaded: before that, every run looks paused. */
+  historyReady: boolean;
   /** A habit whose clock runs stays in the list: its stop button is on its row. */
   runningHabitId: string | null;
 }
 
-function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today, streak, ready, runningHabitId }: HabitsContentProps) {
+function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStart, timezone, onCounterChange, onToggle, onToggleShowInToday, onAddHabit, onEditHabit, onDeleteHabit, onArchiveHabit, onReorder, showChallengesInToday, onToggleShowChallengesInToday, streaks, challengeViews, challengeActions, achievements, dayRules, logOf, today, streak, ready, historyReady, runningHabitId }: HabitsContentProps) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const dragGuard = useDragResizeGuard();
   const [doneOpen, setDoneOpen] = useLocalStorage<boolean>('pom_habits_done_open', true);
@@ -5154,7 +5167,13 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
   // The running habit isn't counted met here: stopping its clock past the goal
   // then reads as a fresh tick and gets the same pause before it moves.
   const settling = useSettlingDone(activeHabits.filter(h => isMet(h) && h.id !== runningHabitId).map(h => h.id), ready);
-  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId;
+  // A run waiting on a decision stays in view even if today got logged some
+  // other way (sync, import, a habit clock): its row is where the decision is.
+  const awaitsDecision = (h: HabitDef) => {
+    const run = historyReady ? challengeViews.get(h.id) : undefined;
+    return run ? challengeNeedsDecision(run.progress) : false;
+  };
+  const stays = (h: HabitDef) => !isMet(h) || settling.has(h.id) || h.id === runningHabitId || awaitsDecision(h);
   const pendingHabits = activeHabits.filter(stays);
   const doneHabits = activeHabits.filter(h => !stays(h));
   // Habits not scheduled today stay in the list (they can still be logged),
@@ -5230,7 +5249,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
                   <SortableHabitCard key={habit.id} id={habit.id}>
                     <HabitRow
                       habit={habit}
-                      paused={run ? challengeNeedsDecision(run.progress) : false}
+                      paused={run && historyReady ? challengeNeedsDecision(run.progress) : false}
                       count={habitCounters[habit.id] ?? 0}
                       checked={habitDone[habit.id] ?? false}
                       isDone={isDone}
@@ -5258,7 +5277,7 @@ function HabitsContent({ habits, habitCounters, habitDone, showInToday, weekStar
               key={habit.id}
               habit={habit}
               dimmed
-              paused={run ? challengeNeedsDecision(run.progress) : false}
+              paused={run && historyReady ? challengeNeedsDecision(run.progress) : false}
               count={habitCounters[habit.id] ?? 0}
               checked={habitDone[habit.id] ?? false}
               isDone

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE task_order SET priority_ids = $2, today_ids = $3, synced_at = clock_timestamp() WHERE workspace_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d51cac917976fe338466a47f523281922decd90c530364f87b5792a58721e32"
+}

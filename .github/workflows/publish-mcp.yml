@@ -1,0 +1,64 @@
+name: Mirror public MCP install files
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mcp/public/**
+      - mcp/package.json
+      - mcp/ops/check-release.mjs
+      - shared/plugin/skill/pomodoso-plugin/**
+      - .github/workflows/publish-mcp.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-public-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main' && vars.MCP_RELEASE_ENABLED == 'true'
+    environment: mcp-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require the matching published package and remote endpoint
+        run: |
+          node mcp/ops/check-release.mjs
+          version=$(node -p 'const p=require("./mcp/package.json"); if(p.private) process.exit(1); p.version')
+          curl --silent --show-error --fail --max-time 15 "https://registry.npmjs.org/@pomodoso%2fmcp/$version" > /dev/null
+          curl --silent --show-error --fail --max-time 15 https://mcp.pomodoso.com/.well-known/oauth-protected-resource/mcp |
+            jq -e '.resource == "https://mcp.pomodoso.com/mcp"' > /dev/null
+
+      - name: Check out mirror with a repo-scoped token
+        uses: actions/checkout@v4
+        with:
+          repository: Pomodoso/pomodoso-mcp
+          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          path: mirror
+
+      - name: Sync the install files and both skills
+        run: |
+          cp -R mcp/public/. mirror/
+          mkdir -p mirror/skills/pomodoso-plugin
+          cp shared/plugin/skill/pomodoso-plugin/SKILL.md mirror/skills/pomodoso-plugin/SKILL.md
+
+      - name: Commit only owned mirror files
+        working-directory: mirror
+        run: |
+          git config user.name 'Pomodoso MCP mirror'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -- README.md server.json .mcp.json .claude-plugin/ skills/pomodoso/ skills/pomodoso-plugin/
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync Pomodoso MCP from ${GITHUB_SHA:0:12}"
+            git push
+          fi

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TimerMode, TicketRef, TimerStartPayload, TimerAttachPayload, SoundSettings, TimerSettings } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applyStatusPlacement, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applyStatusPlacement, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
 import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
@@ -15,12 +15,12 @@ import { SyncChoiceDialog } from './SyncChoiceDialog';
 import { NotePickerState } from './NotePickerState';
 import {
   db, now, localDate, migrateFromChromeStorageIfNeeded,
-  type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow,
+  type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow, type TimeLogEntry,
 } from '../db';
 import { syncAllConnectedWorkspaces } from '../calendarSync';
 import { detectTicketFromRules } from '../ticketRules';
 import { taskMatchesTicket, urlsMatch } from '../urlMatch';
-import { syncAll, initSync, clearSync, triggerSync, syncNow, pushActiveTimer, clearActiveTimer } from '../syncEngine';
+import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
 import { activeOccurrence } from '../recurrence';
@@ -347,9 +347,10 @@ function AppContent() {
   // Sync is user-global: every workspace and its data syncs, regardless of which
   // workspace is active in the UI (including the "All" view).
   const API_URL = import.meta.env.VITE_API_URL as string | undefined;
-  const [syncStatus, setSyncStatus] = useState<'disconnected' | 'connected' | 'syncing' | 'offline' | 'error'>('disconnected');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('disconnected');
 
-  const canSync = Boolean(auth.session && auth.entitlements.features.sync && API_URL);
+  const syncMode = syncModeFor(auth.entitlements.features);
+  const canSync = Boolean(auth.session && syncMode !== 'off' && API_URL);
   // Paid users (any plan with sync) don't see the Ko-fi tip jar.
   const isPro = auth.entitlements.features.sync;
 
@@ -362,20 +363,11 @@ function AppContent() {
     if (!canSync) { setSyncStatus('connected'); clearPendingSyncChoice(); return; }
     if (typeof navigator !== 'undefined' && !navigator.onLine) { setSyncStatus('offline'); }
 
-    initSync(auth.session.access_token, API_URL!, auth.session.user.id, setSyncStatus);
-
-    // Initial sync on login / popup open
-    setSyncStatus('syncing');
-    void syncAll(auth.session.access_token, API_URL!, auth.session.user.id)
-      .then(() => setSyncStatus('connected'))
-      .catch((err) => {
-        console.warn('[sync]', err);
-        const offline = (typeof navigator !== 'undefined' && !navigator.onLine) || err instanceof TypeError;
-        setSyncStatus(offline ? 'offline' : 'error');
-      });
+    initSync(auth.session.access_token, API_URL!, auth.session.user.id, syncMode, setSyncStatus);
+    syncNow();
 
     return () => clearSync();
-  }, [auth.session?.access_token, canSync]);
+  }, [auth.session?.access_token, canSync, syncMode]);
 
   // Live offline/online transitions while the popup is open
   useEffect(() => {
@@ -850,6 +842,29 @@ function AppContent() {
   }, []);
 
   // ── Time logging ───────────────────────────────────────────────────────────
+
+  const addManualTime = useCallback(async (taskId: string, entry: TimeLogEntry) => {
+    await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(taskId);
+      if (!task || task.deletedAt) return;
+      await db.tasks.update(taskId, { timeLogs: [...(task.timeLogs ?? []), entry], updatedAt: now() });
+    });
+    triggerSync();
+  }, []);
+
+  const deleteTimeEntry = useCallback(async (taskId: string, entryId: string) => {
+    const changed = await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(taskId);
+      if (!task || task.deletedAt || !task.timeLogs?.some(log => log.id === entryId)) return false;
+      const deletes = task.deletedTimeLogs ?? [];
+      await db.tasks.update(taskId, {
+        timeLogs: task.timeLogs.filter(log => log.id !== entryId),
+        deletedTimeLogs: deletes.some(log => log.id === entryId) ? deletes : [...deletes, { id: entryId, deletedAt: now() }],
+      });
+      return true;
+    });
+    if (changed) triggerSync();
+  }, []);
   const logTimeSegment = useCallback(async (taskId: string, durationSeconds: number, startedAt: string) => {
     if (durationSeconds <= 0) return;
     await db.transaction('rw', db.tasks, async () => {
@@ -916,8 +931,8 @@ function AppContent() {
         }
       }
     }
+    // The worker updates the live-timer beacon inside the timer queue.
     await stop();
-    void clearActiveTimer();
     triggerSync();
   }, [timerState, stop, allTasks, markRecurringDoneToday, taskStatusConfig]);
 
@@ -937,13 +952,6 @@ function AppContent() {
     await start(payload);
     if (payload.mode === 'pomodoro') playSound('focus-start', soundSettings);
     if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' });
-    void pushActiveTimer(
-      new Date().toISOString(),
-      payload.mode,
-      payload.taskId,
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
-      payload.mode === 'pomodoro' ? timerSettings.focusSeconds : null,
-    );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerState, start, soundSettings, updateTask, timerSettings]);
 
@@ -954,7 +962,6 @@ function AppContent() {
 
   const handleCancelTimer = useCallback(async () => {
     await stop();
-    void clearActiveTimer();
   }, [stop]);
 
   // ── Project mutations ──────────────────────────────────────────────────────
@@ -1263,11 +1270,12 @@ function AppContent() {
   }
 
   if (selectedTask) {
+    const liveTask = allTasks[selectedTask.id];
     return (
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
-          task={selectedTask}
+          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs } : selectedTask}
           projects={projects}
           workspaces={workspaces}
           activeWsId={activeWsId}
@@ -1281,6 +1289,8 @@ function AppContent() {
           onAddToPriorities={() => { void addToPriorities(selectedTask); setSelectedTask(null); }}
           onAddToTasks={() => { void addToTasks(selectedTask); setSelectedTask(null); }}
           onUpdateTask={(updates) => void updateTask(selectedTask.id, updates)}
+          onAddTime={(entry) => addManualTime(selectedTask.id, entry)}
+          onDeleteTime={(id) => deleteTimeEntry(selectedTask.id, id)}
           onSchedule={(date) => void scheduleTask(selectedTask, date)}
           onAddProject={(p) => void addProject(p)}
           onUpdateProject={(id, updates) => void updateProject(id, updates)}
@@ -1347,6 +1357,14 @@ function AppContent() {
         onSyncNow={canSync ? syncNow : undefined}
         isSignedIn={Boolean(auth.session)}
         syncStatus={syncStatus}
+        onUseThisDevice={syncMode === 'agent' ? () => {
+          if (!window.confirm('Sync with this browser instead? The previous device will keep its local data, but its future changes won’t sync.')) return;
+          void useThisDeviceForAgentSync().catch((err: unknown) => window.alert(
+            err instanceof Error && err.message === 'device_switch_limit'
+              ? 'You can switch the agent sync device once every 24 hours.'
+              : 'Unable to switch the agent sync device. Your local data hasn’t changed.',
+          ));
+        } : undefined}
         selectedText={selectedText}
         onCreateFromText={(text) => void createFromText(text)}
         onAddTextToNotes={(text) => setAddingNoteText(text)}

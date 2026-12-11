@@ -2,6 +2,8 @@
 
 ## v1.4.5 (In progress)
 
+- **Apps 0.4:** add plain-text collection and field descriptions to explain what to enter. Forms and connected agents can read them; they never run actions.
+
 ### Calendar
 
 - **Safer Google Calendar sign-in** — Pomodoso's Google key no longer ships inside the extension; signing in and staying signed in to Calendar now goes through Pomodoso's server, which keeps nothing. Nothing changes for you: Calendar stays connected after the update.

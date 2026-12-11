@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { TimerMode, DetectionRule, SoundSettings, TimerSettings, RecurrenceRule } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, habitLogId } from '@pomodoso/types';
 import type { PluginManifest } from '@pomodoso/types/plugins';
 export type { RecurrenceRule };
 
@@ -58,6 +58,9 @@ export interface TaskRow extends SyncMeta {
   notes?: string;        // legacy — superseded by noteEntries
   noteEntries?: NoteEntry[];
   timeLogs?: TimeLogEntry[] | undefined;
+  // Kept out of visible logs and reports. Retained for stale pulls, backups
+  // and a full reupload after the server mirror changes epoch.
+  deletedTimeLogs?: { id: string; deletedAt: string; syncedAt?: string }[] | undefined;
   parentId?: string | null;
   recurrence?: RecurrenceRule;    // rule that makes this task repeat
   completedDates?: string[];      // YYYY-MM-DD list of days this recurring task was completed
@@ -624,17 +627,7 @@ export async function normalizeHabits(): Promise<boolean> {
   return changed;
 }
 
-// Deterministic UUID for a habit log, unique per (habit, date). The server's
-// habit_log PK is `id`, so each (habit, date) MUST get a distinct id — the old
-// generator truncated the date off, giving every day of a habit the same id,
-// which collided on insert so only one day per habit could ever sync.
-export function habitLogId(habitId: string, date: string): string {
-  const h = habitId.replace(/-/g, '');   // 32 hex chars of the habit UUID
-  const dd = date.replace(/-/g, '');     // 8 digits, e.g. 20260619
-  // 24 chars of the habit + the date → the date lands in the last segment.
-  const p = (h.substring(0, 24) + dd).padEnd(32, '0').substring(0, 32);
-  return `${p.substring(0, 8)}-${p.substring(8, 12)}-5${p.substring(13, 16)}-8${p.substring(17, 20)}-${p.substring(20, 32)}`;
-}
+export { habitLogId };
 
 // ─── Habit sanitation ──────────────────────────────────────────────────────────
 // Used by both the v11 upgrade (existing local data) and backup import. Brings

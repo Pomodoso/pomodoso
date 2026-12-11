@@ -220,6 +220,15 @@ export default function DocsPage() {
           <p style={muted}>
             Each collection has <code>fields</code>. Every field needs a <code>key</code> and a <code>type</code>; <code>label</code> is what the form shows (the key, humanized, by default). Fields are required unless you add <code>optional: true</code> or give them a <code>default</code>. Every record also has built-in fields you can sort and filter by without declaring them: <code>created_at</code>, <code>updated_at</code>, plus <code>occurred_at</code> on events and <code>day</code> on dailies. On an item, <code>title_field</code> says which field names the record. Forms for events also ask <b>When</b> (now by default), so one you forgot can be logged at the time it happened.
           </p>
+          <p style={muted}>Since Apps 0.4, add an optional <code>description</code> to a collection or field to explain its meaning in forms and to connected agents. Use one plain-text line (1–240 characters). Descriptions are author-provided context, not executable instructions or permissions.</p>
+          <pre style={muted}><code>{`collections:
+  - key: reading_sessions
+    kind: event
+    description: One entry per reading session.
+    fields:
+      - key: pages
+        type: number
+        description: Pages read in this session, not a running total.`}</code></pre>
           <Table head={['Field type', 'What it holds']} rows={FIELD_TYPES.map((t) => [t, FIELD_DOCS[t]])} />
           <p style={muted}>
             Select options are written as plain keys (<code>[water, tea, coffee]</code>, shown humanized) or as <code>{'{ value, label, color }'}</code> when you want a different label or a color (<code>"#2D8A7A"</code>) for boards and the year grid.

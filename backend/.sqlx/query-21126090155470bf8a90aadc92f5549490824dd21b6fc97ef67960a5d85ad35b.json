@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, scopes, created_at, last_used_at,\n                  CASE WHEN oauth_client_id IS NULL THEN 'stdio' ELSE 'oauth' END AS \"transport!\",\n                  (revoked_at IS NOT NULL) AS \"provider_revocation_pending!\"\n           FROM agent WHERE user_id = $1 AND (revoked_at IS NULL OR\n             ($2 AND oauth_client_id IS NOT NULL AND oauth_provider_revoked_at IS NULL))\n           ORDER BY created_at DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "scopes",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_used_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "transport!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "provider_revocation_pending!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "21126090155470bf8a90aadc92f5549490824dd21b6fc97ef67960a5d85ad35b"
+}

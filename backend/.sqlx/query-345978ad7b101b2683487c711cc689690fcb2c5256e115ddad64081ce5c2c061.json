@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent (id, user_id, oauth_client_id, name, scopes) VALUES ($1, $2, $3, 'Remote fixture', ARRAY['tasks:read'])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "345978ad7b101b2683487c711cc689690fcb2c5256e115ddad64081ce5c2c061"
+}

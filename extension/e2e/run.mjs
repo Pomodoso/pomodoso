@@ -117,7 +117,9 @@ async function testChallengeDecision(browser) {
   const popup = await seedThenOpenPopup(browser, async tab => {
     await tab.clickButton('/Use template/');
     await sleep(4000);
-    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+    // Today left unlogged as well: a paused run's tick is locked, so it can't
+    // be done today, and Today folds done habits away (out of sight here).
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [0, 3], 21)`);
   });
   // Today first: the card is pinned there by default, and a broken run you can
   // only read is a dead end on the tab where you actually notice it.
@@ -209,6 +211,32 @@ async function testChallengeDecision(browser) {
 }
 
 /**
+ * A paused run whose today was logged some other way (sync, import, a habit
+ * clock) still shows its paused row on Today instead of folding under Done.
+ */
+async function testPausedChallengeStaysVisible(browser) {
+  const popup = await seedThenOpenPopup(browser, async tab => {
+    await tab.clickButton('/Use template/');
+    await sleep(4000);
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+  });
+  check('challenge: a paused habit logged today stays visible on Today',
+    await popup.js(`/Challenge paused/.test(document.body.innerText)`));
+  // The Habits tab shows Done unfolded by default, so "visible" isn't enough:
+  // the paused row must be in the pending list, above the Done toggle.
+  await popup.clickButton("/^Habits$/");
+  await sleep(2500);
+  check('challenge: on the Habits tab the paused habit stays above Done',
+    await popup.js(`(() => {
+      const text = document.body.innerText;
+      const paused = text.indexOf('Challenge paused');
+      const done = text.search(/Done \\(\\d+\\)/);
+      return paused >= 0 && (done < 0 || paused < done);
+    })()`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
+/**
  * With Challenges unpinned from Today, the habit row carries the decision.
  *
  * Its own test because spending the skip resolves the run: the pinned test
@@ -218,7 +246,9 @@ async function testChallengeDecisionFromRow(browser) {
   let popup = await seedThenOpenPopup(browser, async tab => {
     await tab.clickButton('/Use template/');
     await sleep(4000);
-    await tab.js(`(${SEED_HABIT_HISTORY})(20, [3], 21)`);
+    // Today left unlogged as well: a paused run's tick is locked, so it can't
+    // be done today, and Today folds done habits away (out of sight here).
+    await tab.js(`(${SEED_HABIT_HISTORY})(20, [0, 3], 21)`);
   });
 
   // Unpin through the pin itself rather than by writing storage — the storage
@@ -495,6 +525,75 @@ async function testBackupRoundTrip(browser) {
   }
 }
 
+async function testDeleteTimeEntry(browser) {
+  const entryId = '9717abb6-de10-4074-804e-f38c20591510';
+  const popup = await seedThenOpenPopup(browser, async tab => {
+    await seedTasks(tab, ['Logged task']);
+    await tab.js(`new Promise(resolve => {
+      const req = indexedDB.open('pomodoso');
+      req.onsuccess = () => {
+        const tx = req.result.transaction('tasks', 'readwrite');
+        const store = tx.objectStore('tasks');
+        const q = store.getAll();
+        q.onsuccess = () => {
+          const task = q.result.find(t => t.title === 'Logged task');
+          store.put({ ...task, timeLogs: [{ id: '${entryId}', startedAt: new Date().toISOString(), durationSeconds: 300, mode: 'stopwatch' }] });
+        };
+        tx.oncomplete = () => resolve(true);
+      };
+    })`);
+  });
+  await sleep(1200);
+  const opened = await popup.js(`(() => {
+    const matches = [...document.querySelectorAll('[role="button"]')].filter(x => /Logged task/.test(x.innerText));
+    const row = matches.find(x => !matches.some(y => x !== y && x.contains(y)));
+    row?.click();
+    return !!row;
+  })()`);
+  const expanded = opened && await popup.clickButton('/Session history/i');
+  const asked = expanded && await popup.js(`(() => {
+    const button = document.querySelector('button[title="Delete time entry"]');
+    button?.click();
+    return !!button;
+  })()`);
+  check('time: deleting an entry requires confirmation', asked && await popup.clickButton('/^Confirm delete$/'));
+  await sleep(800);
+  const body = await popup.js('document.body.innerText');
+  const hidden = /Log time/i.test(body) && !/Session history/i.test(body);
+  check('time: the removed entry is no longer visible', hidden, hidden ? '' : body);
+  await popup.clickButton('/^←$/');
+  await sleep(500);
+  await openBackupPage(popup);
+  const json = await popup.js(EXPORT_VIA_UI);
+  const task = JSON.parse(json).data.tasks.find(t => t.title === 'Logged task');
+  check('time: export retains a tombstone without a visible entry or sync metadata',
+    task?.timeLogs?.length === 0 && task.deletedTimeLogs?.length === 1 &&
+    task.deletedTimeLogs[0].id === entryId && Boolean(task.deletedTimeLogs[0].deletedAt) &&
+    !('syncedAt' in task.deletedTimeLogs[0]));
+  const dir = mkdtempSync(join(tmpdir(), 'pomodoso-time-backup-'));
+  try {
+    const file = join(dir, 'backup.json');
+    writeFileSync(file, json);
+    await browser.send('Target.closeTarget', { targetId: popup.targetId });
+    const fresh = await seedThenOpenPopup(browser, async tab => {
+      await tab.clickButton('/Start empty/');
+      await sleep(2500);
+    });
+    await openBackupPage(fresh);
+    await fresh.setFileInput('#import-file', file);
+    await sleep(1500);
+    const confirmed = await fresh.clickButton('/Replace all data/');
+    await sleep(4000);
+    await openBackupPage(fresh);
+    const restored = JSON.parse(await fresh.js(EXPORT_VIA_UI)).data.tasks.find(t => t.title === 'Logged task');
+    check('time: restoring into a fresh browser preserves the deletion', confirmed &&
+      JSON.stringify(restored?.deletedTimeLogs) === JSON.stringify(task?.deletedTimeLogs) && restored?.timeLogs?.length === 0);
+    await browser.send('Target.closeTarget', { targetId: fresh.targetId });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Runs a test, retrying once if the popup was closed out from under it.
  *
@@ -524,10 +623,12 @@ try {
   await run(testReorder, browser);
   await run(testChallengeDecision, browser);
   await run(testChallengeDecisionFromRow, browser);
+  await run(testPausedChallengeStaysVisible, browser);
   await run(testCustomTaskStatus, browser);
   await run(testCompletionAndAward, browser);
   await run(testChallengeStartIsPersisted, browser);
   await run(testBackupRoundTrip, browser);
+  await run(testDeleteTimeEntry, browser);
 } finally {
   browser.close();
 }

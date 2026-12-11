@@ -1,6 +1,7 @@
+import { SYNC_EPOCH_KEY } from '@pomodoso/types';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
 import { dropHabitTimer } from './habitTimer';
-import type { HabitRow, HabitHistoryRow, ProjectRow, WorkspaceRow } from './db';
+import type { HabitRow, HabitHistoryRow, ProjectRow, TaskRow, WorkspaceRow } from './db';
 
 // auth_session contains JWT tokens — never export.
 // device_id identifies this install — importing it would clone another device's identity.
@@ -24,6 +25,7 @@ const EXCLUDED_SETTINGS = new Set([
   'device_id',
   'sync_last_pull',
   'sync_choice',
+  SYNC_EPOCH_KEY,
 ]);
 const isExcludedSetting = (key: string) =>
   EXCLUDED_SETTINGS.has(key) || key.endsWith('_synced_at');
@@ -48,13 +50,20 @@ export interface BackupEnvelope {
 //                                updatedAt is why imported habits/tasks never
 //                                reached a second extension — their timestamp
 //                                predated the other device's pull cursor.
-function refreshSyncMeta<T extends { syncedAt?: string; updatedAt?: string }>(rows: T[]): T[] {
+function refreshSyncMeta<T extends { syncedAt?: string | undefined; updatedAt?: string }>(rows: T[]): T[] {
   const ts = now();
   return rows.map(r => {
     const { syncedAt: _ignored, ...rest } = r;
     if ('updatedAt' in rest) (rest as { updatedAt?: string }).updatedAt = ts;
     return rest as T;
   });
+}
+
+function withoutTimeDeletionSync(task: TaskRow): TaskRow {
+  if (!Array.isArray(task.deletedTimeLogs)) return { ...task, deletedTimeLogs: undefined };
+  const deletedTimeLogs = task.deletedTimeLogs.map(({ id, deletedAt }) => ({ id, deletedAt }));
+  const deletedIds = new Set(deletedTimeLogs.map(log => log.id));
+  return { ...task, deletedTimeLogs, timeLogs: task.timeLogs?.filter(log => !deletedIds.has(log.id)) };
 }
 
 export async function exportDb(): Promise<string> {
@@ -81,7 +90,7 @@ export async function exportDb(): Promise<string> {
   const envelope: BackupEnvelope = {
     version: '1',
     exportedAt: new Date().toISOString(),
-    data: { tasks, taskOrders, projects, workspaces, habits, habitHistory, meetings, detectionRules, achievements, plugins, pluginRecords, settings },
+    data: { tasks: tasks.map(withoutTimeDeletionSync), taskOrders, projects, workspaces, habits, habitHistory, meetings, detectionRules, achievements, plugins, pluginRecords, settings },
   };
 
   return JSON.stringify(envelope, null, 2);
@@ -143,7 +152,7 @@ export async function importDb(json: string): Promise<void> {
     );
 
     await Promise.all([
-      db.tasks.bulkPut(refreshSyncMeta(rows('tasks') as never[])),
+      db.tasks.bulkPut(refreshSyncMeta((rows('tasks') as TaskRow[]).map(withoutTimeDeletionSync))),
       db.taskOrders.bulkPut(refreshSyncMeta(rows('taskOrders') as never[])),
       db.projects.bulkPut(cleanProjects as never[]),
       db.workspaces.bulkPut(refreshSyncMeta(rows('workspaces') as never[])),

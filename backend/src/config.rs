@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use uuid::Uuid;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -7,6 +8,17 @@ pub struct Config {
     pub supabase_url: String,
     pub port: u16,
     pub frontend_url: String,
+    // Keep pairing dark until limited sync and both MCP transports are ready.
+    pub agents_enabled: bool,
+    pub agents_app_engine_path: Option<std::path::PathBuf>,
+    // Off by default. When configured, only Supabase OAuth tokens minted for
+    // this dedicated MCP resource are accepted by the agent API.
+    pub agents_oauth_audience: Option<String>,
+    // Public Supabase anon/publishable key for user-bound consent calls.
+    pub agents_oauth_anon_key: Option<String>,
+    /// A signed-in agent pilot permits just one account, with one OAuth client.
+    pub agents_pilot_user_id: Option<Uuid>,
+    pub agents_oauth_pilot_client_id: Option<Uuid>,
 
     // Optional — legacy HS256 fallback for local dev without JWKS
     pub supabase_jwt_secret: Option<String>,
@@ -51,6 +63,18 @@ impl Config {
                 .context("PORT must be a number")?,
             frontend_url: std::env::var("FRONTEND_URL")
                 .unwrap_or_else(|_| "http://localhost:5173".into()),
+            agents_enabled: std::env::var("AGENTS_ENABLED").is_ok_and(|value| value == "true"),
+            agents_app_engine_path: std::env::var_os("AGENTS_APP_ENGINE_PATH")
+                .filter(|p| !p.is_empty())
+                .map(Into::into),
+            agents_oauth_audience: optional_mcp_audience(
+                std::env::var("AGENTS_OAUTH_AUDIENCE").ok(),
+            )?,
+            agents_oauth_anon_key: std::env::var("AGENTS_OAUTH_ANON_KEY")
+                .ok()
+                .filter(|value| !value.is_empty()),
+            agents_pilot_user_id: optional_id("AGENTS_PILOT_USER_ID")?,
+            agents_oauth_pilot_client_id: optional_id("AGENTS_OAUTH_PILOT_CLIENT_ID")?,
 
             stripe_secret_key: std::env::var("STRIPE_SECRET_KEY").ok(),
             stripe_webhook_secret: std::env::var("STRIPE_WEBHOOK_SECRET").ok(),
@@ -84,6 +108,16 @@ impl Config {
                 .collect(),
         };
 
+        anyhow::ensure!(
+            cfg.agents_pilot_user_id.is_some() || cfg.agents_oauth_pilot_client_id.is_none(),
+            "AGENTS_OAUTH_PILOT_CLIENT_ID requires AGENTS_PILOT_USER_ID"
+        );
+        anyhow::ensure!(
+            cfg.agents_pilot_user_id.is_none()
+                || cfg.agents_oauth_audience.is_none()
+                || cfg.agents_oauth_pilot_client_id.is_some(),
+            "OAuth pilot requires AGENTS_OAUTH_PILOT_CLIENT_ID"
+        );
         if cfg.stripe_secret_key.is_none() {
             tracing::warn!("STRIPE_SECRET_KEY not set — billing endpoints will return 501");
         }
@@ -99,6 +133,53 @@ impl Config {
 
         Ok(cfg)
     }
+
+    pub fn agents_available_for(&self, user: Uuid) -> bool {
+        self.agents_enabled
+            && self
+                .agents_pilot_user_id
+                .is_none_or(|allowed| user == allowed)
+    }
+
+    pub fn oauth_agent_available_for(&self, user: Uuid, client: Uuid) -> bool {
+        self.agents_available_for(user)
+            && self
+                .agents_oauth_pilot_client_id
+                .is_none_or(|allowed| client == allowed)
+    }
+}
+
+fn optional_id(key: &str) -> Result<Option<Uuid>> {
+    let value = match std::env::var(key) {
+        Ok(value) if !value.is_empty() => value,
+        Ok(_) | Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("invalid {key}")),
+    };
+    let id: Uuid = value
+        .parse()
+        .with_context(|| format!("{key} must be a UUID"))?;
+    anyhow::ensure!(!id.is_nil(), "{key} must not be nil");
+    Ok(Some(id))
+}
+
+fn optional_mcp_audience(value: Option<String>) -> Result<Option<String>> {
+    let Some(value) = value.filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let url = reqwest::Url::parse(&value).context("AGENTS_OAUTH_AUDIENCE must be an MCP URL")?;
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    anyhow::ensure!(
+        (url.scheme() == "https" || (url.scheme() == "http" && loopback))
+            && url.path() == "/mcp"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.as_str() == value,
+        "AGENTS_OAUTH_AUDIENCE must be the canonical HTTPS MCP URL (or HTTP loopback)"
+    );
+    Ok(Some(value))
 }
 
 /// Pomodoso's id on the Chrome Web Store.

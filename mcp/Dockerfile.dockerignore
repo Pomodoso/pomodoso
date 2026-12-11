@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!mcp/
+!mcp/Dockerfile
+!mcp/package.json
+!mcp/tsconfig.json
+!mcp/src/
+!mcp/src/**
+!shared/
+!shared/types/
+!shared/types/package.json
+!shared/types/src/
+!shared/types/src/**

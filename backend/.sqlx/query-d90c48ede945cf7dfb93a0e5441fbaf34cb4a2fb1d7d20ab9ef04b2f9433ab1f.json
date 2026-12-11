@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meeting SET logged = $2, logged_minutes = $3, track_mode = $4,\n               updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 millisecond'), synced_at = clock_timestamp()\n               WHERE id = $1 RETURNING id, workspace_id, title, time, duration_minutes, logged_minutes, logged, track_mode, project_id, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "workspace_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "time",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "logged_minutes",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "logged",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "track_mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "project_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "d90c48ede945cf7dfb93a0e5441fbaf34cb4a2fb1d7d20ab9ef04b2f9433ab1f"
+}

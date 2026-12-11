@@ -172,6 +172,10 @@
               "daily"
             ]
           },
+          "description": {
+            "type": "string",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,240}$"
+          },
           "title_field": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{0,39}$"
@@ -211,6 +215,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 80
+                },
+                "description": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]{1,240}$"
                 },
                 "optional": {
                   "type": "boolean"

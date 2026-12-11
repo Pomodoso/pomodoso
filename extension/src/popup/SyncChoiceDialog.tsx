@@ -10,29 +10,26 @@ import { getPendingSyncChoice, subscribeSyncChoice, type SyncChoice } from '../s
 export function SyncChoiceDialog() {
   // Seeded from the current value rather than null: the popup's open-sync can
   // publish a pending scope before this mounts.
-  const [scope, setScope] = useState<string | null>(getPendingSyncChoice);
+  const [pending, setPending] = useState(getPendingSyncChoice);
   const [busy, setBusy] = useState<SyncChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => subscribeSyncChoice(setScope), []);
+  useEffect(() => subscribeSyncChoice(setPending), []);
 
   async function choose(choice: SyncChoice) {
-    if (busy || !scope) return;
+    if (busy || !pending) return;
     setBusy(choice);
     setError(null);
     try {
-      await resolveSyncChoiceAndSync(scope, choice);
+      await resolveSyncChoiceAndSync(pending.scope, choice);
     } catch (err) {
-      // The choice is recorded before the sync runs, so a failure here is a
-      // failed first sync, not an unanswered question — the automatic
-      // triggers will retry.
-      setError(err instanceof Error ? err.message : 'Sync failed — it will retry automatically.');
+      setError(err instanceof Error ? err.message : 'Could not complete sync.');
     } finally {
       setBusy(null);
     }
   }
 
-  if (scope === null) return null;
+  if (pending === null) return null;
 
   return (
     // No backdrop click and no close button: every path out is a decision.
@@ -60,14 +57,14 @@ export function SyncChoiceDialog() {
           disabled={busy !== null}
           onClick={() => void choose('merge')}
         />
-        <Option
+        {pending.canReplace && <Option
           title="Use my account only"
           hint="Deletes what's in this browser and downloads your account. Nothing here is uploaded."
           warn
           busy={busy === 'cloud'}
           disabled={busy !== null}
           onClick={() => void choose('cloud')}
-        />
+        />}
 
         {error && (
           <div style={{ fontSize: 10, color: 'var(--color-danger, #C8553D)', marginTop: 8 }}>{error}</div>

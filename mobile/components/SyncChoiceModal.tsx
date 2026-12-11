@@ -12,27 +12,24 @@ import { getPendingSyncChoice, subscribeSyncChoice, type SyncChoice } from '@/ut
 export function SyncChoiceModal(): React.JSX.Element | null {
   // Seeded from the current value rather than null: syncNow() runs on cold
   // start and may already have published a pending scope before this mounts.
-  const [scope, setScope] = useState<string | null>(getPendingSyncChoice);
+  const [pending, setPending] = useState(getPendingSyncChoice);
   const [busy, setBusy] = useState<SyncChoice | null>(null);
 
-  useEffect(() => subscribeSyncChoice(setScope), []);
+  useEffect(() => subscribeSyncChoice(setPending), []);
 
   async function choose(choice: SyncChoice): Promise<void> {
-    if (busy) return;
+    if (busy || !pending) return;
     setBusy(choice);
     try {
-      await resolveSyncChoiceAndSync(scope!, choice);
+      await resolveSyncChoiceAndSync(pending.scope, choice);
     } catch (err) {
-      // The choice is recorded before the sync runs, so a failure here is a
-      // failed first sync, not an unanswered question — the automatic
-      // triggers will retry. Saying so beats a dialog that reappears.
-      Alert.alert('Sync failed', err instanceof Error ? err.message : 'It will retry automatically.');
+      Alert.alert('Sync failed', err instanceof Error ? err.message : 'Could not complete sync.');
     } finally {
       setBusy(null);
     }
   }
 
-  if (scope === null) return null;
+  if (pending === null) return null;
 
   return (
     // Not dismissable: every path out of it is a decision. onRequestClose is
@@ -59,7 +56,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
             {busy === 'merge' && <ActivityIndicator color={colors.accent} />}
           </Pressable>
 
-          <Pressable
+          {pending.canReplace && <Pressable
             style={[styles.option, busy === 'cloud' && styles.optionBusy]}
             onPress={() => void choose('cloud')}
             disabled={busy !== null}
@@ -71,7 +68,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
               </Text>
             </View>
             {busy === 'cloud' && <ActivityIndicator color={colors.accent} />}
-          </Pressable>
+          </Pressable>}
         </View>
       </View>
     </Modal>

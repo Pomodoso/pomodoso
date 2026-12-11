@@ -22,7 +22,7 @@ import { useStatusPicker } from '@/hooks/useStatusPicker';
 import { useTasks } from '@/hooks/useTasks';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
-import { formatMinutes, secondsBetween } from '@/utils/time';
+import { creditedStart, formatMinutes, secondsBetween } from '@/utils/time';
 
 // The extension's entry point for editing project/priority is its task
 // detail screen — mobile didn't have one (see #31's known gap), which also
@@ -30,7 +30,7 @@ import { formatMinutes, secondsBetween } from '@/utils/time';
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTask } =
+  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
   const [recurrenceModalVisible, setRecurrenceModalVisible] = useState(false);
   const { projects, addProject, updateProject, removeProject } = useProjects();
@@ -388,7 +388,22 @@ export default function TaskDetailScreen() {
               {new Date(s.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
             </Text>
             <Text style={styles.sessionMode}>{s.mode === 'pomodoro' ? '🍅' : s.mode === 'manual' ? 'manual' : '⏱'}</Text>
-            <Text style={styles.sessionDuration}>{formatMinutes(Math.round(secondsBetween(s.startedAt, s.endedAt!) / 60))}</Text>
+            <Text style={styles.sessionDuration}>{formatMinutes(Math.round(secondsBetween(creditedStart(s), s.endedAt!) / 60))}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete time entry"
+              hitSlop={8}
+              style={styles.sessionDelete}
+              onPress={() => Alert.alert('Delete time entry?', 'This removes the logged time from this task.', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete', style: 'destructive', onPress: () => {
+                  try { removeTimeEntry(task.id, s.id); }
+                  catch { Alert.alert('Could not delete the entry', 'Please try again.'); }
+                } },
+              ])}
+            >
+              <Ionicons name="trash-outline" size={16} color={colors.textSecondary} />
+            </Pressable>
           </View>
         ))}
       </ScrollView>
@@ -525,4 +540,5 @@ const styles = StyleSheet.create({
   sessionDate: { flex: 1, fontSize: 12, color: colors.textTertiary },
   sessionMode: { fontSize: 11, color: colors.textTertiary },
   sessionDuration: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+  sessionDelete: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
 });

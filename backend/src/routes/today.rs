@@ -471,6 +471,7 @@ pub async fn get_today(
         LEFT JOIN task t ON t.id = s.task_id
         LEFT JOIN project p ON p.id = t.project_id
         WHERE s.workspace_id = ANY($1)
+          AND s.deleted_at IS NULL
           AND s.kind = 'focus'
           AND s.status IN ('completed', 'active', 'interrupted')
           AND DATE(s.started_at AT TIME ZONE $3) = $2
@@ -741,6 +742,7 @@ pub async fn get_today(
                  FILTER (WHERE ticket_id IS NOT NULL OR task_id IS NOT NULL)::bigint as "tickets!"
         FROM pomodoro_session
         WHERE workspace_id = ANY($1)
+          AND deleted_at IS NULL
           AND kind = 'focus'
           AND status IN ('completed', 'interrupted')
           AND DATE(started_at AT TIME ZONE $3) >= date_trunc('week', $2::date)::date
@@ -1043,7 +1045,7 @@ pub async fn get_task_detail(
         SELECT COUNT(*) FILTER (WHERE mode = 'pomodoro') as "pomos!",
                COALESCE(SUM(actual_duration_seconds), 0) as "seconds!"
         FROM pomodoro_session
-        WHERE task_id = $1 AND status = 'completed'
+        WHERE task_id = $1 AND status = 'completed' AND deleted_at IS NULL
         "#,
         id,
     )
@@ -1055,7 +1057,7 @@ pub async fn get_task_detail(
         r#"
         SELECT id, mode, started_at, actual_duration_seconds, status
         FROM pomodoro_session
-        WHERE task_id = $1 AND status = 'completed'
+        WHERE task_id = $1 AND status = 'completed' AND deleted_at IS NULL
         ORDER BY started_at DESC
         LIMIT 20
         "#,

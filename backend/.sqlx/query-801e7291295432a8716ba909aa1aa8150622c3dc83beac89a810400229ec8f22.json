@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sync SET drained_at = COALESCE(drained_at, clock_timestamp()),\n           drain_recovery_epoch = CASE WHEN drained_at IS NULL AND $4::integer = sync_epoch THEN $4 ELSE drain_recovery_epoch END\n         WHERE user_id = $1 AND agent_sync_device_id = $2 AND drain_receipt = $3\n           AND (drained_at IS NOT NULL OR drain_until > clock_timestamp())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "801e7291295432a8716ba909aa1aa8150622c3dc83beac89a810400229ec8f22"
+}

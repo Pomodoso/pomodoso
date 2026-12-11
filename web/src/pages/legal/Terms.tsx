@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Seo } from '../../seo.tsx'
+import { MCP_LAUNCHED } from '../../lib/mcp-launch.ts'
 
 export default function Terms() {
   return (
@@ -22,11 +23,13 @@ export default function Terms() {
             },
             {
               title: '2. Description of Service',
-              body: 'Pomodoso is a Chrome browser extension that helps you track your work. The free tier operates entirely on your local device. Paid (Pro) plans add cloud sync, web dashboard access, and other features as described on the pricing page.',
+              body: 'Pomodoso is a Chrome browser extension that helps you track your work. The free tier operates entirely on your local device'
+                + (MCP_LAUNCHED ? ', unless you connect an AI agent (see the Privacy Policy)' : '')
+                + '. Paid (Pro) plans add cloud sync, web dashboard access, and other features as described on the pricing page.',
             },
             {
               title: '3. User Accounts',
-              body: 'An account is required only for Pro features. You are responsible for maintaining the confidentiality of your credentials and for all activity under your account. You must provide accurate information when creating an account.',
+              body: (MCP_LAUNCHED ? 'An account is required for Pro features, Apps and connecting an AI agent.' : 'An account is required only for Pro features.') + ' You are responsible for maintaining the confidentiality of your credentials and for all activity under your account. You must provide accurate information when creating an account.',
             },
             {
               title: '4. Acceptable Use',

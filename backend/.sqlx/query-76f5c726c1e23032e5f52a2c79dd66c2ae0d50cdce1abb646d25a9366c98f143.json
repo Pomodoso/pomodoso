@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH t AS (SELECT clock_timestamp() AS now)\n        UPDATE pomodoro_session s SET ended_at=t.now,status='completed',\n        actual_duration_seconds=COALESCE($2,GREATEST(1, floor(EXTRACT(EPOCH FROM (t.now-s.started_at)))::integer)),\n        updated_at=t.now,synced_at=t.now FROM t\n        WHERE s.id=$1 AND s.work_heartbeat_at > t.now - interval '4 hours' AND s.started_at > t.now - interval '24 hours'\n        RETURNING s.id,s.task_id,s.started_at,s.ended_at,s.actual_duration_seconds AS duration_seconds,s.status",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "task_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "ended_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "76f5c726c1e23032e5f52a2c79dd66c2ae0d50cdce1abb646d25a9366c98f143"
+}

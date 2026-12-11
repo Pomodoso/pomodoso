@@ -1,0 +1,33 @@
+{
+  "name": "@pomodoso/mcp",
+  "mcpName": "io.github.Pomodoso/pomodoso",
+  "version": "0.1.0",
+  "description": "Connect MCP clients to your Pomodoso tasks, focus history and habits.",
+  "repository": { "type": "git", "url": "git+https://github.com/Pomodoso/pomodoso.git", "directory": "mcp" },
+  "files": ["dist/cli.cjs", "dist/native-timer-host.cjs"],
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "pomodoso-mcp": "dist/cli.cjs"
+  },
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/cli.cjs --banner:js=\"#!/usr/bin/env node\" && pnpm run build:timer-host",
+    "build:remote": "esbuild src/remote-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/remote.cjs",
+    "build:app-engine": "esbuild src/app-engine-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/app-engine.cjs",
+    "build:timer-host": "esbuild src/native-timer-host-entry.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/native-timer-host.cjs",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run build && pnpm run build:remote && pnpm run build:app-engine && node --experimental-strip-types --test src/*.test.ts",
+    "e2e:pairing": "pnpm run build && node e2e/pairing.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pomodoso/types": "workspace:*",
+    "zod": "^4.6.7",
+    "@types/node": "^22.0.0",
+    "esbuild": "0.25.12",
+    "playwright-core": "1.65.2",
+    "typescript": "^5.5.0"
+  }
+}

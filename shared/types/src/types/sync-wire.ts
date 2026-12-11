@@ -129,6 +129,7 @@ export function settingId(key: string): string {
 export interface PullCursor {
   scope: string;
   since: string;
+  version: 2;
 }
 
 /**
@@ -166,13 +167,31 @@ export function readPullCursor(raw: string | undefined, scope: string): string |
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
   const cursor = parsed as Partial<PullCursor>;
-  if (cursor.scope !== scope) return undefined;
+  // Cursors from builds that didn't request time tombstones must pull
+  // once from the start to pick up any deletions they skipped.
+  if (cursor.scope !== scope || cursor.version !== 2) return undefined;
   return typeof cursor.since === 'string' ? cursor.since : undefined;
 }
 
 /** Serialises a cursor for storage. Always paired with `readPullCursor`. */
 export function writePullCursor(scope: string, since: string): string {
-  return JSON.stringify({ scope, since } satisfies PullCursor);
+  return JSON.stringify({ scope, since, version: 2 } satisfies PullCursor);
+}
+
+export const SYNC_EPOCH_KEY = 'sync_epoch';
+
+export function readSyncEpoch(raw: unknown, scope: string): number {
+  if (typeof raw !== 'string') return 0;
+  try {
+    const stored = JSON.parse(raw) as { scope?: string; epoch?: number } | null;
+    if (stored?.scope === scope && typeof stored.epoch === 'number'
+      && Number.isInteger(stored.epoch) && stored.epoch >= 0 && stored.epoch <= 0x7fff_ffff) return stored.epoch;
+  } catch { /* malformed or from another client */ }
+  return 0;
+}
+
+export function writeSyncEpoch(scope: string, epoch: number): string {
+  return JSON.stringify({ scope, epoch });
 }
 
 // ─── First-sign-in choice ─────────────────────────────────────────────────────
@@ -193,6 +212,18 @@ export type SyncChoice =
   | 'merge'
   /** Discard everything local, then pull the account fresh. */
   | 'cloud';
+
+export type SyncMode = 'off' | 'full' | 'agent';
+
+/** Full sync wins so a paid device never gets bound to the single-device slot. */
+export function syncModeFor(features: { sync: boolean; agent_sync?: boolean }): SyncMode {
+  return features.sync ? 'full' : features.agent_sync ? 'agent' : 'off';
+}
+
+export interface PendingSyncChoice {
+  scope: string;
+  canReplace: boolean;
+}
 
 export interface StoredSyncChoice {
   scope: string;

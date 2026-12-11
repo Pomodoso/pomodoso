@@ -1,0 +1,13 @@
+{
+  "name": "pomodoso",
+  "description": "Install the Pomodoso MCP server and its agent skills for Claude Code.",
+  "owner": { "name": "Pomodoso" },
+  "plugins": [
+    {
+      "name": "pomodoso",
+      "source": "./",
+      "description": "Connect your Pomodoso account and work with tasks, focus history and habits.",
+      "version": "0.1.0"
+    }
+  ]
+}

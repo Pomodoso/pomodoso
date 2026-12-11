@@ -1,4 +1,15 @@
 pub mod account;
+mod agent_apps;
+mod agent_context;
+mod agent_habits;
+mod agent_meetings;
+mod agent_reports;
+mod agent_sync;
+mod agent_tasks;
+pub(crate) mod agent_time;
+mod agent_today;
+mod agent_tools;
+pub mod agents;
 pub mod billing;
 pub mod calendar;
 pub mod feedback;

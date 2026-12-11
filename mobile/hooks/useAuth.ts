@@ -1,5 +1,5 @@
 import { deleteAccount as apiDeleteAccount, getMe, resetPasswordForEmail, sendMagicLink, signInWithEmail, signOut as supabaseSignOut, signUpWithEmail, TokenApiClient, updatePassword as supabaseUpdatePassword } from '@pomodoso/api';
-import type { Entitlements } from '@pomodoso/types';
+import { syncModeFor, type Entitlements } from '@pomodoso/types';
 import type { Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { API_URL, getMobileSupabase, isAuthConfigured } from '@/lib/supabase';
 import { syncNow } from '@/utils/sync';
-import { recordSyncEntitlement } from '@/utils/syncChoice';
+import { recordSyncEntitlement, resolveSyncChoice } from '@/utils/syncChoice';
 
 // Matches @pomodoso/types' FREE_ENTITLEMENTS exactly (kept as a literal here
 // rather than importing the value — same Metro-can't-resolve-a-value-import-
@@ -24,6 +24,9 @@ const FREE_ENTITLEMENTS: Entitlements = {
     ai_summary: false,
     history_unlimited: false,
     api_integrations: false,
+    agents: false,
+    agent_sync: false,
+    agent_uses_per_day: 10,
     private_plugins: false,
     max_devices: 1,
     max_workspaces: 1,
@@ -187,8 +190,9 @@ export function useAuth(): AuthState {
       // the session appearing, which usually beats this request, and that
       // attempt is now skipped. Without this a Pro user would wait for the
       // 60s poll after every sign-in.
-      recordSyncEntitlement(me.entitlements.features.sync);
-      if (me.entitlements.features.sync) {
+      const mode = syncModeFor(me.entitlements.features);
+      recordSyncEntitlement(mode);
+      if (mode !== 'off') {
         void syncNow().catch(err => console.warn('[sync] post-entitlement sync failed', err));
       }
     } catch (err) {
@@ -227,6 +231,8 @@ export function useAuth(): AuthState {
         void fetchEntitlements(newSession.access_token);
       } else {
         resetEntitlements();
+        recordSyncEntitlement('off');
+        resolveSyncChoice();
       }
     });
 
@@ -300,7 +306,7 @@ export function useAuth(): AuthState {
     // Cleared here too, not just in React state: the cache outlives this
     // component, and leaving it set would let the next account on this device
     // sync on the strength of the previous one's plan.
-    recordSyncEntitlement(false);
+    recordSyncEntitlement('off');
   }, []);
 
   const deleteAccount = useCallback(async () => {
@@ -312,7 +318,7 @@ export function useAuth(): AuthState {
     await getMobileSupabase().auth.signOut({ scope: 'local' }).catch(err => console.warn('sign out after delete', err));
     setSession(null);
     resetEntitlements();
-    recordSyncEntitlement(false);
+    recordSyncEntitlement('off');
   }, [session?.access_token]);
 
   const refreshEntitlements = useCallback(async () => {

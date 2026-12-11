@@ -3,10 +3,13 @@
 // vanish at compile time — the moment mobile imported a runtime function,
 // Metro looked for a literal .js file and the bundle failed. Every package
 // here resolves with "moduleResolution": "bundler", which handles this.
+export * from './types/agent-connection';
 export * from './types/challenge';
+export * from './types/agent-install';
 export * from './types/habit-time';
 export * from './types/habit-timer';
 export * from './types/habit-week';
+export * from './types/habit-log-id';
 export * from './types/index';
 export * from './types/ordering';
 export * from './types/project';

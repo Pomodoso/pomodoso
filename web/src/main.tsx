@@ -9,6 +9,7 @@ import ResetPassword from './pages/ResetPassword.tsx'
 import AppCallback from './pages/AppCallback.tsx'
 import Dashboard from './pages/dashboard/Dashboard.tsx'
 import Billing from './pages/settings/Billing.tsx'
+import Agents from './pages/settings/Agents.tsx'
 import Pricing from './pages/Pricing.tsx'
 import Support from './pages/Support.tsx'
 import Goodbye from './pages/Goodbye.tsx'
@@ -46,7 +47,10 @@ export const routes: RouteRecord[] = [
       { path: 'refund', element: <Refund /> },
       { path: 'gdpr', element: <Gdpr /> },
       { path: 'pricing', element: <Pricing /> },
+      { path: 'mcp', lazy: () => import('./pages/Mcp.tsx').then((m) => ({ Component: m.default })) },
       { path: 'support', element: <Support /> },
+      { path: 'agents/connect', lazy: () => import('./pages/agents/Connect.tsx').then((m) => ({ Component: m.default })) },
+      { path: 'oauth/consent', lazy: () => import('./pages/agents/OAuthConsent.tsx').then((m) => ({ Component: m.default })) },
       // The public app directory. The app page and the build guide bring the
       // plugin validator and components (zod, yaml), so they load on their own;
       // so do the docs, which render every block live.
@@ -112,6 +116,10 @@ export const routes: RouteRecord[] = [
         ),
       },
       {
+        path: 'settings/agents',
+        element: <ProtectedRoute><Agents /></ProtectedRoute>,
+      },
+      {
         path: 'settings/billing',
         element: (
           <ProtectedRoute>
@@ -138,6 +146,12 @@ export const createRoot = ViteReactSSG({ routes }, ({ isClient, router }) => {
   // The uninstall survey promises anonymity: no analytics or error reporting
   // there either.
   if (window.location.pathname === '/goodbye') return
+  // Keep authorization request locators out of analytics, including the
+  // sign-in roundtrip that preserves the pending request in `next`.
+  const pathname = window.location.pathname.replace(/\/$/, '')
+  const next = new URLSearchParams(window.location.search).get('next')?.split('?')[0]
+  const connectPaths = ['/agents/connect', '/oauth/consent']
+  if (connectPaths.includes(pathname) || (pathname === '/login' && next && connectPaths.includes(next))) return
 
   // Error reporting — only active when VITE_SENTRY_DSN is set.
   if (import.meta.env.VITE_SENTRY_DSN) {

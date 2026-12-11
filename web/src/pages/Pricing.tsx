@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.ts';
 import { useAuth } from '../lib/AuthContext.tsx';
+import { MCP_FREE_LIMIT, MCP_LAUNCHED } from '../lib/mcp-launch.ts';
 import { Seo } from '../seo.tsx';
 
 export default function Pricing() {
@@ -153,6 +154,17 @@ export default function Pricing() {
           </div>
         )}
 
+        {MCP_LAUNCHED && (
+          <section aria-labelledby="mcp-pricing-title" className="mb-8 rounded-xl border border-neutral-700 bg-neutral-900 p-6">
+            <h2 id="mcp-pricing-title" className="font-bold text-white">Pomodoso MCP on every plan</h2>
+            <dl className="mt-3 grid gap-3 text-sm text-neutral-300 sm:grid-cols-2">
+              <div><dt className="font-semibold text-white">Free</dt><dd>{MCP_FREE_LIMIT} metered uses per day, shared across the account. Cloud sync for the agent and one device, with your consent.</dd></div>
+              <div><dt className="font-semibold text-white">Pro and Founder Lifetime</dt><dd>Unlimited MCP uses and multi-device sync.</dd></div>
+            </dl>
+            <p className="mt-3 text-sm text-neutral-400">Changes, reports and App computed values count towards the daily limit. Ordinary reads and work heartbeats don’t. <Link to="/mcp" className="text-orange-400 hover:underline">See how to connect</Link>.</p>
+            <p className="mt-2 text-sm text-neutral-400">On Free, the server copy is kept while an agent is connected. After you disconnect your last agent, your device has 30 days to download the final copy. Once it confirms, the server copy becomes eligible for deletion 7 days later. We keep it if your device never confirms, or if it can’t be safely separated from data you didn’t sync through an agent. Data synced with Pro or Founder Lifetime is kept for as long as you have an account.</p>
+          </section>
+        )}
         <p className="text-xs text-neutral-500 text-center">
           <Link to="/refund" className="text-neutral-400 hover:underline">Refund policy</Link>
         </p>

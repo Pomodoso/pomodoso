@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (count(*) <= $3 AND coalesce(sum(bytes), 0) <= 6291456) AS \"within_budget!\"\n                FROM (SELECT octet_length(data::text)::bigint + 512 AS bytes FROM plugin_record\n                      WHERE user_id=$1 AND plugin_id=$2 AND deleted_at IS NULL LIMIT $3 + 1) sample",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "within_budget!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a3d42988b52b555e08887b0955bc874882ce6a78f3789b74ceae1f8ae9110d9e"
+}

@@ -78,6 +78,7 @@ export default function SettingsScreen(): React.JSX.Element {
   const { settings } = useSettings();
   const notificationsGranted = useNotificationPermission();
   const isPro = auth.entitlements.features.sync;
+  const showAgents = !!auth.session && auth.entitlements.features.agents;
 
   const accountDescription = !auth.isConfigured || auth.loading
     ? '...'
@@ -95,7 +96,8 @@ export default function SettingsScreen(): React.JSX.Element {
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.group}>
-          <NavRow icon="person-circle-outline" title="Account & Sync" description={accountDescription} onPress={() => router.push('/settings/account')} isLast />
+          <NavRow icon="person-circle-outline" title="Account & Sync" description={accountDescription} onPress={() => router.push('/settings/account')} isLast={!showAgents} />
+          {showAgents && <NavRow icon="git-network-outline" title="Agents" description={process.env.EXPO_PUBLIC_MCP_LAUNCHED === 'true' ? 'Connect your coding agent' : 'View connected agents'} onPress={() => router.push('/settings/agents')} isLast />}
         </View>
 
         <View style={styles.group}>

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT DATE(started_at AT TIME ZONE $4) as \"day!\", mode, actual_duration_seconds\n        FROM pomodoro_session\n        WHERE workspace_id = ANY($1)\n          AND deleted_at IS NULL\n          AND status = 'completed'\n          AND DATE(started_at AT TIME ZONE $4) BETWEEN $2 AND $3\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 1,
+        "name": "mode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "actual_duration_seconds",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Date",
+        "Date",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "f20c2c2499c807f1298709a8bce3afd20360ed047cfdc5a1d714091e7f93b767"
+}

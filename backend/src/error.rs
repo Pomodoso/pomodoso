@@ -25,8 +25,14 @@ pub enum AppError {
     #[error("forbidden: {0}")]
     ForbiddenBecause(String),
 
+    #[error("conflict: {0}")]
+    Conflict(String),
+
     #[error("too many requests: {0}")]
     TooManyRequests(String),
+
+    #[error("service unavailable: {0}")]
+    Unavailable(String),
 
     #[error("database error: {0}")]
     Sqlx(#[from] sqlx::Error),
@@ -43,7 +49,9 @@ impl IntoResponse for AppError {
             AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             AppError::ForbiddenBecause(msg) => (StatusCode::FORBIDDEN, msg.clone()),
+            AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::TooManyRequests(msg) => (StatusCode::TOO_MANY_REQUESTS, msg.clone()),
+            AppError::Unavailable(msg) => (StatusCode::SERVICE_UNAVAILABLE, msg.clone()),
             AppError::Sqlx(e) => {
                 tracing::error!("database error: {e}");
                 (

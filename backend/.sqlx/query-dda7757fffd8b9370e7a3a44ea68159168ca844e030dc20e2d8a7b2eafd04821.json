@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sync SET drain_receipt = COALESCE(drain_receipt, $2)\n           WHERE user_id = $1 RETURNING drain_receipt AS \"drain_receipt!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "drain_receipt!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "dda7757fffd8b9370e7a3a44ea68159168ca844e030dc20e2d8a7b2eafd04821"
+}

@@ -3,4 +3,5 @@ packages:
   - 'web'
   - 'mobile'
   - 'api'
+  - 'mcp'
   - 'shared/*'

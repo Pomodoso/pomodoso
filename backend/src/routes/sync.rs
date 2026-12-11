@@ -1,11 +1,20 @@
 use axum::{
     extract::{Query, State},
+    http::{header::CACHE_CONTROL, HeaderMap},
+    response::{IntoResponse, Response},
     Extension, Json,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::{Acquire, PgConnection};
 use std::collections::{BTreeMap, HashSet};
+use uuid::Uuid;
+
+use super::agent_sync::{self, Phase};
+
+#[cfg(test)]
+mod owned_references_tests;
 
 use crate::{
     error::{AppError, Result},
@@ -16,6 +25,9 @@ use crate::{
 #[derive(Deserialize)]
 pub struct PullQuery {
     pub since: Option<DateTime<Utc>>,
+    // Older extensions would add a tombstone to their visible time strings.
+    #[serde(default)]
+    pub time_tombstones: bool,
     // Legacy — sync is user-global now; old clients still send it.
     #[allow(dead_code)]
     pub workspace_id: Option<uuid::Uuid>,
@@ -47,6 +59,8 @@ pub struct SyncEntity {
 pub struct PullResponse {
     pub entities: Vec<SyncEntity>,
     pub server_time: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drain_receipt: Option<Uuid>,
 }
 
 // ─── Push ─────────────────────────────────────────────────────────────────────
@@ -54,38 +68,91 @@ pub struct PullResponse {
 pub async fn push(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    headers: HeaderMap,
     Json(body): Json<PushBody>,
 ) -> Result<Json<Value>> {
-    let features = require_sync_entitlement(&state, auth.id).await?;
+    let mut conn = state.pool.acquire().await?;
+    let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
+    let deletes_time = body
+        .entities
+        .iter()
+        .any(|e| e.table == "pomodoro_session" && e.deleted_at.is_some());
+    // While agent writes are enabled, share their account lock: a device
+    // must not write an order between the agent reading and updating it.
+    if features.sync && !deletes_time && !state.config.agents_available_for(auth.id) {
+        require_current_epoch(&headers, epoch)?;
+        return push_inner(&mut conn, auth, body, &features, false).await;
+    }
+    let mut tx = conn.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
+    require_current_epoch(&headers, epoch)?;
+    if !features.sync {
+        let device = limited_device(&state, auth.id, &headers)?;
+        if !features.agents {
+            return Err(AppError::Forbidden);
+        }
+        agent_sync::authorize_device(&mut tx, auth.id, device, false).await?;
+        if !features.dashboard {
+            agent_sync::mark_mirror_writer(&mut tx, auth.id).await?;
+        }
+    }
+    let response = push_inner(&mut tx, auth, body, &features, true).await?;
+    tx.commit().await?;
+    Ok(response)
+}
 
+async fn push_inner(
+    conn: &mut PgConnection,
+    auth: AuthUser,
+    body: PushBody,
+    features: &crate::models::EntitlementFeatures,
+    savepoints: bool,
+) -> Result<Json<Value>> {
+    // Legacy pushes skip a bad entity and keep processing. In a locked
+    // transaction a failed SQL statement would otherwise poison the entire
+    // batch, so isolate that same per-entity behavior with a savepoint.
+    macro_rules! attempt {
+        ($writer:ident, $($arg:expr),+ $(,)?) => {{
+            if savepoints {
+                let mut sp = conn.begin().await?;
+                match $writer(&mut sp, $($arg),+).await {
+                    Ok(()) => { sp.commit().await?; true }
+                    Err(_) => { sp.rollback().await?; false }
+                }
+            } else {
+                $writer(conn, $($arg),+).await.is_ok()
+            }
+        }};
+    }
     let mut accepted = 0usize;
 
     // Pass 1: workspaces first — bootstraps membership so later access checks work
     for entity in body.entities.iter().filter(|e| e.table == "workspace") {
-        push_workspace(&state, auth.id, entity, &features).await?;
+        push_workspace(conn, auth.id, entity, features).await?;
         accepted += 1;
     }
 
     // User-scoped entities (settings, devices) — not tied to a workspace
     for entity in body.entities.iter().filter(|e| e.table == "user_setting") {
-        if push_user_setting(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_user_setting, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "device") {
-        if push_device(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_device, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "detection_rule") {
-        if push_detection_rule(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_detection_rule, auth.id, entity) {
             accepted += 1;
         }
     }
     // Habits are user-global (not workspace-scoped) — handled here, never in the
     // workspace loop below.
     for entity in body.entities.iter().filter(|e| e.table == "habit") {
-        if push_habit(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_habit, auth.id, entity) {
             accepted += 1;
         }
     }
@@ -93,24 +160,24 @@ pub async fn push(
     // it, so a first sync carrying a new habit and its award together would hit
     // the foreign key and drop the award silently if this ran first.
     for entity in body.entities.iter().filter(|e| e.table == "achievement") {
-        if push_achievement(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_achievement, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "habit_log") {
-        if push_habit_log(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_habit_log, auth.id, entity) {
             accepted += 1;
         }
     }
     // Plugins before their records: a record references its plugin, so a
     // first sync carrying both would otherwise hit the foreign key.
     for entity in body.entities.iter().filter(|e| e.table == "plugin") {
-        if push_plugin(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_plugin, auth.id, entity) {
             accepted += 1;
         }
     }
     for entity in body.entities.iter().filter(|e| e.table == "plugin_record") {
-        if push_plugin_record(&state, auth.id, entity).await.is_ok() {
+        if attempt!(push_plugin_record, auth.id, entity) {
             accepted += 1;
         }
     }
@@ -118,7 +185,7 @@ pub async fn push(
     // Pass 2: workspace-scoped entities. Each entity syncs into the workspace it
     // carries in data.workspace_id (falling back to the legacy body field); the
     // user must be a member of that workspace.
-    let allowed = user_workspace_ids(&state, auth.id).await?;
+    let allowed = user_workspace_ids(conn, auth.id).await?;
     // Passed to each upsert so a `DO UPDATE` can only ever touch a row that
     // already lives in one of the user's workspaces (ids are global PKs, so a
     // known foreign id would otherwise let an attacker re-home another user's
@@ -145,12 +212,10 @@ pub async fn push(
             _ => continue, // unknown or foreign workspace — skip entity
         };
         let ok = match entity.table.as_str() {
-            "project" => push_project(&state, ws, &allowed_vec, entity).await.is_ok(),
-            "task" => push_task(&state, ws, &allowed_vec, entity).await.is_ok(),
-            "pomodoro_session" => push_pomodoro_session(&state, ws, &allowed_vec, entity)
-                .await
-                .is_ok(),
-            "task_order" => push_task_order(&state, ws, entity).await.is_ok(),
+            "project" => attempt!(push_project, ws, &allowed_vec, entity),
+            "task" => attempt!(push_task, ws, &allowed_vec, entity),
+            "pomodoro_session" => attempt!(push_pomodoro_session, ws, &allowed_vec, entity),
+            "task_order" => attempt!(push_task_order, ws, entity),
             // Deliberately NOT gated on features.calendar (nor is pull's
             // meeting query — see the "Meetings" block in pull() for the
             // full reasoning, a structural cursor problem on the read side
@@ -161,7 +226,7 @@ pub async fn push(
             // reached the server, silently and permanently losing that
             // update/deletion with no retry path (Greptile P1, first version
             // of this change).
-            "meeting" => push_meeting(&state, ws, &allowed_vec, entity).await.is_ok(),
+            "meeting" => attempt!(push_meeting, ws, &allowed_vec, entity),
             _ => false,
         };
         if ok {
@@ -209,18 +274,21 @@ fn entity_workspace_id(e: &SyncEntity, fallback: Option<uuid::Uuid>) -> Option<u
     parse_uuid_field(&e.data, "workspace_id").or(fallback)
 }
 
-async fn user_workspace_ids(state: &AppState, user_id: uuid::Uuid) -> Result<HashSet<uuid::Uuid>> {
+async fn user_workspace_ids(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+) -> Result<HashSet<uuid::Uuid>> {
     let rows = sqlx::query_scalar!(
         "SELECT workspace_id FROM workspace_member WHERE user_id = $1",
         user_id,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
     Ok(rows.into_iter().collect())
 }
 
 async fn push_workspace(
-    state: &AppState,
+    conn: &mut PgConnection,
     user_id: uuid::Uuid,
     e: &SyncEntity,
     features: &crate::models::EntitlementFeatures,
@@ -232,7 +300,7 @@ async fn push_workspace(
     let name = e.data["name"].as_str().unwrap_or("Workspace").to_owned();
     let color = e.data["color"].as_str().unwrap_or("#6366f1").to_owned();
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = conn.begin().await?;
 
     // Serializes the whole check-then-write section below across concurrent
     // pushes for the same user (e.g. two devices creating a workspace at
@@ -326,7 +394,7 @@ async fn push_workspace(
 }
 
 async fn push_project(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -363,13 +431,13 @@ async fn push_project(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_task(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -397,7 +465,7 @@ async fn push_task(
           id, workspace_id, title, status, notes,
           project_id, parent_id, ticket_id, completed_at, extra,
           updated_at, deleted_at, synced_at
-        ) VALUES (
+        ) SELECT
           $1,$2,$3,$4,$5,$6,$7,$8,
           -- Same rule as the conflict branch below, for a task arriving
           -- already resolved that has never been seen here: nothing stored
@@ -407,7 +475,10 @@ async fn push_task(
           -- Postgres inferring both parameters as text.
           COALESCE($9::timestamptz, CASE WHEN $4 IN ('done', 'cancelled') THEN $11::timestamptz END),
           $10,$11,$12,NOW()
-        )
+        -- Treat missing and inaccessible references alike. Never replace a
+        -- client's valid relation with NULL just because it arrived too early.
+        WHERE ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM project WHERE id=$6 AND workspace_id=ANY($13)))
+          AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM task WHERE id=$7 AND workspace_id=ANY($13)))
         ON CONFLICT (id) DO UPDATE SET
           title        = EXCLUDED.title,
           status       = EXCLUDED.status,
@@ -462,14 +533,14 @@ async fn push_task(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 // Habits are user-global. workspace_id is kept nullable for back-compat but is
 // no longer used for scoping; the owner guard is `habit.user_id = $user`.
-async fn push_habit(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_habit(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -492,7 +563,7 @@ async fn push_habit(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Re
         INSERT INTO habit (
           id, user_id, workspace_id, name, icon, kind, target_count,
           frequency, frequency_days, extra, updated_at, deleted_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+        ) VALUES ($1,$2,(SELECT w.id FROM workspace w WHERE w.id=$3 AND w.owner_id=$2),$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
         ON CONFLICT (id) DO UPDATE SET
           name           = EXCLUDED.name,
           icon           = EXCLUDED.icon,
@@ -521,12 +592,16 @@ async fn push_habit(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Re
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_habit_log(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_habit_log(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -548,7 +623,8 @@ async fn push_habit_log(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -
         r#"
         INSERT INTO habit_log (
           id, habit_id, user_id, date, value, completed_at, updated_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+        ) SELECT $1,$2,$3,$4,$5,$6,$7,NOW()
+          FROM habit WHERE id = $2 AND user_id = $3
         ON CONFLICT (habit_id, date) DO UPDATE SET
           value        = EXCLUDED.value,
           -- Same reasoning as task.completed_at above.
@@ -566,13 +642,13 @@ async fn push_habit_log(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -
         completed_at,
         e.updated_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_pomodoro_session(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -616,18 +692,23 @@ async fn push_pomodoro_session(
         r#"
         INSERT INTO pomodoro_session (
           id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,
-          actual_duration_seconds, kind, status, device_id, updated_at, synced_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+          actual_duration_seconds, kind, status, device_id, updated_at, deleted_at, synced_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,
+                  CASE WHEN $13::timestamptz IS NULL THEN $12 ELSE clock_timestamp() END,$13,NOW())
         ON CONFLICT (id) DO UPDATE SET
-          workspace_id            = EXCLUDED.workspace_id,
-          task_id                 = EXCLUDED.task_id,
-          actual_duration_seconds = EXCLUDED.actual_duration_seconds,
-          status                  = EXCLUDED.status,
-          ended_at                = EXCLUDED.ended_at,
+          workspace_id            = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.workspace_id ELSE pomodoro_session.workspace_id END,
+          task_id                 = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.task_id ELSE pomodoro_session.task_id END,
+          actual_duration_seconds = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.actual_duration_seconds ELSE pomodoro_session.actual_duration_seconds END,
+          status                  = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.status ELSE pomodoro_session.status END,
+          ended_at                = CASE WHEN EXCLUDED.deleted_at IS NULL THEN EXCLUDED.ended_at ELSE pomodoro_session.ended_at END,
           updated_at              = EXCLUDED.updated_at,
+          deleted_at              = EXCLUDED.deleted_at,
           synced_at               = NOW()
-        WHERE EXCLUDED.updated_at >= pomodoro_session.updated_at
-          AND pomodoro_session.workspace_id = ANY($13)
+        WHERE pomodoro_session.deleted_at IS NULL
+          AND (pomodoro_session.work_agent_id IS NULL OR
+               (EXCLUDED.deleted_at IS NOT NULL AND pomodoro_session.status = 'completed'))
+          AND (EXCLUDED.deleted_at IS NOT NULL OR EXCLUDED.updated_at >= pomodoro_session.updated_at)
+          AND pomodoro_session.workspace_id = ANY($14)
         "#,
         id,
         workspace_id,
@@ -641,14 +722,19 @@ async fn push_pomodoro_session(
         status,
         device_id,
         e.updated_at,
+        e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_task_order(state: &AppState, workspace_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_task_order(
+    conn: &mut PgConnection,
+    workspace_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let priority_ids = if e.data["priority_ids"].is_array() {
         e.data["priority_ids"].clone()
     } else {
@@ -683,13 +769,13 @@ async fn push_task_order(state: &AppState, workspace_id: uuid::Uuid, e: &SyncEnt
         backlog_ids,
         e.updated_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 async fn push_meeting(
-    state: &AppState,
+    conn: &mut PgConnection,
     workspace_id: uuid::Uuid,
     allowed: &[uuid::Uuid],
     e: &SyncEntity,
@@ -753,12 +839,12 @@ async fn push_meeting(
         e.deleted_at,
         allowed,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_device(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let id = match parse_entity_id(e) {
         Some(v) => v,
         None => return Ok(()),
@@ -794,7 +880,7 @@ async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
         version,
         synced,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -802,7 +888,11 @@ async fn push_device(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
 /// Achievements are append-only history: an award happened, and nothing later
 /// un-happens it. The upsert exists only so the same row arriving from two
 /// devices converges instead of duplicating.
-async fn push_achievement(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_achievement(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -825,7 +915,7 @@ async fn push_achievement(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity)
     sqlx::query!(
         r#"
         INSERT INTO achievement (id, user_id, kind, earned_on, habit_id, updated_at, deleted_at, synced_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+        VALUES ($1,$2,$3,$4,(SELECT id FROM habit WHERE id=$5 AND user_id=$2),$6,$7,NOW())
         ON CONFLICT (user_id, id) DO UPDATE SET
           kind       = EXCLUDED.kind,
           earned_on  = EXCLUDED.earned_on,
@@ -846,7 +936,7 @@ async fn push_achievement(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity)
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -882,7 +972,7 @@ fn bounded_object(v: &Value, max: usize) -> Option<Value> {
 
 /// An installed plugin. The manifest is stored as the client validated it;
 /// the server only bounds its size and never interprets it.
-async fn push_plugin(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_plugin(conn: &mut PgConnection, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -950,14 +1040,18 @@ async fn push_plugin(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> R
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
 /// One record of a plugin's collection. The (user_id, plugin_id) foreign key
 /// rejects a record whose plugin isn't this user's.
-async fn push_plugin_record(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_plugin_record(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let Ok(id) = e.id.parse::<uuid::Uuid>() else {
         return Ok(());
     };
@@ -1009,12 +1103,16 @@ async fn push_plugin_record(state: &AppState, user_id: uuid::Uuid, e: &SyncEntit
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_detection_rule(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     // Detection-rule ids are stable string keys (e.g. "r-linear"), not UUIDs, so
     // identical presets seeded on every install converge to one row.
     if e.id.is_empty() {
@@ -1058,7 +1156,7 @@ async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEnti
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -1067,7 +1165,11 @@ async fn push_detection_rule(state: &AppState, user_id: uuid::Uuid, e: &SyncEnti
 /// client syncs them; if one ever tried, they'd still never be stored here.
 const DEVICE_ONLY_SETTINGS: &[&str] = &["calendar_connections", "auth_session"];
 
-async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity) -> Result<()> {
+async fn push_user_setting(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+    e: &SyncEntity,
+) -> Result<()> {
     let key = e.data["key"].as_str().unwrap_or("").to_owned();
     if key.is_empty() || DEVICE_ONLY_SETTINGS.contains(&key.as_str()) {
         return Ok(());
@@ -1089,7 +1191,7 @@ async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity
         e.updated_at,
         e.deleted_at,
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await?;
     Ok(())
 }
@@ -1099,21 +1201,60 @@ async fn push_user_setting(state: &AppState, user_id: uuid::Uuid, e: &SyncEntity
 pub async fn pull(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    headers: HeaderMap,
     Query(q): Query<PullQuery>,
-) -> Result<Json<PullResponse>> {
-    // Sync-gate only — the resolved features aren't otherwise used on the
-    // pull path (see the "Meetings" block below for why calendar isn't
-    // gated here).
-    require_sync_entitlement(&state, auth.id).await?;
+) -> Result<Response> {
+    let mut conn = state.pool.acquire().await?;
+    if !state.config.agents_available_for(auth.id) && !q.time_tombstones {
+        let (features, epoch) = agent_sync::sync_features(&mut conn, auth.id).await?;
+        if !features.sync {
+            return Err(AppError::Forbidden);
+        }
+        require_current_epoch(&headers, epoch)?;
+        return Ok((
+            [(CACHE_CONTROL, "no-store")],
+            pull_inner(&mut conn, auth, q).await?,
+        )
+            .into_response());
+    }
+    // Serialize Pro pulls with agent writes and time deletions. Otherwise
+    // a mutation can receive a timestamp before the cursor but commit after
+    // the relevant SELECT.
+    let mut tx = conn.begin().await?;
+    agent_sync::lock_account(&mut tx, auth.id).await?;
+    let (features, epoch) = agent_sync::sync_features(&mut tx, auth.id).await?;
+    require_current_epoch(&headers, epoch)?;
+    let draining = if features.sync {
+        false
+    } else {
+        let device = limited_device(&state, auth.id, &headers)?;
+        let phase = agent_sync::authorize_device(&mut tx, auth.id, device, true).await?;
+        if phase != Phase::Draining && !features.agents {
+            return Err(AppError::Forbidden);
+        }
+        phase == Phase::Draining
+    };
+    let user = auth.id;
+    let mut response = pull_inner(&mut tx, auth, q).await?;
+    if draining {
+        response.drain_receipt = Some(agent_sync::drain_receipt(&mut tx, user).await?);
+    }
+    tx.commit().await?;
+    Ok(([(CACHE_CONTROL, "no-store")], response).into_response())
+}
 
+async fn pull_inner(
+    conn: &mut PgConnection,
+    auth: AuthUser,
+    q: PullQuery,
+) -> Result<Json<PullResponse>> {
     let mut entities: Vec<SyncEntity> = Vec::new();
-    // The cursor comes from the database's clock, not this process's: the
-    // rows it's compared against are stamped by the database (NOW() in the
-    // updated_at / server_updated_at triggers). An app server running ahead
-    // of the database would otherwise hand out a cursor past rows written a
-    // moment earlier, and the next pull would skip them.
+    // Use the database clock, not this process's. Keep the conservative
+    // transaction-start cursor for locked pulls; writes serialized behind
+    // the pull use write-time stamps where required (e.g. time and Apps).
+    // An app server clock ahead of the DB could otherwise skip changes.
     let server_time: DateTime<Utc> = sqlx::query_scalar!(r#"SELECT NOW() AS "now!""#)
-        .fetch_one(&state.pool)
+        .fetch_one(&mut *conn)
         .await?;
 
     // Workspaces — everything the user is a member of (changed since `since`)
@@ -1128,7 +1269,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     for row in workspaces {
@@ -1158,7 +1299,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         let fake_id = uuid::Uuid::new_v5(
@@ -1182,7 +1323,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1205,7 +1346,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1230,7 +1371,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1258,7 +1399,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1286,7 +1427,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1312,7 +1453,7 @@ pub async fn pull(
         auth.id,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1328,7 +1469,7 @@ pub async fn pull(
     }
 
     // Workspace-scoped entities across ALL of the user's workspaces
-    let ws_ids: Vec<uuid::Uuid> = user_workspace_ids(&state, auth.id)
+    let ws_ids: Vec<uuid::Uuid> = user_workspace_ids(conn, auth.id)
         .await?
         .into_iter()
         .collect();
@@ -1336,6 +1477,7 @@ pub async fn pull(
         return Ok(Json(PullResponse {
             entities,
             server_time,
+            drain_receipt: None,
         }));
     }
 
@@ -1346,7 +1488,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1371,7 +1513,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1413,7 +1555,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1436,13 +1578,16 @@ pub async fn pull(
     // Pomodoro sessions
     for row in sqlx::query!(
         r#"SELECT id, workspace_id, task_id, ticket_id, mode, started_at, ended_at,
-                  actual_duration_seconds, kind, status, device_id, updated_at
+                  actual_duration_seconds, kind, status, device_id, updated_at, deleted_at
            FROM pomodoro_session
-           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)"#,
+           WHERE workspace_id = ANY($1) AND ($2::timestamptz IS NULL OR updated_at > $2)
+             AND (work_agent_id IS NULL OR status NOT IN ('active', 'cancelled'))
+             AND ($3::boolean OR deleted_at IS NULL)"#,
         &ws_ids,
         q.since,
+        q.time_tombstones,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1456,7 +1601,7 @@ pub async fn pull(
                 "kind": row.kind, "status": row.status, "device_id": row.device_id,
             }),
             updated_at: row.updated_at,
-            deleted_at: None,
+            deleted_at: row.deleted_at,
         });
     }
 
@@ -1468,7 +1613,7 @@ pub async fn pull(
         &ws_ids,
         q.since,
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?
     {
         entities.push(SyncEntity {
@@ -1505,32 +1650,54 @@ pub async fn pull(
     Ok(Json(PullResponse {
         entities,
         server_time,
+        drain_receipt: None,
     }))
 }
 
 // ─── Guards ───────────────────────────────────────────────────────────────────
 
-// Returns the resolved features alongside the pass/fail check so callers
-// (push/pull) don't need a second query to gate other per-feature behavior
-// (max_workspaces, calendar) within the same request.
-async fn require_sync_entitlement(
-    state: &AppState,
-    user_id: uuid::Uuid,
-) -> Result<crate::models::EntitlementFeatures> {
-    let sub = sqlx::query!(
-        "SELECT plan, feature_overrides FROM subscription WHERE user_id = $1",
-        user_id
-    )
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(AppError::Forbidden)?;
+/// The default is the original mirror, so existing clients still work at
+/// epoch zero. Once the mirror changes, a stale device must rebaseline before
+/// any write or cursor-bearing pull; accepting an old cursor could skip data.
+fn require_current_epoch(headers: &HeaderMap, epoch: i32) -> Result<()> {
+    let mut values = headers.get_all("x-pomodoso-sync-epoch").iter();
+    let reported = match values.next() {
+        None => Some(0),
+        Some(value) => value.to_str().ok().and_then(|v| v.parse::<i32>().ok()),
+    };
+    if reported != Some(epoch) || values.next().is_some() {
+        return Err(AppError::Conflict("sync_epoch_mismatch".into()));
+    }
+    Ok(())
+}
 
-    let features =
-        crate::models::EntitlementFeatures::resolve(&sub.plan, sub.feature_overrides.as_ref());
-    if !features.sync {
+pub async fn get_epoch(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Response> {
+    let (_, epoch) = agent_sync::sync_features(&mut *state.pool.acquire().await?, auth.id).await?;
+    Ok((
+        [(CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"sync_epoch": epoch})),
+    )
+        .into_response())
+}
+
+fn limited_device(state: &AppState, user: Uuid, headers: &HeaderMap) -> Result<Uuid> {
+    if !state.config.agents_available_for(user) {
         return Err(AppError::Forbidden);
     }
-    Ok(features)
+    let mut values = headers.get_all("x-pomodoso-device").iter();
+    let device = values
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok());
+    if values.next().is_some() {
+        return Err(AppError::ForbiddenBecause("device_required".into()));
+    }
+    device
+        .filter(|id| !id.is_nil())
+        .ok_or_else(|| AppError::ForbiddenBecause("device_required".into()))
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

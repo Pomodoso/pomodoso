@@ -67,6 +67,11 @@ export interface EntitlementFeatures {
   ai_summary: boolean;
   history_unlimited: boolean;
   api_integrations: boolean;
+  agents: boolean;
+  /** Limited single-device sync after agent consent. Separate from Pro sync. */
+  agent_sync: boolean;
+  /** null means unlimited. Only writes and reports consume this budget. */
+  agent_uses_per_day: number | null;
   /** Publishing a plugin to the directory as private. */
   private_plugins: boolean;
   max_devices: number;
@@ -104,6 +109,9 @@ export const FREE_ENTITLEMENTS: Entitlements = {
     ai_summary: false,
     history_unlimited: false,
     api_integrations: false,
+    agents: false,
+    agent_sync: false,
+    agent_uses_per_day: 10,
     private_plugins: false,
     max_devices: 1,
     max_workspaces: 1,
@@ -121,6 +129,9 @@ export const PRO_ENTITLEMENTS: Entitlements = {
     ai_summary: false,
     history_unlimited: true,
     api_integrations: false,
+    agents: false,
+    agent_sync: false,
+    agent_uses_per_day: null,
     private_plugins: true,
     max_devices: 10,
     max_workspaces: 999,
@@ -416,6 +427,7 @@ export type ExtensionMessage =
   | { type: 'timer.snooze' }
   | { type: 'timer.stop' }
   | { type: 'timer.clearPendingSegment' }
+  | { type: 'timer.discardLocalData' }
   | { type: 'timer.extendBreak' }
   | { type: 'timer.startNextPomo' }
   | { type: 'ticket.detected'; payload: TicketRef | null }

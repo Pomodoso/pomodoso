@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sync SET agent_sync_device_id = $2,\n                 switched_at = CASE WHEN agent_sync_device_id IS NULL THEN switched_at ELSE clock_timestamp() END\n             WHERE user_id = $1 AND (agent_sync_device_id IS NULL OR switched_at IS NULL\n                  OR switched_at <= clock_timestamp() - interval '24 hours')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b9f6189f45b57b03f70447e9329adc341d4d0ff966a4317f5ec0d12552ba9c7"
+}

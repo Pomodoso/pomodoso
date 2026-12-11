@@ -1,11 +1,11 @@
-import { pullScope, readSyncChoice, writeSyncChoice, type SyncChoice } from '@pomodoso/types';
+import { pullScope, readSyncChoice, SYNC_EPOCH_KEY, writeSyncChoice, type PendingSyncChoice, type SyncChoice, type SyncMode } from '@pomodoso/types';
 import { eq, inArray, not } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import { forgetHabitClock } from '@/hooks/useHabitTimer';
 import { cancelScheduledNotification } from '@/notifications';
 import { hasUserData } from '@/utils/seed';
-import { habits, habitHistory, meeting, plugin, pluginRecord, pomodoroSession, project, settings, task, taskOrder, timerPrefs, workspace, SEED_IDS_KEY, WELCOME_SEEN_KEY } from '@/db/schema';
+import { achievements, habits, habitHistory, meeting, plugin, pluginRecord, pomodoroSession, project, settings, task, taskOrder, timerPrefs, workspace, SEED_IDS_KEY, WELCOME_SEEN_KEY } from '@/db/schema';
 
 // What happens the first time an account signs in on a device that already
 // has data of its own.
@@ -78,8 +78,8 @@ export function hasLocalData(): boolean {
  *
  *  syncNow() runs from five triggers that have no access to React state, so
  *  the answer from /me is cached here for them to read. */
-export function recordSyncEntitlement(allowed: boolean): void {
-  putSetting(CAN_SYNC_KEY, allowed ? '1' : '0');
+export function recordSyncEntitlement(mode: SyncMode): void {
+  putSetting(CAN_SYNC_KEY, mode === 'full' ? '1' : mode === 'agent' ? 'agent' : '0');
 }
 
 /** Whether the account may sync. Unknown counts as no.
@@ -89,8 +89,9 @@ export function recordSyncEntitlement(allowed: boolean): void {
  *  "This device already has data" dialog, followed by a 403 from the backend
  *  and a "Sync failed" alert: a question they were asked, answered, and could
  *  never have acted on. */
-export function canSync(): boolean {
-  return getSetting(CAN_SYNC_KEY) === '1';
+export function getSyncMode(): SyncMode {
+  const stored = getSetting(CAN_SYNC_KEY);
+  return stored === '1' ? 'full' : stored === 'agent' ? 'agent' : 'off';
 }
 
 /** True when sync must not run yet because the user hasn't answered.
@@ -131,32 +132,36 @@ export function needsSyncChoice(scope: string): boolean {
  *  That's the honest outcome — the session is local data and the user chose
  *  to discard local data — and it leaves nothing dangling, which keeping the
  *  row while deleting its task would not. */
-export function discardLocalData(): void {
-  // A running habit clock goes with the habits it ran on. Its goal alert is
-  // cancelled after the deletes below, like a restore does.
-  const clockNotification = forgetHabitClock();
-  db.delete(task).run();
-  db.delete(project).run();
-  db.delete(workspace).run();
-  db.delete(habits).run();
-  db.delete(habitHistory).run();
-  db.delete(pomodoroSession).run();
-  db.delete(meeting).run();
-  db.delete(taskOrder).run();
-  db.delete(pluginRecord).run();
-  db.delete(plugin).run();
-  db.delete(timerPrefs).run();
-  // `can_sync` survives alongside device_id. It describes the account that is
-  // signing in, not the data being abandoned, and wiping it here would leave
-  // syncNow() bailing out immediately after the user chose "use my account
-  // only" — the one path where a sync absolutely has to follow.
-  // The seed registry and welcome flag survive too: they record that this
-  // install already had its demo and its welcome. Without them the next
-  // launch re-seeds the demo into whatever table the account left empty.
-  db.delete(settings)
-    .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY])))
-    .run();
+export function replaceLocalData(applySnapshot: () => void): void {
+  // All statements in this callback (including applySnapshot's existing
+  // sync writers) run synchronously on the same Expo SQLite connection.
+  // Network or notification APIs must stay outside the transaction.
+  const active = db.select({ id: pomodoroSession.notificationId }).from(pomodoroSession)
+    .where(inArray(pomodoroSession.status, ['active', 'paused'])).all();
+  const clockNotification = db.transaction(tx => {
+    const notification = forgetHabitClock();
+    tx.delete(task).run();
+    tx.delete(project).run();
+    tx.delete(workspace).run();
+    tx.delete(habits).run();
+    tx.delete(habitHistory).run();
+    tx.delete(achievements).run();
+    tx.delete(pomodoroSession).run();
+    tx.delete(meeting).run();
+    tx.delete(taskOrder).run();
+    tx.delete(pluginRecord).run();
+    tx.delete(plugin).run();
+    tx.delete(timerPrefs).run();
+    // Sync capability and seed registry describe this install, not the data
+    // being abandoned. Keep them so sync resumes without re-seeding demos.
+    tx.delete(settings)
+      .where(not(inArray(settings.key, [DEVICE_ID_KEY, CAN_SYNC_KEY, SEED_IDS_KEY, WELCOME_SEEN_KEY, SYNC_EPOCH_KEY])))
+      .run();
+    applySnapshot();
+    return notification;
+  });
   void cancelScheduledNotification(clockNotification);
+  for (const { id } of active) void cancelScheduledNotification(id);
 }
 
 // ─── Prompting ────────────────────────────────────────────────────────────────
@@ -167,14 +172,14 @@ export function discardLocalData(): void {
 // foreground poll as well as from React, and none of those have a provider
 // above them.
 
-type Listener = (scope: string | null) => void;
+type Listener = (choice: PendingSyncChoice | null) => void;
 
-let _pending: string | null = null;
+let _pending: PendingSyncChoice | null = null;
 const _listeners = new Set<Listener>();
 
-export function requestSyncChoice(scope: string): void {
-  if (_pending === scope) return;
-  _pending = scope;
+export function requestSyncChoice(scope: string, canReplace: boolean): void {
+  if (_pending?.scope === scope && _pending.canReplace === canReplace) return;
+  _pending = { scope, canReplace };
   for (const listener of _listeners) listener(_pending);
 }
 
@@ -184,7 +189,7 @@ export function resolveSyncChoice(): void {
   for (const listener of _listeners) listener(null);
 }
 
-export function getPendingSyncChoice(): string | null {
+export function getPendingSyncChoice(): PendingSyncChoice | null {
   return _pending;
 }
 

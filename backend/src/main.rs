@@ -1,3 +1,4 @@
+mod agent_retention;
 mod apple;
 mod config;
 mod db;
@@ -36,6 +37,12 @@ pub struct AppState {
 async fn main() -> anyhow::Result<()> {
     // Load .env in development
     let _ = dotenvy::dotenv();
+
+    // Operator command, not part of the server. See mcp/ops/mirror-retention.md.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("retire-agent-mirror") {
+        return retire_agent_mirror_cli(&args[1..]).await;
+    }
 
     // Error reporting — only active when SENTRY_DSN is set. The guard must live
     // for the whole program, so keep it bound until main returns.
@@ -88,7 +95,14 @@ async fn main() -> anyhow::Result<()> {
 
     let auth = axum_middleware::from_fn_with_state(state.clone(), middleware::auth::require_auth);
 
+    let span_expiry_pool = state.config.agents_enabled.then(|| state.pool.clone());
+    let agents = if state.config.agents_enabled {
+        routes::agents::router(state.clone())
+    } else {
+        Router::new()
+    };
     let app = Router::new()
+        .merge(agents)
         // Public routes — no auth
         .route("/health", get(routes::health::health))
         // Plugin directory: browsing is public, like the web directory.
@@ -167,6 +181,10 @@ async fn main() -> anyhow::Result<()> {
         .route(
             "/sync/pull",
             get(routes::sync::pull).route_layer(auth.clone()),
+        )
+        .route(
+            "/sync/epoch",
+            get(routes::sync::get_epoch).route_layer(auth.clone()),
         )
         .route(
             "/workspaces",
@@ -266,6 +284,9 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("listening on {addr}");
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    if let Some(pool) = span_expiry_pool {
+        tokio::spawn(routes::agent_time::work::run_expiry(pool));
+    }
     axum::serve(listener, app).await?;
 
     Ok(())
@@ -275,4 +296,28 @@ async fn fetch_jwks(http: &reqwest::Client, supabase_url: &str) -> anyhow::Resul
     let url = format!("{}/auth/v1/.well-known/jwks.json", supabase_url);
     let jwks = http.get(&url).send().await?.json::<JwkSet>().await?;
     Ok(jwks)
+}
+
+/// `pomodoso-backend retire-agent-mirror <user-uuid> [--execute]`. Dry run by
+/// default. Prints only the outcome and counts, never content.
+async fn retire_agent_mirror_cli(args: &[String]) -> anyhow::Result<()> {
+    let (user, execute) = match args {
+        [user] => (user, false),
+        [user, flag] if flag == "--execute" => (user, true),
+        _ => anyhow::bail!("usage: retire-agent-mirror <user-uuid> [--execute]"),
+    };
+    let user: uuid::Uuid = user.parse()?;
+    let database_url = std::env::var("DATABASE_URL")?;
+    let pool = db::create_pool(&database_url).await?;
+    let outcome = agent_retention::retire_free_agent_mirror(&pool, user, execute).await?;
+    println!("{outcome:?}");
+    if matches!(outcome, agent_retention::RetireOutcome::Eligible { .. }) {
+        // The erasure bumps sync_epoch; builds without epoch recovery stop syncing.
+        eprintln!("Before --execute: the account's devices must run releases with sync-epoch recovery (see mcp/ops/mirror-retention.md).");
+    }
+    match outcome {
+        agent_retention::RetireOutcome::Eligible { .. }
+        | agent_retention::RetireOutcome::Erased { .. } => Ok(()),
+        _ => std::process::exit(2),
+    }
 }

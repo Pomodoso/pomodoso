@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { listAgentConnections, revokeAgentConnection, TokenApiClient } from '@pomodoso/api';
+import { AgentConnections } from '@pomodoso/ui';
 import type React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { DetectionRule, SoundSettings, SoundEvent, Entitlements } from '@pomodoso/types';
+import { MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type DetectionRule, type SoundSettings, type SoundEvent, type Entitlements } from '@pomodoso/types';
 import { playSound } from '../sounds';
 import type { TimerSettings } from './App';
 import {
@@ -22,6 +24,7 @@ import {
 } from '@pomodoso/types';
 import { updateTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { WEB_URL } from '../webUrl';
+import { LOCAL_TIMER_CONTROL_KEY, localTimerControlAllowed } from '../native-timer-preview';
 import { localDate, type ProjectRow } from '../db';
 import { projectArchived, projectArchiveEndDate } from '@pomodoso/types';
 import { PROJECT_PALETTE } from './TaskDetailState';
@@ -38,7 +41,7 @@ const PRESET_CATALOG = [
   { id: 'arxiv',   name: 'arXiv',  icon: '∂', urlPattern: 'arxiv\\.org\\/abs\\/',                             description: 'Papers on arxiv.org' },
 ];
 
-type SettingsPage = 'main' | 'task-detection' | 'task-statuses' | 'timer-defaults' | 'workspaces' | 'projects' | 'sounds' | 'general' | 'calendar' | 'data' | 'account';
+type SettingsPage = 'main' | 'task-detection' | 'task-statuses' | 'timer-defaults' | 'workspaces' | 'projects' | 'sounds' | 'general' | 'calendar' | 'data' | 'account' | 'agents';
 
 interface Workspace {
   id: string;
@@ -87,6 +90,10 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
 
   if (page === 'account') {
     return <AccountPage auth={auth} entitlements={entitlements} onSyncNow={onSyncNow} onBack={() => setPage('main')} />;
+  }
+
+  if (page === 'agents') {
+    return <AgentsPage auth={auth} enabled={entitlements.features.agents} onBack={() => setPage('main')} />;
   }
 
   if (page === 'calendar') {
@@ -169,6 +176,9 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
               description={auth.session ? (isPro ? 'Pro · syncing' : 'Free · upgrade for sync') : 'Sign in to sync across devices'}
               onClick={() => setPage('account')}
             />
+            {auth.session && entitlements.features.agents && (
+              <NavRow icon="◇" title="Agents" description={import.meta.env.VITE_MCP_LAUNCHED === 'true' ? 'Connect your coding agent' : 'Manage agent access'} onClick={() => setPage('agents')} />
+            )}
           </NavGroup>
           <NavGroup>
             <NavRow
@@ -945,6 +955,130 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
       <div style={{ display: 'flex', gap: 6 }}>
         <button onClick={save} disabled={!canSave} style={{ flex: 1, padding: '5px 0', background: canSave ? 'var(--color-accent)' : 'var(--color-border)', color: canSave ? '#fff' : 'var(--color-text-faint)', border: 'none', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 600, cursor: canSave ? 'pointer' : 'default' }}>Save</button>
         <button onClick={onCancel} style={{ padding: '5px 12px', background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: 12, color: 'var(--color-text-muted)', cursor: 'pointer' }}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function NativeTimerPreviewCard() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const permission: chrome.permissions.Permissions = { permissions: ['nativeMessaging'] };
+  useEffect(() => {
+    let mounted = true;
+    let revision = 0;
+    const permissionChanged = (value: chrome.permissions.Permissions) => {
+      if (!value.permissions?.includes('nativeMessaging')) return;
+      const current = ++revision;
+      void chrome.permissions.contains({ permissions: ['nativeMessaging'] }).then(allowed => {
+        if (mounted && revision === current) { setAllowed(allowed); setMessage(''); }
+      }, () => {
+        if (mounted && revision === current) { setAllowed(false); setMessage('Could not check the Chrome permission.'); }
+      });
+    };
+    chrome.permissions.onAdded.addListener(permissionChanged);
+    chrome.permissions.onRemoved.addListener(permissionChanged);
+    permissionChanged({ permissions: ['nativeMessaging'] });
+    return () => {
+      mounted = false;
+      chrome.permissions.onAdded.removeListener(permissionChanged);
+      chrome.permissions.onRemoved.removeListener(permissionChanged);
+    };
+  }, []);
+  async function toggle() {
+    if (busy || allowed === null) return;
+    setBusy(true);
+    try {
+      // Called directly on click: Chrome requires a user gesture for request().
+      const changed = allowed ? await chrome.permissions.remove(permission) : await chrome.permissions.request(permission);
+      // The button label follows Chrome's permission events; only report a no-op.
+      if (!changed) setMessage('Chrome did not change the permission.');
+    } catch { setMessage('Could not update the Chrome permission.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section aria-label="Local timer preview">
+      <h3>Local timer preview</h3>
+      {<p>Apps running as your computer user, including your MCP client, can read your timer’s status, session ID and timing. They cannot see task names or change the timer unless you allow it below.</p>}
+      <button type="button" className="btn btn-ghost" disabled={busy || allowed === null} onClick={() => void toggle()}>
+        {allowed ? 'Revoke local timer access' : 'Allow local timer status'}
+      </button>
+      {import.meta.env.VITE_MCP_TIMER_CONTROL === 'true' && allowed && <LocalTimerControlToggle />}
+      <p role="status">{message}</p>
+    </section>
+  );
+}
+
+/** A separate opt-in: reading the timer never implies changing it. */
+function LocalTimerControlToggle() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    const sync = () => { void localTimerControlAllowed().then(v => { if (mounted) setEnabled(v); }, () => { if (mounted) setEnabled(false); }); };
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && LOCAL_TIMER_CONTROL_KEY in changes) sync();
+    };
+    chrome.storage.onChanged.addListener(changed);
+    sync();
+    return () => { mounted = false; chrome.storage.onChanged.removeListener(changed); };
+  }, []);
+  return (
+    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+      <input type="checkbox" disabled={enabled === null} checked={enabled === true}
+        onChange={e => { void chrome.storage.local.set({ [LOCAL_TIMER_CONTROL_KEY]: e.target.checked }); }} />
+      <span>Also let those apps start, pause, resume or cancel a Pomodoro. They can’t cancel one with a task attached or unlogged task time.</span>
+    </label>
+  );
+}
+
+function AgentSetupCard() {
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  useEffect(() => {
+    if (copyStatus !== 'copied') return;
+    const timeout = setTimeout(() => setCopyStatus('idle'), 2000);
+    return () => clearTimeout(timeout);
+  }, [copyStatus]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(MCP_STDIO_PAIR_COMMAND); setCopyStatus('copied'); }
+    catch { setCopyStatus('error'); }
+  };
+  return (
+    <section aria-label="Connect your coding agent" style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: 12, marginBottom: 14 }}>
+      <strong>Connect your coding agent</strong>
+      <p style={{ margin: '5px 0 9px' }}>Plan your day, update tasks and log focus from your MCP client. You choose the permissions.</p>
+      <code style={{ display: 'block', overflowWrap: 'anywhere', userSelect: 'all' }}>{MCP_STDIO_PAIR_COMMAND}</code>
+      <p style={{ margin: '5px 0' }}>Requires Node 22+. After pairing, add <code>npx -y @pomodoso/mcp</code> to your client.</p>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 9 }}>
+        <button type="button" className="btn btn-ghost" onClick={() => void copy()}>Copy command</button>
+        <a href={MCP_SETUP_GUIDE_URL} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>
+      </div>
+      <span role="status">{copyStatus === 'copied' ? 'Copied' : copyStatus === 'error' ? 'Copy failed. Select the command above to copy it.' : ''}</span>
+    </section>
+  );
+}
+
+function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boolean; onBack: () => void }) {
+  const token = auth.session?.access_token;
+  const actions = useMemo(() => {
+    const base = import.meta.env.VITE_API_URL as string | undefined;
+    if (!base || !token) return null;
+    const client = new TokenApiClient(base, token);
+    return {
+      load: (signal: AbortSignal) => listAgentConnections(client, signal),
+      revoke: (id: string) => revokeAgentConnection(client, id),
+    };
+  }, [token]);
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <SubPageHeader title="Agents" onBack={onBack} />
+      <div className="scroll-area" style={{ padding: 14, fontSize: 13 }}>
+        {import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true' && <NativeTimerPreviewCard />}
+        {auth.session && enabled && actions ? <>
+          {import.meta.env.VITE_MCP_LAUNCHED === 'true' && <AgentSetupCard />}
+          <AgentConnections key={auth.session.user.id} {...actions} />
+        </>
+          : <p>Agent connections aren't available for this account.</p>}
       </div>
     </div>
   );

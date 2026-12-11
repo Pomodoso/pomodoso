@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pomodoro_session (id, workspace_id, task_id, ticket_id, started_at, ended_at,\n            actual_duration_seconds, mode, kind, status, created_at, updated_at, synced_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, 'stopwatch', 'focus', 'completed', $8, $8, $8)\n         ON CONFLICT (id) DO NOTHING\n         RETURNING id, task_id AS \"task_id!\", started_at, ended_at AS \"ended_at!\",\n            actual_duration_seconds AS duration_seconds, mode",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "task_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "ended_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "duration_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "mode",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "0724d3a61db9ec43bbdde98e37250c4b971b8082a87b5518e407eece9b62bd99"
+}
