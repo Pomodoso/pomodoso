@@ -1,9 +1,10 @@
 # Changelog
 
-## v1.4.6 (In progress)
+## v1.4.6
 
 ### Agents
 
+- **Connect your coding agent** — Settings → Agents has a card to connect Pomodoso to Claude Code or another MCP client: copy the pairing command (Node 22+) or open the setup guide. Your agent can then plan your day, update tasks and log focus time, with only the permissions you choose; revoke it there anytime. Free includes 20 changes a day; reading is unlimited.
 - **See your agents' daily changes** — Settings → Agents shows how many of today's agent changes you've used, with a bar, and when they renew (your midnight). At the limit it says so: your agents can still read, and changes, reports and App values resume when it renews. On Pro it says Unlimited.
 
 ## v1.4.5
