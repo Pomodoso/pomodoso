@@ -3,8 +3,13 @@ name: MCP npm and registry release
 on:
   push:
     tags: ['mcp-v*']
-  # Select the same release tag to retry registry registration without republishing npm.
+  # A retry uses the current workflow on main but checks out the original tag.
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing MCP release tag (e.g. mcp-v0.1.0); only registers it
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,12 +21,18 @@ concurrency:
 
 jobs:
   release:
-    if: vars.MCP_RELEASE_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/mcp-v')
+    if: >-
+      vars.MCP_RELEASE_ENABLED == 'true' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mcp-v')) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && startsWith(inputs.release_tag, 'mcp-v')))
     environment: mcp-release
     runs-on: ubuntu-latest
+    env:
+      RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_REF }}
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@v4
@@ -34,7 +45,7 @@ jobs:
       - name: Require an approved main commit and the matching release tag
         run: |
           git merge-base --is-ancestor HEAD origin/main
-          node mcp/ops/check-release.mjs --publish
+          GITHUB_REF="$RELEASE_REF" node mcp/ops/check-release.mjs --publish
 
       - name: Verify the remote transport is reachable before publishing stdio
         run: |
@@ -45,7 +56,7 @@ jobs:
 
       - name: Test release bundles
         run: |
-          pnpm --filter @pomodoso/mcp install --frozen-lockfile
+          pnpm --filter @pomodoso/mcp... install --frozen-lockfile
           pnpm --filter @pomodoso/mcp typecheck
           pnpm --filter @pomodoso/mcp test
 
@@ -59,7 +70,11 @@ jobs:
         run: |
           version=$(node -p 'require("./mcp/package.json").version')
           for attempt in {1..18}; do
-            if curl --silent --show-error --fail --max-time 6 "https://registry.npmjs.org/@pomodoso%2fmcp/$version" > /dev/null; then
+            if manifest=$(curl --silent --show-error --fail --max-time 6 "https://registry.npmjs.org/@pomodoso%2fmcp/$version") &&
+               tarball=$(jq -er --arg version "$version" '
+                 select(.name == "@pomodoso/mcp" and .version == $version) | .dist.tarball |
+                 select(. == ("https://registry.npmjs.org/@pomodoso/mcp/-/mcp-" + $version + ".tgz"))' <<< "$manifest") &&
+               curl --silent --show-error --fail --max-time 6 --output /dev/null "$tarball"; then
               exit 0
             fi
             sleep 8
