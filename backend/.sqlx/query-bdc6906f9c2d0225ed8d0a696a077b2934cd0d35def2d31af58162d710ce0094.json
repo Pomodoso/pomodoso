@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO task (id, workspace_id, title, extra, created_at, updated_at, synced_at)\n         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp())\n         ON CONFLICT (id) DO NOTHING\n         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
+  "query": "WITH stamp AS (SELECT clock_timestamp() AS ts)\n         INSERT INTO task (id, workspace_id, title, extra, created_at, updated_at, synced_at)\n         SELECT $1, $2, $3, $4, ts, ts, ts FROM stamp\n         ON CONFLICT (id) DO NOTHING\n         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
   "describe": {
     "columns": [
       {
@@ -81,5 +81,5 @@
       false
     ]
   },
-  "hash": "5e2ee41dd4994dd02a72732a1889540891ca94cc8473ee845a5a8182d9045e06"
+  "hash": "bdc6906f9c2d0225ed8d0a696a077b2934cd0d35def2d31af58162d710ce0094"
 }

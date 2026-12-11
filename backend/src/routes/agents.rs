@@ -1540,8 +1540,12 @@ mod tests {
 
         sqlx::query("UPDATE agent SET scopes = array_remove(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
             .bind(agent).bind(user).execute(pool).await.unwrap();
-        let changed = server.patch(&path).add_header("authorization", token)
-            .json(&json!({"action":"set_tracking","mode":"once","expected_updated_at":tracked["meeting"]["updated_at"]})).await;
+        let write_only_update = json!({"action":"set_tracking","mode":"once","expected_updated_at":tracked["meeting"]["updated_at"]});
+        let changed = server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&write_only_update)
+            .await;
         changed.assert_status_ok();
         let changed = changed.json::<Value>();
         assert!(changed["meeting"]["updated_at"].is_string());
@@ -1549,6 +1553,12 @@ mod tests {
             changed,
             json!({"meeting":{"id":ids[0],"updated_at":changed["meeting"]["updated_at"]}})
         );
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&write_only_update)
+            .await
+            .assert_status(StatusCode::CONFLICT);
         sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
             .bind(agent).bind(user).execute(pool).await.unwrap();
     }
@@ -3406,31 +3416,46 @@ mod tests {
             .bind(Uuid::new_v4()).bind(user).bind(hash(&token)).execute(pool).await.unwrap();
         let bearer = format!("Bearer {token}");
         let id = Uuid::new_v4();
+        let create = json!({"id":id,"workspace_id":ws,"title":"Receipt fixture"});
         let created = server
             .post("/agent/v1/tasks")
             .add_header("authorization", &bearer)
-            .json(&json!({"id":id,"workspace_id":ws,"title":"Receipt fixture"}))
+            .json(&create)
             .await;
         created.assert_status(StatusCode::CREATED);
-        let mut revision = created.json::<Value>()["updated_at"].clone();
+        let created = created.json::<Value>();
+        server
+            .post("/agent/v1/tasks")
+            .add_header("authorization", &bearer)
+            .json(&create)
+            .await
+            .assert_json(&created);
+        let mut revision = created["updated_at"].clone();
         let task_path = format!("/agent/v1/tasks/{id}");
+        server
+            .post(&format!("{task_path}/placement"))
+            .add_header("authorization", &bearer)
+            .json(&json!({"to":"today"}))
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
         for (suffix, mut body, wrapped) in [
             ("", json!({"title":"Revised task"}), false),
             ("/status", json!({"status":"in_progress"}), false),
             ("/placement", json!({"to":"today"}), true),
             ("/schedule", json!({"date":"2099-12-01"}), true),
         ] {
-            body["expected_updated_at"] = revision;
+            body["expected_updated_at"] = revision.clone();
             let url = format!("{task_path}{suffix}");
-            let request = if suffix.is_empty() {
-                server.patch(&url)
-            } else {
-                server.post(&url)
-            };
-            let response = request
+            let request = || {
+                (if suffix.is_empty() {
+                    server.patch(&url)
+                } else {
+                    server.post(&url)
+                })
                 .add_header("authorization", &bearer)
                 .json(&body)
-                .await;
+            };
+            let response = request().await;
             response.assert_status_ok();
             let response = response.json::<Value>();
             let payload = if wrapped {
@@ -3438,10 +3463,20 @@ mod tests {
             } else {
                 &response
             };
+            assert_ne!(revision, payload["updated_at"], "{suffix} changed the task");
             revision = payload["updated_at"].clone();
             assert!(revision.is_string());
             assert_eq!(payload, &json!({"id":id,"updated_at":revision}));
+            request().await.assert_status(StatusCode::CONFLICT);
         }
+        // A retry after later writes cannot return their revision as a
+        // creation receipt, even to the connection that created the task.
+        server
+            .post("/agent/v1/tasks")
+            .add_header("authorization", &bearer)
+            .json(&create)
+            .await
+            .assert_status(StatusCode::CONFLICT);
     }
 
     #[test]

@@ -144,13 +144,17 @@ pub(super) async fn move_task(
     } else {
         previous_revision
     };
-    let task = if clear_schedule {
+    let task = if changed || clear_schedule {
+        // A placement-only write must also advance the task revision so a
+        // subsequent revision-guarded move cannot use the older receipt.
         let mut extra = task.extra;
-        let fields = extra
-            .as_object_mut()
-            .ok_or_else(|| AppError::Conflict("task metadata is not editable".into()))?;
-        // Both existing clients treat an explicit null as a cleared schedule.
-        fields.insert("scheduledFor".into(), Value::Null);
+        if clear_schedule {
+            let fields = extra
+                .as_object_mut()
+                .ok_or_else(|| AppError::Conflict("task metadata is not editable".into()))?;
+            // Both existing clients treat an explicit null as a cleared schedule.
+            fields.insert("scheduledFor".into(), Value::Null);
+        }
         update_task_details(&mut tx, id, &task.title, &extra, &task.notes).await?
     } else {
         task

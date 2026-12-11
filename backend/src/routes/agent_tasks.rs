@@ -196,9 +196,11 @@ async fn create(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
     let inserted = sqlx::query_as!(TaskRow,
-        "INSERT INTO task (id, workspace_id, title, extra, created_at, updated_at, synced_at)
-         VALUES ($1, $2, $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp())
+        "WITH stamp AS (SELECT clock_timestamp() AS ts)
+         INSERT INTO task (id, workspace_id, title, extra, created_at, updated_at, synced_at)
+         SELECT $1, $2, $3, $4, ts, ts, ts FROM stamp
          ON CONFLICT (id) DO NOTHING
          RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
         body.id, workspace, title, extra,
@@ -222,10 +224,14 @@ async fn create(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(AppError::NotFound)?;
+            // A creation retry is not a way to acquire someone else's edit
+            // revision without read permission. Only replay the original revision.
+            if !can_read {
+                require_write_revision(existing.created_at, existing.updated_at)?;
+            }
             (StatusCode::OK, existing)
         }
     };
-    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
     let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((status, [(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
