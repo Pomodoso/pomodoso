@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { agentUsageNotice, parseAgentUsage } from '@pomodoso/types/agent-usage';
 
 import { AgentApiError, type AgentApi, type AgentData } from './agent-api.ts';
 import { appRecords, describeApp } from './app-description.ts';
@@ -25,7 +26,12 @@ function path(resource: string, fields: Record<string, string | number | boolean
 async function call(request: Promise<AgentData>): Promise<CallToolResult> {
   try {
     const data = await request;
-    return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
+    // Metered receipts and whoami carry the day's usage; near the cap the
+    // agent gets a line to pass on before changes stop.
+    const usage = parseAgentUsage(data.usage);
+    const notice = usage && agentUsageNotice(usage);
+    return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) },
+      ...(notice ? [{ type: 'text' as const, text: notice }] : [])] };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error instanceof AgentApiError
       ? error.message : 'Pomodoso could not complete the request.' }] };
