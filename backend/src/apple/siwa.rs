@@ -43,6 +43,29 @@ struct ClientSecretClaims<'a> {
 struct TokenResponse {
     refresh_token: Option<String>,
     access_token: Option<String>,
+    id_token: Option<String>,
+}
+
+/// Apple authorization codes are short opaque strings (`c` + hex segments
+/// joined by dots). Anything else is refused before Apple is contacted.
+pub fn looks_like_authorization_code(code: &str) -> bool {
+    (16..=512).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// The `sub` claim of the id_token Apple returned from the token endpoint.
+/// Not signature-checked: it comes straight from Apple over TLS in the
+/// response to our own authenticated request, so there is nothing to forge.
+fn id_token_subject(id_token: &str) -> Option<String> {
+    use base64::Engine;
+    let payload = id_token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    claims["sub"].as_str().map(str::to_owned)
 }
 
 fn client_secret(cfg: &SiwaConfig) -> Result<String> {
@@ -61,11 +84,15 @@ fn client_secret(cfg: &SiwaConfig) -> Result<String> {
     encode(&header, &claims, &key).context("signing the Sign in with Apple client secret")
 }
 
-/// Exchanges `authorization_code` and revokes the resulting token.
+/// Exchanges `authorization_code` and revokes the resulting token — only if
+/// the code belongs to `expected_subject`, the Apple user linked to the
+/// account being deleted. A device signed into another Apple ID would hand us
+/// a code for that one; revoking it would leave the real authorization behind.
 pub async fn revoke(
     http: &reqwest::Client,
     cfg: &SiwaConfig,
     authorization_code: &str,
+    expected_subject: &str,
 ) -> Result<()> {
     let secret = client_secret(cfg)?;
 
@@ -86,6 +113,17 @@ pub async fn revoke(
         return Err(anyhow!("Apple token exchange failed ({status}): {body}"));
     }
     let tokens: TokenResponse = resp.json().await.context("Apple token response")?;
+
+    let subject = tokens
+        .id_token
+        .as_deref()
+        .and_then(id_token_subject)
+        .ok_or_else(|| anyhow!("Apple token exchange returned no usable id_token"))?;
+    if subject != expected_subject {
+        return Err(anyhow!(
+            "Apple authorization belongs to a different Apple ID than the account"
+        ));
+    }
 
     // The refresh token is the one that matters (revoking it ends the
     // authorization); the access token is a fallback for a code exchange that
@@ -149,5 +187,28 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgiaDUsGCzpPvyFIHO
         assert_eq!(claims["aud"], APPLE_AUDIENCE);
         assert_eq!(claims["iss"], "TEAM123456");
         assert_eq!(claims["sub"], "com.pomodoso.app");
+    }
+
+    #[test]
+    fn authorization_code_shape() {
+        assert!(looks_like_authorization_code(
+            "c1a2b3c4d5e6f7.0.abcd.Ef12_GH-34ij56kl78"
+        ));
+        assert!(!looks_like_authorization_code("x"));
+        assert!(!looks_like_authorization_code("not a code; drop table"));
+        assert!(!looks_like_authorization_code(&"a".repeat(600)));
+    }
+
+    #[test]
+    fn reads_the_subject_from_an_id_token() {
+        use base64::Engine;
+        let enc = |v: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v);
+        let token = format!(
+            "{}.{}.sig",
+            enc(r#"{"alg":"RS256"}"#),
+            enc(r#"{"sub":"001234.abc.5678"}"#)
+        );
+        assert_eq!(id_token_subject(&token).as_deref(), Some("001234.abc.5678"));
+        assert_eq!(id_token_subject("garbage"), None);
     }
 }

@@ -56,6 +56,38 @@ pub async fn delete_account(
             ))
         })?;
 
+    // Sign in with Apple: Apple requires the authorization to be revoked when
+    // the account goes. Decided by what Supabase says the account is linked
+    // to, not by what the client sends: an Apple account without a code is
+    // refused. Done before the data is touched, so a failure leaves the
+    // account whole and the person can retry.
+    if let Some(apple_subject) = apple_identity(&state, service_key, auth.id).await? {
+        let code = request
+            .apple_authorization_code
+            .as_deref()
+            .filter(|c| crate::apple::siwa::looks_like_authorization_code(c))
+            .ok_or_else(|| {
+                AppError::BadRequest(
+                    "this account signs in with Apple; confirm with Apple to delete it".into(),
+                )
+            })?;
+        let cfg = state.config.apple_siwa.as_ref().ok_or_else(|| {
+            AppError::Internal(anyhow::anyhow!(
+                "APPLE_SIWA_KEY_ID / APPLE_SIWA_PRIVATE_KEY / APPLE_TEAM_ID not set — cannot revoke Sign in with Apple"
+            ))
+        })?;
+        // Each attempt signs a request to Apple with the team's key; a loop
+        // of bad codes must not be able to get that key throttled.
+        if !revocation_allowed(auth.id) {
+            return Err(AppError::TooManyRequests(
+                "too many attempts; try again in a few minutes".into(),
+            ));
+        }
+        crate::apple::siwa::revoke(&state.http, cfg, code, &apple_subject)
+            .await
+            .map_err(AppError::Internal)?;
+    }
+
     // A Stripe subscription would keep billing a person who no longer has an
     // account, so it is cancelled first, and a failure stops the deletion. App
     // Store subscriptions cannot be cancelled by a server — only by the person,
@@ -71,24 +103,6 @@ pub async fn delete_account(
         .filter(|id| id.starts_with("sub_"))
     {
         cancel_stripe_subscription(&state, sub_id).await?;
-    }
-
-    // Sign in with Apple: Apple requires the authorization to be revoked when
-    // the account goes. Done before the data is touched, so a failure leaves
-    // the account whole and the person can retry.
-    if let Some(code) = request
-        .apple_authorization_code
-        .as_deref()
-        .filter(|c| !c.is_empty())
-    {
-        let cfg = state.config.apple_siwa.as_ref().ok_or_else(|| {
-            AppError::Internal(anyhow::anyhow!(
-                "APPLE_SIWA_KEY_ID / APPLE_SIWA_PRIVATE_KEY / APPLE_TEAM_ID not set — cannot revoke Sign in with Apple"
-            ))
-        })?;
-        crate::apple::siwa::revoke(&state.http, cfg, code)
-            .await
-            .map_err(AppError::Internal)?;
     }
 
     // The database delete commits only once Supabase has removed the login, so
@@ -140,6 +154,65 @@ pub async fn is_deleted(state: &AppState, user_id: Uuid) -> Result<bool> {
     .fetch_one(&state.pool)
     .await?;
     Ok(deleted)
+}
+
+/// At most 5 Apple revocation attempts per user per 10 minutes. In memory:
+/// a restart resets it, which is fine for a guard against loops.
+fn revocation_allowed(user_id: Uuid) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    const WINDOW: Duration = Duration::from_secs(600);
+    const MAX: usize = 5;
+    static ATTEMPTS: OnceLock<Mutex<HashMap<Uuid, Vec<Instant>>>> = OnceLock::new();
+    let mut map = ATTEMPTS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    map.retain(|_, v| {
+        v.retain(|t| now.duration_since(*t) < WINDOW);
+        !v.is_empty()
+    });
+    let entry = map.entry(user_id).or_default();
+    if entry.len() >= MAX {
+        return false;
+    }
+    entry.push(now);
+    true
+}
+
+/// The Apple user id (`sub`) linked to this account in Supabase, if any.
+async fn apple_identity(state: &AppState, key: &str, user_id: Uuid) -> Result<Option<String>> {
+    let url = format!(
+        "{}/auth/v1/admin/users/{user_id}",
+        state.config.supabase_url.trim_end_matches('/')
+    );
+    let mut req = state.http.get(url).header("apikey", key);
+    if !key.starts_with("sb_secret_") {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await.map_err(|e| AppError::Internal(e.into()))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(AppError::Internal(anyhow::anyhow!(
+            "supabase admin get user failed ({status}): {body}"
+        )));
+    }
+    let user: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Internal(e.into()))?;
+    Ok(user["identities"].as_array().and_then(|ids| {
+        ids.iter()
+            .find(|i| i["provider"] == "apple")
+            .and_then(|i| i["identity_data"]["sub"].as_str().or(i["id"].as_str()))
+            .map(str::to_owned)
+    }))
 }
 
 async fn delete_supabase_user(state: &AppState, key: &str, user_id: Uuid) -> Result<()> {

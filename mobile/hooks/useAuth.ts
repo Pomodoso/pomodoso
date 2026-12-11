@@ -323,7 +323,14 @@ export function useAuth(): AuthState {
     // inside the token, so it is saved now or not at all.
     const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ');
     if (name) {
-      await supabase.auth.updateUser({ data: { full_name: name } }).catch(err => console.warn('saving Apple name failed', err));
+      // updateUser reports API failures in `error`, not by throwing. One retry,
+      // then it is logged: signing in already worked, and a missing display
+      // name falls back to the email everywhere.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { error: nameError } = await supabase.auth.updateUser({ data: { full_name: name } });
+        if (!nameError) break;
+        console.warn('[auth] saving the Apple name failed', nameError);
+      }
     }
   }, []);
 
@@ -361,6 +368,9 @@ export function useAuth(): AuthState {
     // more. Cancelling that sheet cancels the deletion.
     let appleAuthorizationCode: string | undefined;
     const providers = (session?.user.app_metadata?.providers as string[] | undefined) ?? [];
+    // The server refuses to delete an Apple account without this code, so a
+    // device without Sign in with Apple gets a clear error from it instead of
+    // a silent deletion that leaves the Apple authorization behind.
     if (providers.includes('apple') && (await AppleAuthentication.isAvailableAsync())) {
       const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
       appleAuthorizationCode = credential.authorizationCode ?? undefined;
