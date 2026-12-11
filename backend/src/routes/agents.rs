@@ -476,6 +476,7 @@ mod tests {
             agents_oauth_pilot_client_id: None,
             supabase_jwt_secret: Some("fixture-secret".into()),
             supabase_service_role_key: None,
+            apple_siwa: None,
             stripe_secret_key: None,
             stripe_webhook_secret: None,
             stripe_pro_annual_price_id: None,

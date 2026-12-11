@@ -1,6 +1,8 @@
 import { deleteAccount as apiDeleteAccount, getMe, resetPasswordForEmail, sendMagicLink, signInWithEmail, signOut as supabaseSignOut, signUpWithEmail, TokenApiClient, updatePassword as supabaseUpdatePassword } from '@pomodoso/api';
 import { syncModeFor, type Entitlements } from '@pomodoso/types';
 import type { Session } from '@supabase/supabase-js';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -55,6 +57,10 @@ export interface AuthState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
+  /** Native Sign in with Apple (iOS). Resolves without a session if the user
+   *  cancels the Apple sheet. Required by App Store guideline 4.8 because the
+   *  app also offers Google. */
+  signInWithApple: () => Promise<void>;
   sendMagicLinkEmail: (email: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updatePassword: (newPassword: string) => Promise<void>;
@@ -284,6 +290,50 @@ export function useAuth(): AuthState {
     }
   }, []);
 
+  // Native sheet → identity token → Supabase, no browser involved. The nonce
+  // Apple signs is the SHA-256 of the one Supabase checks, which is what ties
+  // the token to this request.
+  const signInWithApple = useCallback(async () => {
+    const rawNonce = Crypto.randomUUID();
+    const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+    let credential: AppleAuthentication.AppleAuthenticationCredential;
+    try {
+      credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: hashedNonce,
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
+      throw err;
+    }
+    if (!credential.identityToken) throw new Error('Apple did not return an identity token');
+
+    const supabase = getMobileSupabase();
+    const { error } = await supabase.auth.signInWithIdToken({
+      provider: 'apple',
+      token: credential.identityToken,
+      nonce: rawNonce,
+    });
+    if (error) throw error;
+
+    // Apple sends the name only the first time someone signs in, and never
+    // inside the token, so it is saved now or not at all.
+    const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ');
+    if (name) {
+      // updateUser reports API failures in `error`, not by throwing. One retry,
+      // then it is logged: signing in already worked, and a missing display
+      // name falls back to the email everywhere.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { error: nameError } = await supabase.auth.updateUser({ data: { full_name: name } });
+        if (!nameError) break;
+        console.warn('[auth] saving the Apple name failed', nameError);
+      }
+    }
+  }, []);
+
   const sendMagicLinkEmail = useCallback(async (email: string) => {
     await sendMagicLink(getMobileSupabase(), email, EMAIL_REDIRECT_URL);
   }, []);
@@ -312,14 +362,28 @@ export function useAuth(): AuthState {
   const deleteAccount = useCallback(async () => {
     const token = session?.access_token;
     if (!token || !API_URL) throw new Error('Not signed in');
-    await apiDeleteAccount(new TokenApiClient(API_URL, token));
+    // Sign in with Apple: Apple requires revoking the user's token when the
+    // account is deleted. A fresh authorization code is the only thing the
+    // app can hand the server for that, so the user confirms with Apple once
+    // more. Cancelling that sheet cancels the deletion.
+    let appleAuthorizationCode: string | undefined;
+    const providers = (session?.user.app_metadata?.providers as string[] | undefined) ?? [];
+    // The server refuses to delete an Apple account without this code, so a
+    // device without Sign in with Apple gets a clear error from it instead of
+    // a silent deletion that leaves the Apple authorization behind.
+    if (providers.includes('apple') && (await AppleAuthentication.isAvailableAsync())) {
+      const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+      appleAuthorizationCode = credential.authorizationCode ?? undefined;
+      if (!appleAuthorizationCode) throw new Error('Apple did not return an authorization code');
+    }
+    await apiDeleteAccount(new TokenApiClient(API_URL, token), { appleAuthorizationCode });
     // The login no longer exists, so there is no server session to revoke:
     // only the stored one on this device is cleared.
     await getMobileSupabase().auth.signOut({ scope: 'local' }).catch(err => console.warn('sign out after delete', err));
     setSession(null);
     resetEntitlements();
     recordSyncEntitlement('off');
-  }, [session?.access_token]);
+  }, [session?.access_token, session?.user.app_metadata?.providers]);
 
   const refreshEntitlements = useCallback(async () => {
     const token = session?.access_token;
@@ -335,6 +399,7 @@ export function useAuth(): AuthState {
     signIn,
     signUp,
     signInWithGoogle,
+    signInWithApple,
     sendMagicLinkEmail,
     resetPassword,
     updatePassword,

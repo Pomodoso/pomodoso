@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
@@ -30,6 +31,12 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  // Sign in with Apple only exists on Apple platforms; elsewhere (Android,
+  // web) the button is simply absent.
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  useEffect(() => {
+    void AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => setAppleAvailable(false));
+  }, []);
   const [signupDone, setSignupDone] = useState(false);
   const [resetState, setResetState] = useState<LinkState>('idle');
   const [magicState, setMagicState] = useState<LinkState>('idle');
@@ -78,6 +85,15 @@ export default function LoginScreen() {
       setError(err instanceof Error ? err.message : 'Could not sign in with Google');
     } finally {
       setGoogleLoading(false);
+    }
+  }
+
+  async function handleAppleSignIn(): Promise<void> {
+    setError('');
+    try {
+      await auth.signInWithApple();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sign in with Apple');
     }
   }
 
@@ -135,6 +151,23 @@ export default function LoginScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>Pomodoso</Text>
         <Text style={styles.subtitle}>{mode === 'signin' ? 'Sign in to your account' : 'Create an account'}</Text>
+
+        {/* First and full width: guideline 4.8 asks for Sign in with Apple
+            as an equivalent option wherever Google is offered, and Apple's
+            HIG wants it at least as prominent as the other providers. */}
+        {appleAvailable && (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={
+              mode === 'signin'
+                ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
+                : AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+            }
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+            cornerRadius={12}
+            style={styles.appleBtn}
+            onPress={() => void handleAppleSignIn()}
+          />
+        )}
 
         <Pressable
           style={[styles.googleBtn, googleLoading && styles.disabled]}
@@ -249,6 +282,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: 12,
   },
+  appleBtn: { width: '100%', height: 46, marginBottom: 10 },
   googleBtn: {
     flexDirection: 'row',
     alignItems: 'center',

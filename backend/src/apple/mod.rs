@@ -6,6 +6,7 @@
 //! the types here describe what is inside once it is trustworthy.
 
 pub mod jws;
+pub mod siwa;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
