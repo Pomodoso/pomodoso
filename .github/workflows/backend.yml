@@ -87,6 +87,15 @@ jobs:
           psql -d pomodoso_mcp_e2e_fixture -XqAt -f ../mcp/ops/test-mirror-retention.sql > /tmp/fixture.out
           sed -n '/```text/,/```/p' ../mcp/ops/mirror-retention.md | sed '1d;$d' | diff - /tmp/fixture.out
 
+      - name: Supabase MCP audience hook fixtures
+        env:
+          PGPASSWORD: pairing-test
+          PGHOST: localhost
+          PGUSER: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE pomodoso_mcp_e2e_auth_hook'
+          psql -X -d pomodoso_mcp_e2e_auth_hook -f ../mcp/ops/test-supabase-mcp-audience.sql
+
   docker:
     runs-on: ubuntu-latest
     needs: check
@@ -100,3 +109,8 @@ jobs:
         run: |
           docker build --build-arg BACKEND_IMAGE=pomodoso-backend:ci -f backend/Dockerfile.app-engine -t pomodoso-api-apps:ci .
           node mcp/ops/check-app-engine-image.mjs pomodoso-api-apps:ci
+
+      - name: Build and verify the Railway API image
+        run: |
+          docker build -f backend/Dockerfile.railway -t pomodoso-api-railway:ci .
+          node mcp/ops/check-app-engine-image.mjs pomodoso-api-railway:ci
