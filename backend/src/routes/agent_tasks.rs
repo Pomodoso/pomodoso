@@ -58,6 +58,25 @@ struct TaskRow {
     updated_at: DateTime<Utc>,
 }
 
+/// Writes never grant a task read. The receipt is enough to address the task
+/// and chain another revision-guarded write without returning saved content.
+async fn task_write_payload(
+    conn: &mut PgConnection,
+    agent: &AgentAuth,
+    task: TaskRow,
+) -> Result<Value> {
+    if agent.scopes.iter().any(|scope| scope == "tasks:read") {
+        agent_tools::require_scope(conn, agent, "tasks:read").await?;
+        Ok(json!(task))
+    } else {
+        Ok(task_write_receipt(task.id, task.updated_at))
+    }
+}
+
+fn task_write_receipt(id: Uuid, updated_at: DateTime<Utc>) -> Value {
+    json!({"id": id, "updated_at": updated_at})
+}
+
 #[derive(Deserialize)]
 struct TaskQuery {
     workspace_id: Option<Uuid>,
@@ -206,8 +225,9 @@ async fn create(
             (StatusCode::OK, existing)
         }
     };
+    let payload = task_write_payload(&mut tx, &agent, task).await?;
     tx.commit().await?;
-    Ok((status, [(CACHE_CONTROL, "no-store")], Json(task)).into_response())
+    Ok((status, [(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }
 
 fn task_title(title: &str) -> Result<&str> {
@@ -296,16 +316,18 @@ async fn update_task(
     let title = title.unwrap_or(&current.title);
     // An identical retry is free, even if the original revision is stale.
     if title == current.title && extra == current.extra {
+        let payload = task_write_payload(&mut tx, &agent, current).await?;
         tx.commit().await?;
-        return Ok(([(CACHE_CONTROL, "no-store")], Json(current)).into_response());
+        return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
     if body.expected_updated_at != current.updated_at {
         return Err(AppError::Conflict("task_changed".into()));
     }
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     let task = update_task_details(&mut tx, id, title, &extra, &current.notes).await?;
+    let payload = task_write_payload(&mut tx, &agent, task).await?;
     tx.commit().await?;
-    Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response())
+    Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -353,9 +375,11 @@ async fn append_note(
         if existing["content"].as_str() != Some(content) {
             return Err(AppError::Conflict("note_id_already_used".into()));
         }
-        let existing = existing.clone();
+        // Echo only the submitted fields and the write timestamp, never
+        // arbitrary keys from a saved note entry.
+        let note = json!({"id": body.id, "createdAt": existing["createdAt"], "content": content});
         tx.commit().await?;
-        return Ok(([(CACHE_CONTROL, "no-store")], Json(existing)).into_response());
+        return Ok(([(CACHE_CONTROL, "no-store")], Json(note)).into_response());
     }
     // The extension's older free-text note is visible only until the first
     // structured note exists. Convert it before appending, just as the client

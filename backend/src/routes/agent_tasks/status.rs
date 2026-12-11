@@ -189,8 +189,9 @@ pub(super) async fn set_status(
             .as_array()
             .is_some_and(|dates| dates.iter().any(|entry| entry.as_str() == Some(date)))
         {
+            let payload = super::task_write_payload(&mut tx, &agent, task).await?;
             tx.commit().await?;
-            return Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response());
+            return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
         }
     }
     let base_changed = task.status != next.base.wire();
@@ -198,8 +199,9 @@ pub(super) async fn set_status(
         && !base_changed
         && task.extra["statusId"].as_str() == next.status_id.as_deref()
     {
+        let payload = super::task_write_payload(&mut tx, &agent, task).await?;
         tx.commit().await?;
-        return Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response());
+        return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
     if body.expected_updated_at != task.updated_at {
         return Err(AppError::Conflict("task_changed".into()));
@@ -259,8 +261,9 @@ pub(super) async fn set_status(
         )
         .await?;
     }
+    let payload = super::task_write_payload(&mut tx, &agent, updated).await?;
     tx.commit().await?;
-    Ok(([(CACHE_CONTROL, "no-store")], Json(updated)).into_response())
+    Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }
 
 async fn reorder_for_status(

@@ -141,10 +141,11 @@ pub(super) async fn move_task(
     } else {
         task
     };
+    let payload = super::task_write_payload(&mut tx, &agent, task).await?;
     tx.commit().await?;
     Ok((
         [(CACHE_CONTROL, "no-store")],
-        Json(json!({"task": task, "placement": body.to, "order_updated_at": revision})),
+        Json(json!({"task": payload, "placement": body.to, "order_updated_at": revision})),
     )
         .into_response())
 }

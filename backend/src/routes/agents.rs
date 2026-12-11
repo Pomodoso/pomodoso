@@ -891,6 +891,7 @@ mod tests {
         check_app_discovery(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_meetings(&server, &pool, *owner_id, *other_id, id, &agent_bearer).await;
         check_app_mutations(&server, &pool, *owner_id, id, &agent_bearer).await;
+        check_pull_write_clocks(&pool, *owner_id, task_id).await;
         check_oauth_binding(&server, &pool, *owner_id, *other_id, owner).await;
         let open_span = check_work_spans(
             &server,
@@ -2844,6 +2845,52 @@ mod tests {
             .any(|e| e["id"] == json!(finished_habit)));
     }
 
+    async fn check_pull_write_clocks(pool: &sqlx::PgPool, user: Uuid, task: Uuid) {
+        let mut writer = pool.begin().await.unwrap();
+        let started: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT transaction_timestamp()")
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+        // Sample a pull's clock after the writer starts but before its writes.
+        // NOW() in either trigger would stamp the rows before this cursor.
+        let cursor: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT transaction_timestamp()")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert!(cursor > started);
+        super::super::agent_sync::lock_account(&mut writer, user)
+            .await
+            .unwrap();
+
+        let session = Uuid::new_v4();
+        sqlx::query("INSERT INTO pomodoro_session (id,workspace_id,mode,kind,status,started_at) SELECT $1,workspace_id,'stopwatch','focus','active',$3 FROM task WHERE id=$2")
+            .bind(session).bind(task).bind(started).execute(&mut *writer).await.unwrap();
+        let (_, updated_at): (Uuid, chrono::DateTime<Utc>) = sqlx::query_as(
+            "UPDATE pomodoro_session SET status='completed' WHERE id=$1 RETURNING id,updated_at",
+        )
+        .bind(session)
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+        assert!(
+            updated_at > cursor,
+            "completed work must be visible after the pull cursor"
+        );
+
+        let app = Uuid::new_v4();
+        let app_stamp: chrono::DateTime<Utc> = sqlx::query_scalar("INSERT INTO plugin (id,user_id,slug,manifest,installed_on) VALUES ($1,$2,'clock-test','{}',CURRENT_DATE) RETURNING server_updated_at")
+            .bind(app).bind(user).fetch_one(&mut *writer).await.unwrap();
+        assert!(app_stamp > cursor);
+        let record = Uuid::new_v4();
+        sqlx::query("INSERT INTO plugin_record (id,user_id,plugin_id,collection,updated_at) VALUES ($1,$2,$3,'clock',$4)")
+            .bind(record).bind(user).bind(app).bind(started).execute(&mut *writer).await.unwrap();
+        let (revision, record_stamp): (chrono::DateTime<Utc>, chrono::DateTime<Utc>) = sqlx::query_as("UPDATE plugin_record SET data='{\"saved\":true}' WHERE id=$1 AND user_id=$2 RETURNING updated_at,server_updated_at")
+            .bind(record).bind(user).fetch_one(&mut *writer).await.unwrap();
+        assert_eq!(revision, started, "client revision remains separate");
+        assert!(record_stamp > cursor);
+        writer.rollback().await.unwrap();
+    }
+
     async fn check_work_spans(
         server: &axum_test::TestServer,
         pool: &sqlx::PgPool,
@@ -3279,12 +3326,18 @@ mod tests {
             .await
             .unwrap();
         let next = if replay == &a { &b } else { &a };
-        server
+        let write_only_create = server
             .post(path)
-            .add_header("authorization", token)
+            .add_header("authorization", &second)
             .json(next)
-            .await
-            .assert_status(StatusCode::CREATED);
+            .await;
+        write_only_create.assert_status(StatusCode::CREATED);
+        let receipt = write_only_create.json::<serde_json::Value>();
+        assert!(receipt["updated_at"].is_string());
+        assert_eq!(
+            receipt,
+            json!({"id": next["id"], "updated_at": receipt["updated_at"]})
+        );
         let first = server
             .get(&format!("{path}?limit=1"))
             .add_header("authorization", token)

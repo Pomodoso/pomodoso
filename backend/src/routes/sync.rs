@@ -1249,11 +1249,10 @@ async fn pull_inner(
     q: PullQuery,
 ) -> Result<Json<PullResponse>> {
     let mut entities: Vec<SyncEntity> = Vec::new();
-    // The cursor comes from the database's clock, not this process's: the
-    // rows it's compared against are stamped by the database (NOW() in the
-    // updated_at / server_updated_at triggers). An app server running ahead
-    // of the database would otherwise hand out a cursor past rows written a
-    // moment earlier, and the next pull would skip them.
+    // Use the database clock, not this process's. Keep the conservative
+    // transaction-start cursor for locked pulls; writes serialized behind
+    // the pull use write-time stamps where required (e.g. time and Apps).
+    // An app server clock ahead of the DB could otherwise skip changes.
     let server_time: DateTime<Utc> = sqlx::query_scalar!(r#"SELECT NOW() AS "now!""#)
         .fetch_one(&mut *conn)
         .await?;
