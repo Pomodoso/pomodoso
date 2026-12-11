@@ -1,8 +1,20 @@
 # Changelog
 
-## v1.4.5 (In progress)
+## v1.4.5
 
-- **Apps 0.4:** add plain-text collection and field descriptions to explain what to enter. Forms and connected agents can read them; they never run actions.
+### Apps
+
+- **Apps can explain what to enter** — An app can describe its lists and fields in plain text, and the forms show it under each field. Apps that use it need Pomodoso 1.4.5 or later (app format 0.4).
+
+### Timer
+
+- **A Pomodoro finishes even with the popup closed** — The end of a focus session or a break is recorded by the extension itself, so it lands in your log and Today even if you never open the popup.
+- **No more stray timer alarms** — An alarm left over from a timer you had already reset or restarted no longer ends the new one early.
+- **Delete a single time entry** — In a task's time log, delete one entry you logged by mistake without touching the rest.
+
+### Tasks
+
+- **Safer task notes** — Notes that arrive from sync or an import keep their formatting, but raw HTML and images show as text, and nothing loads just by opening a task. Links still open on click.
 
 ### Calendar
 
