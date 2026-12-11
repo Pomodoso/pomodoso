@@ -8,7 +8,8 @@
 //! `deleted_account` so a still-valid access token cannot provision the
 //! account again through /me.
 
-use axum::{extract::State, http::StatusCode, Extension};
+use axum::{body::Bytes, extract::State, http::StatusCode, Extension};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
@@ -18,10 +19,26 @@ use crate::{
     AppState,
 };
 
+/// Optional body. Clients always send `Content-Type: application/json`, often
+/// with no body at all, so it is parsed by hand rather than through `Json`.
+#[derive(Deserialize, Default)]
+struct DeleteAccountRequest {
+    /// Fresh Sign in with Apple authorization code, sent by the iOS app for
+    /// accounts that signed in with Apple. Revoked before anything is deleted.
+    apple_authorization_code: Option<String>,
+}
+
 pub async fn delete_account(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
+    body: Bytes,
 ) -> Result<StatusCode> {
+    let request: DeleteAccountRequest = if body.iter().all(u8::is_ascii_whitespace) {
+        DeleteAccountRequest::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| AppError::BadRequest(e.to_string()))?
+    };
+
     // A second request (a retry, another device) finds nothing left to do.
     if is_deleted(&state, auth.id).await? {
         return Ok(StatusCode::NO_CONTENT);
@@ -54,6 +71,24 @@ pub async fn delete_account(
         .filter(|id| id.starts_with("sub_"))
     {
         cancel_stripe_subscription(&state, sub_id).await?;
+    }
+
+    // Sign in with Apple: Apple requires the authorization to be revoked when
+    // the account goes. Done before the data is touched, so a failure leaves
+    // the account whole and the person can retry.
+    if let Some(code) = request
+        .apple_authorization_code
+        .as_deref()
+        .filter(|c| !c.is_empty())
+    {
+        let cfg = state.config.apple_siwa.as_ref().ok_or_else(|| {
+            AppError::Internal(anyhow::anyhow!(
+                "APPLE_SIWA_KEY_ID / APPLE_SIWA_PRIVATE_KEY / APPLE_TEAM_ID not set — cannot revoke Sign in with Apple"
+            ))
+        })?;
+        crate::apple::siwa::revoke(&state.http, cfg, code)
+            .await
+            .map_err(AppError::Internal)?;
     }
 
     // The database delete commits only once Supabase has removed the login, so

@@ -20,6 +20,14 @@ export async function getEntitlements(client: IApiClient): Promise<Entitlements>
  * login included. A Stripe subscription is cancelled; an App Store one can only
  * be cancelled by the person from their Apple ID settings.
  */
-export async function deleteAccount(client: IApiClient): Promise<void> {
-  await client.fetch<void>('/me', { method: 'DELETE' });
+export async function deleteAccount(
+  client: IApiClient,
+  opts: { appleAuthorizationCode?: string } = {},
+): Promise<void> {
+  // An account created with Sign in with Apple sends a fresh authorization
+  // code, which the server exchanges and revokes with Apple before deleting.
+  const body = opts.appleAuthorizationCode
+    ? JSON.stringify({ apple_authorization_code: opts.appleAuthorizationCode })
+    : undefined;
+  await client.fetch<void>('/me', { method: 'DELETE', ...(body ? { body } : {}) });
 }

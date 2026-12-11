@@ -27,6 +27,11 @@ pub struct Config {
     // service_role JWT or a new-style `sb_secret_…` key both work.
     pub supabase_service_role_key: Option<String>,
 
+    // Optional — Sign in with Apple token revocation on account deletion.
+    // Without it, deleting an account created with Apple is refused rather
+    // than leaving the Apple authorization behind.
+    pub apple_siwa: Option<crate::apple::siwa::SiwaConfig>,
+
     // Optional — billing won't work without these, but server starts fine
     pub stripe_secret_key: Option<String>,
     pub stripe_webhook_secret: Option<String>,
@@ -54,6 +59,7 @@ impl Config {
             database_url: required("DATABASE_URL")?,
             supabase_url: required("SUPABASE_URL")?,
             supabase_jwt_secret: std::env::var("SUPABASE_JWT_SECRET").ok(),
+            apple_siwa: siwa_from_env(),
             supabase_service_role_key: std::env::var("SUPABASE_SERVICE_ROLE_KEY")
                 .ok()
                 .filter(|s| !s.is_empty()),
@@ -184,6 +190,19 @@ fn optional_mcp_audience(value: Option<String>) -> Result<Option<String>> {
 
 /// Pomodoso's id on the Chrome Web Store.
 const WEB_STORE_EXTENSION_ID: &str = "kloaflkoffpkpldhaipegeabhhkijhbj";
+
+/// All three variables or nothing: a partial set is a misconfiguration that
+/// should surface at the first deletion, not as a half-built secret.
+fn siwa_from_env() -> Option<crate::apple::siwa::SiwaConfig> {
+    let get = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty());
+    Some(crate::apple::siwa::SiwaConfig {
+        team_id: get("APPLE_TEAM_ID")?,
+        key_id: get("APPLE_SIWA_KEY_ID")?,
+        private_key: get("APPLE_SIWA_PRIVATE_KEY")?,
+        client_id: get("APPLE_SIWA_CLIENT_ID")
+            .unwrap_or_else(|| crate::apple::BUNDLE_ID.to_string()),
+    })
+}
 
 fn required(key: &str) -> Result<String> {
     std::env::var(key).with_context(|| format!("missing required env var: {key}"))

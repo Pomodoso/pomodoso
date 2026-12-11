@@ -64,6 +64,9 @@ export default function AccountSettingsScreen(): React.JSX.Element {
       await auth.deleteAccount();
       Alert.alert('Account deleted', 'Your account and its data have been removed.');
     } catch (err) {
+      // Closing the Apple confirmation (Sign in with Apple accounts) is the
+      // user changing their mind, not a failure.
+      if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
       Alert.alert('Could not delete account', err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setDeleting(false);
