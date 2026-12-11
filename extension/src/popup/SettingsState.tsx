@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { listAgentConnections, revokeAgentConnection, TokenApiClient } from '@pomodoso/api';
+import { getAgentUsage, listAgentConnections, revokeAgentConnection, TokenApiClient } from '@pomodoso/api';
 import { AgentConnections } from '@pomodoso/ui';
 import type React from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -1067,6 +1067,7 @@ function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boole
     return {
       load: (signal: AbortSignal) => listAgentConnections(client, signal),
       revoke: (id: string) => revokeAgentConnection(client, id),
+      loadUsage: (signal: AbortSignal) => getAgentUsage(client, signal),
     };
   }, [token]);
   return (
@@ -1076,7 +1077,7 @@ function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boole
         {import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true' && <NativeTimerPreviewCard />}
         {auth.session && enabled && actions ? <>
           {import.meta.env.VITE_MCP_LAUNCHED === 'true' && <AgentSetupCard />}
-          <AgentConnections key={auth.session.user.id} {...actions} />
+          <AgentConnections key={auth.session.user.id} {...actions} upgradeHref={`${WEB_URL}/pricing`} />
         </>
           : <p>Agent connections aren't available for this account.</p>}
       </div>

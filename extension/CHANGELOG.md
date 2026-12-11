@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.6 (In progress)
+
+### Agents
+
+- **See your agents' daily changes** — Settings → Agents shows how many of today's agent changes you've used, with a bar, and when they renew (your midnight). At the limit it says so: your agents can still read, and changes, reports and App values resume when it renews. On Pro it says Unlimited.
+
 ## v1.4.5
 
 ### Apps

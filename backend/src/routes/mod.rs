@@ -8,7 +8,7 @@ mod agent_sync;
 mod agent_tasks;
 pub(crate) mod agent_time;
 mod agent_today;
-mod agent_tools;
+pub mod agent_tools;
 pub mod agents;
 pub mod billing;
 pub mod calendar;

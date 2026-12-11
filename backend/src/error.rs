@@ -31,6 +31,10 @@ pub enum AppError {
     #[error("too many requests: {0}")]
     TooManyRequests(String),
 
+    /// The agent daily allowance is spent; the body says when it renews.
+    #[error("too many requests: agent_daily_limit")]
+    DailyLimit(crate::routes::agent_tools::AgentUsage),
+
     #[error("service unavailable: {0}")]
     Unavailable(String),
 
@@ -43,6 +47,13 @@ pub enum AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if let AppError::DailyLimit(usage) = &self {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({ "error": "agent_daily_limit", "usage": usage })),
+            )
+                .into_response();
+        }
         let (status, message) = match &self {
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
             AppError::Forbidden => (StatusCode::FORBIDDEN, self.to_string()),
@@ -51,6 +62,7 @@ impl IntoResponse for AppError {
             AppError::ForbiddenBecause(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::TooManyRequests(msg) => (StatusCode::TOO_MANY_REQUESTS, msg.clone()),
+            AppError::DailyLimit(_) => (StatusCode::TOO_MANY_REQUESTS, "agent_daily_limit".into()),
             AppError::Unavailable(msg) => (StatusCode::SERVICE_UNAVAILABLE, msg.clone()),
             AppError::Sqlx(e) => {
                 tracing::error!("database error: {e}");

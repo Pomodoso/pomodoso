@@ -2,6 +2,10 @@
 
 ## v1.0.1 (In progress)
 
+### Agents
+
+- **See your agents' daily changes** — Settings → Agents shows how many of today's agent changes you've used, with a bar, and when they renew (your midnight). At the limit it says so, with the option to upgrade; on Pro it says Unlimited.
+
 ### Habits
 
 - **Your day at a glance** — Habits opens with a Today card: how many are done, your streak of days with every habit done, and the week as circles that fill a slice per habit and turn into a green check when the day is complete.

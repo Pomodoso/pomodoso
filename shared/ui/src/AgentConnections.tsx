@@ -1,10 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import { agentLastUsed, agentTransportLabel, type AgentConnection } from '@pomodoso/types';
+import { agentLastUsed, agentTransportLabel, type AgentConnection, type AgentUsage } from '@pomodoso/types';
+import { AgentUsageMeter } from './AgentUsageMeter.js';
 
 interface AgentConnectionsProps {
   load: (signal: AbortSignal) => Promise<AgentConnection[]>;
   revoke: (id: string) => Promise<'revoked' | 'provider-pending'>;
+  /** Today's agent changes; loaded with the list and on Refresh. */
+  loadUsage?: (signal: AbortSignal) => Promise<AgentUsage>;
+  /** Where "Pro is unlimited" links when the daily limit is reached. */
+  upgradeHref?: string;
+  /** In-app navigation for that link (web's router). */
+  onUpgrade?: () => void;
   buttonClassName?: string;
+}
+
+/** Usage is secondary: a failure hides the meter instead of blocking the list. */
+function useAgentUsage(loadUsage: AgentConnectionsProps['loadUsage'], revision: number) {
+  const [usage, setUsage] = useState<AgentUsage>();
+  useEffect(() => {
+    if (!loadUsage) return;
+    const controller = new AbortController();
+    loadUsage(controller.signal).then(result => {
+      if (!controller.signal.aborted) setUsage(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setUsage(undefined);
+    });
+    return () => controller.abort();
+  }, [loadUsage, revision]);
+  return usage;
 }
 
 function useAgentConnections({ load, revoke }: AgentConnectionsProps) {
@@ -61,19 +84,21 @@ function useAgentConnections({ load, revoke }: AgentConnectionsProps) {
     }
   }
 
-  return { connections, busy, error, status, loading, refresh, disconnect };
+  return { connections, busy, error, status, loading, refresh, disconnect, revision };
 }
 
 /** Key this component by account so switching users discards the previous list immediately. */
 export function AgentConnections(props: AgentConnectionsProps) {
-  const { connections, busy, error, status, loading, refresh, disconnect } = useAgentConnections(props);
-  const { buttonClassName } = props;
+  const { connections, busy, error, status, loading, refresh, disconnect, revision } = useAgentConnections(props);
+  const { buttonClassName, upgradeHref, onUpgrade } = props;
+  const usage = useAgentUsage(props.loadUsage, revision);
   const [confirm, setConfirm] = useState<string>();
   return (
     <section aria-label="Agent connections" style={{ display: 'grid', gap: 12, overflowWrap: 'anywhere' }}>
       <div>
         <button type="button" className={buttonClassName} disabled={loading || busy} onClick={() => { setConfirm(undefined); refresh(); }}>Refresh</button>
       </div>
+      {usage && <AgentUsageMeter usage={usage} upgradeHref={upgradeHref} onUpgrade={onUpgrade} />}
       {loading && <div role="status">Loading connections…</div>}
       {error && <div role="alert">{error}</div>}
       {status && <div role="status">{status}</div>}
