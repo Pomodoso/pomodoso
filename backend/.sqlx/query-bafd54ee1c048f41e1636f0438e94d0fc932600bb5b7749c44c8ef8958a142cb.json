@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_daily_usage AS u (user_id, day, used, resets_at)\n           SELECT $1, today, 1, ((today + 1)::timestamp AT TIME ZONE $3)\n           FROM (SELECT (now() AT TIME ZONE $3)::date AS today) t\n           ON CONFLICT (user_id) DO UPDATE SET\n              used = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')\n                          THEN 1 ELSE u.used + 1 END,\n              day = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')\n                         THEN GREATEST(EXCLUDED.day, u.day + 1) ELSE u.day END,\n              resets_at = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')\n                               THEN (GREATEST(EXCLUDED.day, u.day + 1) + 1)::timestamp AT TIME ZONE $3\n                               ELSE COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') END\n           WHERE now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') OR u.used < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bafd54ee1c048f41e1636f0438e94d0fc932600bb5b7749c44c8ef8958a142cb"
+}

@@ -144,10 +144,13 @@ pub(super) async fn remember_timezone(
 /// Count successful writes/reports only. In the same transaction, an error
 /// rolls back both the data change and any charge. Reads don't call this.
 ///
-/// Each window ends at the account's next local midnight, fixed when the
-/// window opens (`resets_at`), so the allowance renews at the user's midnight
-/// like habits, and a later timezone change can't move that reset earlier
-/// or later. The row lock of the upsert serializes concurrent charges.
+/// Each window ends at a local midnight of the account, fixed when the window
+/// opens (`resets_at`), so the allowance renews at the user's midnight like
+/// habits and a later timezone change can't move the reset. A new window
+/// never reopens a date already counted: after a move to a zone behind, it
+/// runs to the end of the next date instead of closing within the hour.
+/// One instant (`now()`, the transaction's) decides everything, and the
+/// upsert's row lock serializes concurrent charges.
 pub(super) async fn charge(
     conn: &mut PgConnection,
     user: Uuid,
@@ -160,18 +163,21 @@ pub(super) async fn charge(
         return Err(AppError::TooManyRequests("agent_daily_limit".into()));
     }
     let zone = timezone(&mut *conn, user).await?;
+    // A NULL resets_at is a row from the previous release: its UTC day ends
+    // at the next UTC midnight.
     let result = sqlx::query!(
-        r#"INSERT INTO agent_daily_usage (user_id, day, used, resets_at)
+        r#"INSERT INTO agent_daily_usage AS u (user_id, day, used, resets_at)
            SELECT $1, today, 1, ((today + 1)::timestamp AT TIME ZONE $3)
-           FROM (SELECT (clock_timestamp() AT TIME ZONE $3)::date AS today) t
+           FROM (SELECT (now() AT TIME ZONE $3)::date AS today) t
            ON CONFLICT (user_id) DO UPDATE SET
-              used = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
-                          THEN 1 ELSE agent_daily_usage.used + 1 END,
-              day = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
-                         THEN EXCLUDED.day ELSE agent_daily_usage.day END,
-              resets_at = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
-                               THEN EXCLUDED.resets_at ELSE agent_daily_usage.resets_at END
-           WHERE clock_timestamp() >= agent_daily_usage.resets_at OR agent_daily_usage.used < $2"#,
+              used = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+                          THEN 1 ELSE u.used + 1 END,
+              day = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+                         THEN GREATEST(EXCLUDED.day, u.day + 1) ELSE u.day END,
+              resets_at = CASE WHEN now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC')
+                               THEN (GREATEST(EXCLUDED.day, u.day + 1) + 1)::timestamp AT TIME ZONE $3
+                               ELSE COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') END
+           WHERE now() >= COALESCE(u.resets_at, (u.day + 1)::timestamp AT TIME ZONE 'UTC') OR u.used < $2"#,
         user,
         limit,
         zone,
