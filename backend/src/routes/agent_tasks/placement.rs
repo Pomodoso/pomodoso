@@ -204,28 +204,19 @@ async fn verify_capacity(
     workspace: Uuid,
     priorities: &[String],
 ) -> Result<()> {
-    let settings = sqlx::query!(
-        "SELECT key, value FROM user_setting WHERE user_id = $1
-           AND key IN ('max_priorities', 'timezone') AND deleted_at IS NULL",
+    let limit = sqlx::query_scalar!(
+        "SELECT value FROM user_setting WHERE user_id = $1
+           AND key = 'max_priorities' AND deleted_at IS NULL",
         user,
     )
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut limit = 3;
-    let mut zone = "UTC";
-    for row in &settings {
-        match row.key.as_str() {
-            "max_priorities" => {
-                limit = row
-                    .value
-                    .as_i64()
-                    .filter(|n| (1..=5).contains(n))
-                    .unwrap_or(3)
-            }
-            "timezone" => zone = row.value.as_str().unwrap_or("UTC"),
-            _ => {}
-        }
-    }
+    .fetch_optional(&mut *conn)
+    .await?
+    .and_then(|v| v.as_i64())
+    .filter(|n| (1..=5).contains(n))
+    .unwrap_or(3);
+    // The account's day, as everywhere else agents look at "today": its
+    // synced timezone, else the one learned on approval, else UTC.
+    let zone = agent_tools::timezone(&mut *conn, user).await?;
     let ids = priorities
         .iter()
         .filter_map(|id| Uuid::parse_str(id).ok())
@@ -236,7 +227,7 @@ async fn verify_capacity(
            WHERE t.workspace_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL
              AND (t.status NOT IN ('done','cancelled') OR
                 DATE(COALESCE(t.completed_at, t.updated_at) AT TIME ZONE zone.tz) = DATE(clock_timestamp() AT TIME ZONE zone.tz))"#,
-        workspace, &ids, zone,
+        workspace, &ids, &zone,
     ).fetch_one(conn).await?;
     if count >= limit {
         return Err(AppError::Conflict("priority_limit_reached".into()));

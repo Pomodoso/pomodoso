@@ -51,7 +51,7 @@ function Consent({ id, token, email }: { id: string; token: string; email: strin
       const target = approve ? path : `${path}/deny`;
       const options = { method: 'POST', signal: controller.signal, redirect: 'error' } as const;
       const body = approve ? JSON.stringify({ agent_id: (localAgent.current ??= crypto.randomUUID()), client_id: detail.client_id,
-        scopes, consent_to_sync: true }) : undefined;
+        scopes, consent_to_sync: true, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) : undefined;
       const result = await api.fetch<{ redirect_url: string }>(target, body === undefined ? options : { ...options, body }, token);
       if (controller.signal.aborted) return;
       const registered = callback(detail.redirect_uri);

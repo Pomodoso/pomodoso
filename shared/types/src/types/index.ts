@@ -111,7 +111,7 @@ export const FREE_ENTITLEMENTS: Entitlements = {
     api_integrations: false,
     agents: false,
     agent_sync: false,
-    agent_uses_per_day: 10,
+    agent_uses_per_day: 20,
     private_plugins: false,
     max_devices: 1,
     max_workspaces: 1,

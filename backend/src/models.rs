@@ -83,7 +83,7 @@ impl EntitlementFeatures {
             api_integrations: false,
             agents: true,
             agent_sync: false,
-            agent_uses_per_day: Some(10),
+            agent_uses_per_day: Some(20),
             private_plugins: false,
             max_devices: 1,
             max_workspaces: 1,

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (clock_timestamp() AT TIME ZONE $1) AS \"local_now!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "local_now!",
+        "type_info": "Timestamp"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6a184af77ee2cc0bc1e9930ab12bd27fd704431abfb7d3a5ea4dd4c06cb7edc4"
+}

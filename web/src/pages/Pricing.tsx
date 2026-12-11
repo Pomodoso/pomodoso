@@ -158,7 +158,7 @@ export default function Pricing() {
           <section aria-labelledby="mcp-pricing-title" className="mb-8 rounded-xl border border-neutral-700 bg-neutral-900 p-6">
             <h2 id="mcp-pricing-title" className="font-bold text-white">Pomodoso MCP on every plan</h2>
             <dl className="mt-3 grid gap-3 text-sm text-neutral-300 sm:grid-cols-2">
-              <div><dt className="font-semibold text-white">Free</dt><dd>{MCP_FREE_LIMIT} metered uses per day, shared across the account. Cloud sync for the agent and one device, with your consent.</dd></div>
+              <div><dt className="font-semibold text-white">Free</dt><dd>{MCP_FREE_LIMIT} changes a day (reading is unlimited), shared across the account and renewed at your midnight. Cloud sync for the agent and one device, with your consent.</dd></div>
               <div><dt className="font-semibold text-white">Pro and Founder Lifetime</dt><dd>Unlimited MCP uses and multi-device sync.</dd></div>
             </dl>
             <p className="mt-3 text-sm text-neutral-400">Changes, reports and App computed values count towards the daily limit. Ordinary reads and work heartbeats don’t. <Link to="/mcp" className="text-orange-400 hover:underline">See how to connect</Link>.</p>
