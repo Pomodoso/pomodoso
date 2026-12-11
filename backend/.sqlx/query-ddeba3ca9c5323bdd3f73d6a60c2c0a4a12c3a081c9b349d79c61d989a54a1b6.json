@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_daily_usage (user_id, day, used, resets_at)\n           SELECT $1, today, 1, ((today + 1)::timestamp AT TIME ZONE $3)\n           FROM (SELECT (clock_timestamp() AT TIME ZONE $3)::date AS today) t\n           ON CONFLICT (user_id) DO UPDATE SET\n              used = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at\n                          THEN 1 ELSE agent_daily_usage.used + 1 END,\n              day = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at\n                         THEN EXCLUDED.day ELSE agent_daily_usage.day END,\n              resets_at = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at\n                               THEN EXCLUDED.resets_at ELSE agent_daily_usage.resets_at END\n           WHERE clock_timestamp() >= agent_daily_usage.resets_at OR agent_daily_usage.used < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddeba3ca9c5323bdd3f73d6a60c2c0a4a12c3a081c9b349d79c61d989a54a1b6"
+}

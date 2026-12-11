@@ -1079,94 +1079,117 @@ mod tests {
         check_local_day_allowance(&pool, *other_id).await;
     }
 
-    async fn stored_zone(conn: &mut sqlx::PgConnection, user: Uuid) -> Option<String> {
-        sqlx::query_scalar::<_, Option<String>>(
-            "SELECT value #>> '{}' FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
+    async fn learned_zone(conn: &mut sqlx::PgConnection, user: Uuid) -> Option<String> {
+        sqlx::query_scalar("SELECT agent_timezone FROM \"user\" WHERE id = $1")
+            .bind(user)
+            .fetch_one(conn)
+            .await
+            .unwrap()
+    }
+
+    /// Calls counted in the current window, and whether it's still open.
+    async fn usage_window(conn: &mut sqlx::PgConnection, user: Uuid) -> (i32, bool) {
+        sqlx::query_as(
+            "SELECT used, resets_at > clock_timestamp() FROM agent_daily_usage WHERE user_id = $1",
         )
         .bind(user)
-        .fetch_optional(conn)
+        .fetch_one(conn)
         .await
         .unwrap()
-        .flatten()
     }
 
     /// The daily allowance follows the account's midnight, learns the
-    /// timezone from the approving browser only when there's none, and can't
-    /// be reset by moving the timezone back.
+    /// timezone from the approving browser without touching synced settings,
+    /// and keeps each window's reset fixed whatever the timezone does.
     async fn check_local_day_allowance(pool: &sqlx::PgPool, user: Uuid) {
         let mut conn = pool.acquire().await.unwrap();
-        sqlx::query("DELETE FROM agent_daily_usage WHERE user_id = $1")
-            .bind(user)
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM user_setting WHERE user_id = $1 AND key = 'timezone'")
-            .bind(user)
-            .execute(&mut *conn)
-            .await
-            .unwrap();
-        // Unknown names are ignored; the first real one is kept, dated at the
-        // epoch so a syncing client's value wins; later ones don't overwrite it.
+        for sql in [
+            "DELETE FROM agent_daily_usage WHERE user_id = $1",
+            "DELETE FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
+            "UPDATE \"user\" SET agent_timezone = NULL WHERE id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(user)
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+        }
+        let set_zone = |zone: &'static str| {
+            sqlx::query("UPDATE \"user\" SET agent_timezone = $2 WHERE id = $1")
+                .bind(user)
+                .bind(zone)
+        };
+        // Unknown names are ignored; a real one is kept on the account, and
+        // nothing is written to the synced settings.
         agent_tools::remember_timezone(&mut conn, user, Some("Not/AZone"))
             .await
             .unwrap();
-        assert_eq!(stored_zone(&mut conn, user).await, None);
-        agent_tools::remember_timezone(&mut conn, user, Some("Pacific/Kiritimati"))
-            .await
-            .unwrap();
-        agent_tools::remember_timezone(&mut conn, user, Some("UTC"))
+        assert_eq!(learned_zone(&mut conn, user).await, None);
+        agent_tools::remember_timezone(&mut conn, user, Some("Pacific/Pago_Pago"))
             .await
             .unwrap();
         assert_eq!(
-            stored_zone(&mut conn, user).await,
-            Some("Pacific/Kiritimati".into())
+            learned_zone(&mut conn, user).await.as_deref(),
+            Some("Pacific/Pago_Pago")
         );
-        let epoch: bool = sqlx::query_scalar(
-            "SELECT updated_at = 'epoch'::timestamptz FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
+        let synced: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
         )
         .bind(user)
         .fetch_one(&mut *conn)
         .await
         .unwrap();
-        assert!(epoch);
-
-        // UTC+14: the day charged is the account's, not UTC's.
-        let local_today = agent_tools::local_now(&mut conn, user)
-            .await
-            .unwrap()
-            .date();
-        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
-        let day: chrono::NaiveDate =
-            sqlx::query_scalar("SELECT day FROM agent_daily_usage WHERE user_id = $1")
-                .bind(user)
-                .fetch_one(&mut *conn)
-                .await
-                .unwrap();
-        assert_eq!(day, local_today);
-        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
-        assert!(agent_tools::charge(&mut conn, user, Some(2)).await.is_err());
-
-        // Moving to UTC-11 puts "today" a day earlier: still the same allowance.
-        sqlx::query("UPDATE user_setting SET value = to_jsonb('Pacific/Pago_Pago'::text) WHERE user_id = $1 AND key = 'timezone'")
+        assert_eq!(synced, 0);
+        assert_eq!(
+            agent_tools::timezone(&mut conn, user).await.unwrap(),
+            "Pacific/Pago_Pago"
+        );
+        // A synced setting, when there is one, comes first.
+        sqlx::query("INSERT INTO user_setting (user_id, key, value, updated_at) VALUES ($1, 'timezone', to_jsonb('Europe/Madrid'::text), now())")
             .bind(user)
             .execute(&mut *conn)
             .await
             .unwrap();
+        assert_eq!(
+            agent_tools::timezone(&mut conn, user).await.unwrap(),
+            "Europe/Madrid"
+        );
+        sqlx::query("DELETE FROM user_setting WHERE user_id = $1 AND key = 'timezone'")
+            .bind(user)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+
+        // The window ends at the next local midnight (UTC-11 here).
+        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
+        let exact: bool = sqlx::query_scalar(
+            "SELECT resets_at = (((clock_timestamp() AT TIME ZONE 'Pacific/Pago_Pago')::date + 1)::timestamp AT TIME ZONE 'Pacific/Pago_Pago')
+             FROM agent_daily_usage WHERE user_id = $1",
+        )
+        .bind(user)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert!(exact);
+        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
         assert!(agent_tools::charge(&mut conn, user, Some(2)).await.is_err());
 
-        // A new local day starts over.
-        sqlx::query("UPDATE agent_daily_usage SET day = day - 2 WHERE user_id = $1")
+        // Moving to a zone already in tomorrow (UTC+14), or back again, keeps
+        // the window: no early reset.
+        for zone in ["Pacific/Kiritimati", "Pacific/Pago_Pago"] {
+            set_zone(zone).execute(&mut *conn).await.unwrap();
+            assert!(agent_tools::charge(&mut conn, user, Some(2)).await.is_err());
+        }
+        assert_eq!(usage_window(&mut conn, user).await, (2, true));
+
+        // Once the reset passes, a new window opens with one call counted.
+        sqlx::query("UPDATE agent_daily_usage SET resets_at = clock_timestamp() - interval '1 second' WHERE user_id = $1")
             .bind(user)
             .execute(&mut *conn)
             .await
             .unwrap();
         agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
-        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
-            .bind(user)
-            .fetch_one(&mut *conn)
-            .await
-            .unwrap();
-        assert_eq!(used, 1);
+        assert_eq!(usage_window(&mut conn, user).await, (1, true));
     }
 
     async fn check_oauth_consent(
@@ -3445,7 +3468,7 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(usage, 1);
-        sqlx::query("UPDATE agent_daily_usage SET day = day - 1 WHERE user_id = $1")
+        sqlx::query("UPDATE agent_daily_usage SET day = day - 1, resets_at = clock_timestamp() - interval '1 second' WHERE user_id = $1")
             .bind(user)
             .execute(pool)
             .await

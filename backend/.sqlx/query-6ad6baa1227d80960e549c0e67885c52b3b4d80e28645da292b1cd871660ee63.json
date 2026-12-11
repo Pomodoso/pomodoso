@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(\n                 (SELECT zone.name FROM user_setting u\n                  JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'\n                  WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL),\n                 (SELECT zone.name FROM \"user\" a\n                  JOIN pg_timezone_names zone ON zone.name = a.agent_timezone\n                  WHERE a.id = $1),\n                 'UTC') AS \"timezone!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "timezone!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6ad6baa1227d80960e549c0e67885c52b3b4d80e28645da292b1cd871660ee63"
+}

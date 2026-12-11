@@ -90,31 +90,37 @@ pub(super) async fn owned_workspace(
 
 pub(super) async fn timezone(conn: &mut PgConnection, user: Uuid) -> Result<String> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT COALESCE((SELECT zone.name FROM user_setting u
-                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
-                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL), 'UTC') AS "timezone!""#,
-        user,
-    ).fetch_one(conn).await?)
-}
-
-pub(super) async fn local_now(conn: &mut PgConnection, user: Uuid) -> Result<NaiveDateTime> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT (clock_timestamp() AT TIME ZONE COALESCE((
-                 SELECT zone.name FROM user_setting u
-                 JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
-                 WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL
-               ), 'UTC')) AS "local_now!""#,
+        r#"SELECT COALESCE(
+                 (SELECT zone.name FROM user_setting u
+                  JOIN pg_timezone_names zone ON zone.name = u.value #>> '{}'
+                  WHERE u.user_id = $1 AND u.key = 'timezone' AND u.deleted_at IS NULL),
+                 (SELECT zone.name FROM "user" a
+                  JOIN pg_timezone_names zone ON zone.name = a.agent_timezone
+                  WHERE a.id = $1),
+                 'UTC') AS "timezone!""#,
         user,
     )
     .fetch_one(conn)
     .await?)
 }
 
-/// The browser's timezone, saved as the account's when it has none yet, so
-/// an agent's "today" and its daily allowance follow the user's midnight
-/// instead of UTC's. Clients that sync set the real value; this one is dated
-/// at the epoch so any of theirs wins (LWW), and only names Postgres knows
-/// are kept. Called when the user approves an agent in the browser.
+/// Now in the account's timezone: its synced `timezone` setting, else the
+/// one learned when an agent was approved, else UTC.
+pub(super) async fn local_now(conn: &mut PgConnection, user: Uuid) -> Result<NaiveDateTime> {
+    let zone = timezone(&mut *conn, user).await?;
+    Ok(sqlx::query_scalar!(
+        r#"SELECT (clock_timestamp() AT TIME ZONE $1) AS "local_now!""#,
+        zone,
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The approving browser's timezone, kept on the account as the fallback
+/// for its "today" and its daily allowance (most accounts never sync a
+/// `timezone` setting). Not a synced setting: it never reaches clients and
+/// isn't part of the agent mirror. Only names Postgres knows are kept; the
+/// latest approval wins.
 pub(super) async fn remember_timezone(
     conn: &mut PgConnection,
     user: Uuid,
@@ -124,10 +130,9 @@ pub(super) async fn remember_timezone(
         return Ok(());
     };
     sqlx::query!(
-        r#"INSERT INTO user_setting (user_id, key, value, updated_at)
-           SELECT $1, 'timezone', to_jsonb(zone.name), 'epoch'::timestamptz
-           FROM pg_timezone_names zone WHERE zone.name = $2
-           ON CONFLICT (user_id, key) DO NOTHING"#,
+        r#"UPDATE "user" SET agent_timezone = zone.name
+           FROM pg_timezone_names zone
+           WHERE "user".id = $1 AND zone.name = $2"#,
         user,
         zone,
     )
@@ -139,11 +144,10 @@ pub(super) async fn remember_timezone(
 /// Count successful writes/reports only. In the same transaction, an error
 /// rolls back both the data change and any charge. Reads don't call this.
 ///
-/// The day is the account's own (its `timezone` setting, else UTC), so the
-/// allowance renews at the user's midnight, like habits. It never moves
-/// backwards: if the timezone changes to one behind, the calls keep counting
-/// against the later day until the clock reaches it, so switching zones can't
-/// reset the count.
+/// Each window ends at the account's next local midnight, fixed when the
+/// window opens (`resets_at`), so the allowance renews at the user's midnight
+/// like habits, and a later timezone change can't move that reset earlier
+/// or later. The row lock of the upsert serializes concurrent charges.
 pub(super) async fn charge(
     conn: &mut PgConnection,
     user: Uuid,
@@ -155,17 +159,22 @@ pub(super) async fn charge(
     if limit <= 0 {
         return Err(AppError::TooManyRequests("agent_daily_limit".into()));
     }
-    let today = local_now(&mut *conn, user).await?.date();
+    let zone = timezone(&mut *conn, user).await?;
     let result = sqlx::query!(
-        "INSERT INTO agent_daily_usage (user_id, day, used)
-         VALUES ($1, $3, 1)
-         ON CONFLICT (user_id) DO UPDATE SET
-            day = GREATEST(agent_daily_usage.day, EXCLUDED.day),
-            used = CASE WHEN agent_daily_usage.day < EXCLUDED.day THEN 1 ELSE agent_daily_usage.used + 1 END
-         WHERE agent_daily_usage.day < EXCLUDED.day OR agent_daily_usage.used < $2",
+        r#"INSERT INTO agent_daily_usage (user_id, day, used, resets_at)
+           SELECT $1, today, 1, ((today + 1)::timestamp AT TIME ZONE $3)
+           FROM (SELECT (clock_timestamp() AT TIME ZONE $3)::date AS today) t
+           ON CONFLICT (user_id) DO UPDATE SET
+              used = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
+                          THEN 1 ELSE agent_daily_usage.used + 1 END,
+              day = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
+                         THEN EXCLUDED.day ELSE agent_daily_usage.day END,
+              resets_at = CASE WHEN clock_timestamp() >= agent_daily_usage.resets_at
+                               THEN EXCLUDED.resets_at ELSE agent_daily_usage.resets_at END
+           WHERE clock_timestamp() >= agent_daily_usage.resets_at OR agent_daily_usage.used < $2"#,
         user,
         limit,
-        today,
+        zone,
     )
     .execute(conn)
     .await?;

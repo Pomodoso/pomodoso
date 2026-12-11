@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE \"user\" SET agent_timezone = zone.name\n           FROM pg_timezone_names zone\n           WHERE \"user\".id = $1 AND zone.name = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86dd4084e1c866a5e9e64dfc93a9aa0c10587942959cd28921d4d0d0cd39cadf"
+}
