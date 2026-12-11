@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/AuthContext.tsx'
 import { useCrisp } from '../lib/useCrisp.ts'
 import { Seo } from '../seo.tsx'
-import { MCP_FREE_FEATURE, MCP_LAUNCHED, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
+import { MCP_EXAMPLES } from '../lib/mcp-examples.ts'
+import { MCP_FREE_FEATURE, MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
 
 const CHROME_URL = 'https://chromewebstore.google.com/detail/pomodoso/kloaflkoffpkpldhaipegeabhhkijhbj'
 const EDGE_URL = 'https://microsoftedge.microsoft.com/addons/detail/efkjbpejobbkcngnabdmnoeabhaajblm'
@@ -51,14 +52,17 @@ export default function Landing() {
     <div style={{ background: 'linear-gradient(175deg, #111118 0%, #0a0a0e 60%, #08080b 100%)', color: '#f1f1f2', fontFamily: 'system-ui,-apple-system,sans-serif', minHeight: '100vh' }}>
       <Seo
         title="Pomodoso — Track your work, not your energy"
-        description="Chrome extension that auto-detects Linear and GitHub tickets, integrates a Pomodoro timer, tracks habits, and connects to Google Calendar."
+        description={MCP_LAUNCHED
+          ? 'The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can use them too through MCP.'
+          : 'Chrome extension that auto-detects Linear and GitHub tickets, integrates a Pomodoro timer, tracks habits, and connects to Google Calendar.'}
         path="/"
       />
       <Nav authed={authed} store={store} />
       <Hero authed={authed} store={store} />
+      {/* Agentic is the headline once MCP is public: its examples come first. */}
+      {MCP_LAUNCHED && <McpSection />}
       <FeatureCarousel />
       <Apps />
-      {MCP_LAUNCHED && <McpSection />}
       <HowItWorks />
       <Pricing authed={authed} store={store} />
       <FAQ />
@@ -115,18 +119,29 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 60%, #0a0a0e 100%)', pointerEvents: 'none' }} />
 
       <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 20px', position: 'relative' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 13px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 26 }}>
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: ACCENT, flexShrink: 0, boxShadow: `0 0 6px ${ACCENT}` }} />
-          Cloud Sync now available - Early Adopter pricing active
-        </div>
+        {MCP_LAUNCHED && (
+          <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 13px 5px 5px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.7)', marginBottom: 26, textDecoration: 'none' }}>
+            <NewPill />
+            Pomodoso is now agentic: connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
+          </Link>
+        )}
 
-        <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
-          Track your work,<br />
-          <span style={{ color: ACCENT }}>not your energy.</span>
-        </h1>
+        {MCP_LAUNCHED ? (
+          <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
+            Your focus, tasks and habits.<br />
+            <span style={{ color: ACCENT }}>Now agentic.</span>
+          </h1>
+        ) : (
+          <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
+            Track your work,<br />
+            <span style={{ color: ACCENT }}>not your energy.</span>
+          </h1>
+        )}
 
-        <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480, margin: '0 auto 34px' }}>
-          Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.
+        <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: MCP_LAUNCHED ? 540 : 480, margin: '0 auto 34px' }}>
+          {MCP_LAUNCHED
+            ? 'A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent works with them too: it plans your day, logs the time, keeps your habits and writes your weekly report, while you stay in the flow.'
+            : 'Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.'}
         </p>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -144,6 +159,10 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
           {authed ? (
             <Link to="/dashboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
               Open Dashboard
+            </Link>
+          ) : MCP_LAUNCHED ? (
+            <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+              Connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
             </Link>
           ) : (
             <a href="#pricing" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
@@ -173,8 +192,41 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
           })}
         </div>
         <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
+        {MCP_LAUNCHED && <AgentConsole />}
       </div>
     </section>
+  )
+}
+
+/** The NEW pill: what's just arrived (agents, on the hero and in pricing). */
+function NewPill() {
+  return (
+    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', padding: '2px 7px', borderRadius: 999, background: ACCENT, color: '#fff', flexShrink: 0 }}>NEW</span>
+  )
+}
+
+/**
+ * What working with an agent looks like: one request and what Pomodoso
+ * hands back. Illustrative, but every line is something the MCP tools do.
+ */
+function AgentConsole() {
+  const line = (color: string, text: React.ReactNode) => <div style={{ color, whiteSpace: 'pre-wrap' }}>{text}</div>
+  return (
+    <div aria-label="An AI agent planning the day with Pomodoso" style={{ margin: '40px auto 0', maxWidth: 600, textAlign: 'left', borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(8,8,12,0.85)', boxShadow: `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${ACCENT}12`, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+        {['#ff5f57', '#febc2e', '#28c840'].map(c => <span key={c} style={{ width: 9, height: 9, borderRadius: '50%', background: c, opacity: 0.8 }} />)}
+        <span style={{ marginLeft: 8, fontSize: 11, color: 'rgba(255,255,255,0.35)', fontFamily: 'ui-monospace, monospace' }}>your AI agent · pomodoso MCP</span>
+      </div>
+      <div style={{ padding: '16px 18px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5, lineHeight: 1.75 }}>
+        {line('#fff', <><span style={{ color: ACCENT }}>›</span> Plan my day from Pomodoso. Don’t move anything yet.</>)}
+        {line('rgba(255,255,255,0.4)', '  ⏺ pomodoso · get_today')}
+        {line('rgba(255,255,255,0.65)', '    3 priorities · 2 meetings · 4 habits due')}
+        {line('rgba(255,255,255,0.85)', '  Start with API-42 before your 11:00 standup, then the review.')}
+        {line('#fff', <><span style={{ color: ACCENT }}>›</span> Log my last 25 minutes on API-42.</>)}
+        {line('rgba(255,255,255,0.4)', '  ⏺ pomodoso · log_time')}
+        {line('#4ade80', '    ✓ 25 min on API-42 · 1h 40m focused today')}
+      </div>
+    </div>
   )
 }
 
@@ -450,14 +502,42 @@ function HowItWorks() {
 
 function McpSection() {
   return (
-    <section aria-labelledby="mcp-title" style={{ maxWidth: 880, margin: '0 auto', padding: '56px 20px' }}>
-      <div style={{ ...card, padding: 'clamp(24px, 5vw, 48px)' }}>
-        <p style={{ fontSize: 11, color: ACCENT, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase' }}>Pomodoso MCP</p>
-        <h2 id="mcp-title" style={{ fontSize: 'clamp(1.7rem, 3.5vw, 2.5rem)', margin: '10px 0' }}>Give your AI agent a place to track its work.</h2>
-        <p style={{ maxWidth: 570, color: 'rgba(255,255,255,0.68)', lineHeight: 1.65 }}>
-          Connect a compatible AI client to your Pomodoso account. Let it create tasks, log focus time as it works and look up progress. You choose the permissions and can revoke access at any time.
+    <section id="agents" aria-labelledby="mcp-title" style={{ maxWidth: 1000, margin: '0 auto', padding: '64px 20px' }}>
+      <div style={{ textAlign: 'center', marginBottom: 36 }}>
+        <p style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11, color: ACCENT, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', margin: '0 0 10px' }}>
+          <NewPill /> Agentic · Pomodoso MCP
         </p>
-        <Link to="/mcp" style={{ display: 'inline-block', marginTop: 16, color: ACCENT, fontWeight: 700 }}>Connect with MCP →</Link>
+        <h2 id="mcp-title" style={{ fontSize: 'clamp(1.7rem, 3.5vw, 2.5rem)', fontWeight: 800, letterSpacing: '-0.025em', color: '#fff', margin: '0 0 12px' }}>
+          Ask your agent. Pomodoso does the rest.
+        </h2>
+        <p style={{ maxWidth: 600, margin: '0 auto', color: 'rgba(255,255,255,0.5)', fontSize: 15, lineHeight: 1.65 }}>
+          Connect Claude Code or any MCP-compatible AI client to your Pomodoso account and talk to it in plain language. It plans with your real tasks, logs the time, keeps your habits and apps up to date, and tracks its own work.
+        </p>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+        {MCP_EXAMPLES.map(e => (
+          <div key={e.title} style={{ ...card, padding: '20px 20px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: ACCENT, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{e.title}</div>
+            <div style={{ fontSize: 14, color: '#fff', lineHeight: 1.55, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.07)' }}>
+              “{e.ask}”
+            </div>
+            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, display: 'flex', gap: 8 }}>
+              <span style={{ color: '#4ade80', flexShrink: 0 }}>✓</span>{e.does}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 22, flexWrap: 'wrap', marginTop: 26, fontSize: 13, color: 'rgba(255,255,255,0.45)' }}>
+        <span>🔐 You choose what each agent can see or change</span>
+        <span>↩︎ Revoke access anytime in Settings → Agents</span>
+        <span>⚡ Free includes {MCP_FREE_LIMIT} changes a day (reading is unlimited)</span>
+      </div>
+      <div style={{ textAlign: 'center', marginTop: 24 }}>
+        <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 6px 20px ${ACCENT}35` }}>
+          Connect your AI agent →
+        </Link>
       </div>
     </section>
   )
@@ -527,7 +607,7 @@ function Pricing({ authed, store }: { authed: boolean; store: Store }) {
           <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'flex', flexDirection: 'column', gap: 9, flex: 1 }}>
             {FREE_FEATURES.map(f => (
               <li key={f} style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>
-                <span style={{ color: '#4ade80', fontSize: 11, flexShrink: 0, marginTop: 2 }}>✓</span> {f}
+                <span style={{ color: '#4ade80', fontSize: 11, flexShrink: 0, marginTop: 2 }}>✓</span> <span>{f}{f === MCP_FREE_FEATURE && <> <NewPill /></>}</span>
               </li>
             ))}
           </ul>
@@ -553,7 +633,7 @@ function Pricing({ authed, store }: { authed: boolean; store: Store }) {
           <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'flex', flexDirection: 'column', gap: 9, flex: 1 }}>
             {PRO_FEATURES.map(f => (
               <li key={f} style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 13, color: 'rgba(255,255,255,0.75)' }}>
-                <span style={{ color: ACCENT, fontSize: 11, flexShrink: 0, marginTop: 2 }}>✓</span> {f}
+                <span style={{ color: ACCENT, fontSize: 11, flexShrink: 0, marginTop: 2 }}>✓</span> <span>{f}{f === MCP_PRO_FEATURE && <> <NewPill /></>}</span>
               </li>
             ))}
           </ul>
@@ -605,6 +685,7 @@ const FAQS = [
   { q: 'Is Pomodoso open source?', a: 'Yes. The Chrome extension is MIT licensed and fully auditable on GitHub. The backend sync server is source-available.' },
   { q: 'What is the Founder Lifetime Deal?', a: 'A one-time payment that gives you Pro forever, including all future features. Available for a limited time after launch as a thank-you to early supporters. Once it closes, it is gone.' },
   { q: 'Can I use Pomodoso on multiple devices?', a: (MCP_LAUNCHED ? 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' : 'The Free plan is single-device (local storage only).') + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
+  ...(MCP_LAUNCHED ? [{ q: 'Which AI agents work with Pomodoso?', a: `Claude Code and any client that supports MCP (the Model Context Protocol), connected remotely or on your own machine. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, and reading is unlimited; Pro and Founder Lifetime are unlimited.` }] : []),
   { q: 'Which browsers are supported?', a: 'Chrome and Edge are fully supported today. Firefox and Safari support is planned.' },
 ]
 

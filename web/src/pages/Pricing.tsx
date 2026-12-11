@@ -156,7 +156,10 @@ export default function Pricing() {
 
         {MCP_LAUNCHED && (
           <section aria-labelledby="mcp-pricing-title" className="mb-8 rounded-xl border border-neutral-700 bg-neutral-900 p-6">
-            <h2 id="mcp-pricing-title" className="font-bold text-white">Pomodoso MCP on every plan</h2>
+            <h2 id="mcp-pricing-title" className="flex items-center gap-2 font-bold text-white">
+              Pomodoso MCP on every plan
+              <span className="rounded-full bg-orange-500 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-white">NEW</span>
+            </h2>
             <dl className="mt-3 grid gap-3 text-sm text-neutral-300 sm:grid-cols-2">
               <div><dt className="font-semibold text-white">Free</dt><dd>{MCP_FREE_LIMIT} changes a day (reading is unlimited), shared across the account and renewed at your midnight. Cloud sync for the agent and one device, with your consent.</dd></div>
               <div><dt className="font-semibold text-white">Pro and Founder Lifetime</dt><dd>Unlimited MCP uses and multi-device sync.</dd></div>

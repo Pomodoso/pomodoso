@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { MCP_EXAMPLES } from '../lib/mcp-examples.ts';
 import { MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_REMOTE_URL, MCP_TIMER_LAUNCHED } from '../lib/mcp-launch.ts';
 import { Seo } from '../seo.tsx';
 
@@ -41,10 +42,14 @@ export default function Mcp() {
         </section>
         <section aria-labelledby="mcp-examples-title" className="mt-8">
           <h2 id="mcp-examples-title" className="text-lg font-bold text-white">What to ask your agent</h2>
-          <ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-neutral-300">
-            <li>“Show my priorities in Pomodoso and suggest a plan. Don’t move any tasks yet.”</li>
-            <li>“Find API-42, log my last nine minutes, and add this handoff note.”</li>
-            <li>“Give me a weekly report. Include my reading App if I granted access.”</li>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+            {MCP_EXAMPLES.map(e => (
+              <li key={e.title} className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
+                <div className="text-xs font-bold uppercase tracking-wider text-orange-400">{e.title}</div>
+                <p className="mt-2 text-sm text-white">“{e.ask}”</p>
+                <p className="mt-2 text-sm text-neutral-400">{e.does}</p>
+              </li>
+            ))}
           </ul>
         </section>
         <section aria-labelledby="mcp-limit-title" className="mt-8">
