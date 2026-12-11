@@ -4,7 +4,7 @@ import { ApiError } from '@pomodoso/api';
 import { ProtectedRoute } from '../../components/ProtectedRoute.tsx';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { api } from '../../lib/api.ts';
-import { AGENT_SCOPES } from './scopes.ts';
+import { ScopePicker } from './ScopePicker.tsx';
 
 // Supabase authorization IDs are opaque and distinct from OAuth client UUIDs.
 const isAuthorizationId = (id: string) => id.length > 0 && id.length <= 128 && !/[^A-Za-z0-9_-]/.test(id);
@@ -83,15 +83,7 @@ function Consent({ id, token, email }: { id: string; token: string; email: strin
         <p>Returns to: <code className="break-all">{callback(detail.redirect_uri).origin + callback(detail.redirect_uri).pathname}</code></p>
         <p className="mt-1">Identity scopes requested: <code className="break-all">{detail.identity_scope || 'none'}</code></p>
       </div>
-      <fieldset disabled={saving} className="space-y-2">
-        <legend className="mb-1 font-semibold">Allow this client to:</legend>
-        {AGENT_SCOPES.map(([scope, label]) => <label key={scope} className="flex gap-2">
-          <input type="checkbox" checked={scopes.includes(scope)} onChange={event => {
-            const checked = event.target.checked;
-            setScopes(current => checked ? [...current, scope] : current.filter(value => value !== scope));
-          }} />{label}
-        </label>)}
-      </fieldset>
+      <ScopePicker scopes={scopes} onChange={setScopes} disabled={saving} />
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sync} disabled={saving}
         onChange={event => setSync(event.target.checked)} />
         <span>I agree to sync eligible Pomodoso data to the server so this agent can access it. On Free, agent sync is limited to one synced device.</span>

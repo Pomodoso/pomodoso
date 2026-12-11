@@ -4,7 +4,7 @@ import { ApiError } from '@pomodoso/api';
 import { ProtectedRoute } from '../../components/ProtectedRoute.tsx';
 import { useAuth } from '../../lib/AuthContext.tsx';
 import { api } from '../../lib/api.ts';
-import { AGENT_SCOPES } from './scopes.ts';
+import { ScopePicker } from './ScopePicker.tsx';
 
 const PAIR_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const CODE = /^[a-f0-9]{12}$/i;
@@ -68,17 +68,9 @@ function Consent({ id, token }: { id: string; token: string }) {
       <p>Request from <strong className="break-all">{preview.name}</strong>. Approve only if you started this connection and recognize the client.</p>
       <label className="block">Verification code from your MCP client
         <input value={code} onChange={event => setCode(event.target.value)} required maxLength={12} autoComplete="off"
-          spellCheck={false} disabled={saving} className="mt-1 block w-full rounded border border-neutral-600 bg-neutral-900 p-2" />
+          spellCheck={false} disabled={saving} className="pomo-input mt-1 block w-full focus-visible:ring-2 focus-visible:ring-[var(--text)]" />
       </label>
-      <fieldset disabled={saving} className="space-y-2">
-        <legend className="mb-1 font-semibold">Allow this client to:</legend>
-        {AGENT_SCOPES.map(([scope, label]) => <label key={scope} className="flex gap-2">
-          <input type="checkbox" checked={scopes.includes(scope)} onChange={event => {
-            const checked = event.target.checked;
-            setScopes(current => checked ? [...current, scope] : current.filter(value => value !== scope));
-          }} />{label}
-        </label>)}
-      </fieldset>
+      <ScopePicker scopes={scopes} onChange={setScopes} disabled={saving} />
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sync} disabled={saving}
         onChange={event => setSync(event.target.checked)} />
         <span>I agree to sync eligible Pomodoso data to the server so this agent can access it. On Free, agent sync is limited to one synced device.</span>
