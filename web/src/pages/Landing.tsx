@@ -53,7 +53,7 @@ export default function Landing() {
       <Seo
         title="Pomodoso — Track your work, not your energy"
         description={MCP_LAUNCHED
-          ? 'The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can use them too through MCP.'
+          ? 'The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can work with your tasks, habits and apps through MCP.'
           : 'Chrome extension that auto-detects Linear and GitHub tickets, integrates a Pomodoro timer, tracks habits, and connects to Google Calendar.'}
         path="/"
       />
@@ -140,7 +140,7 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
 
         <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: MCP_LAUNCHED ? 540 : 480, margin: '0 auto 34px' }}>
           {MCP_LAUNCHED
-            ? 'A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent works with them too: it plans your day, logs the time, keeps your habits and writes your weekly report, while you stay in the flow.'
+            ? 'A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.'
             : 'Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.'}
         </p>
 
@@ -535,7 +535,7 @@ function McpSection() {
         <span>⚡ Free includes {MCP_FREE_LIMIT} changes a day (reading is unlimited)</span>
       </div>
       <div style={{ textAlign: 'center', marginTop: 24 }}>
-        <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 6px 20px ${ACCENT}35` }}>
+        <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#1a1a17', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 6px 20px ${ACCENT}35` }}>
           Connect your AI agent →
         </Link>
       </div>
