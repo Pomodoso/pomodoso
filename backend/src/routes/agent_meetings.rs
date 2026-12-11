@@ -173,11 +173,22 @@ async fn update(
            WHERE me.id=$2 AND w.owner_id = $1 AND w.deleted_at IS NULL AND me.deleted_at IS NULL FOR UPDATE OF me"#,
         user, id,
     ).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
-    let (logged, minutes, mode, expected) = match change {
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "meetings:read").await?;
+    let expected = match &change {
         Change::Log {
-            minutes,
             expected_updated_at,
-        } => {
+            ..
+        }
+        | Change::SetTracking {
+            expected_updated_at,
+            ..
+        } => *expected_updated_at,
+    };
+    if !can_read && expected != meeting.updated_at {
+        return Err(AppError::Conflict("meeting_changed".into()));
+    }
+    let (logged, minutes, mode) = match change {
+        Change::Log { minutes, .. } => {
             let value = minutes
                 .or(meeting.logged_minutes)
                 .unwrap_or(meeting.duration_minutes);
@@ -186,22 +197,9 @@ async fn update(
                     "minutes must be from 1 to 1440".into(),
                 ));
             }
-            (
-                true,
-                Some(value),
-                meeting.track_mode.as_str(),
-                expected_updated_at,
-            )
+            (true, Some(value), meeting.track_mode.as_str())
         }
-        Change::SetTracking {
-            mode,
-            expected_updated_at,
-        } => (
-            meeting.logged,
-            meeting.logged_minutes,
-            mode.as_str(),
-            expected_updated_at,
-        ),
+        Change::SetTracking { mode, .. } => (meeting.logged, meeting.logged_minutes, mode.as_str()),
     };
     if logged != meeting.logged || minutes != meeting.logged_minutes || mode != meeting.track_mode {
         if expected != meeting.updated_at {
@@ -218,10 +216,15 @@ async fn update(
             id, logged, minutes, mode,
         ).fetch_one(&mut *tx).await?;
     }
+    let payload = if can_read {
+        json!(meeting)
+    } else {
+        json!({"id": meeting.id, "updated_at": meeting.updated_at})
+    };
     tx.commit().await?;
     Ok((
         [(CACHE_CONTROL, "no-store")],
-        Json(json!({"meeting":meeting})),
+        Json(json!({"meeting": payload})),
     )
         .into_response())
 }

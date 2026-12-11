@@ -52,6 +52,10 @@ pub(super) async fn schedule_task(
     let date = parse_date(&body.date)?;
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let task = lock_task(&mut tx, agent.user_id, id).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    if !can_read {
+        super::require_write_revision(body.expected_updated_at, task.updated_at)?;
+    }
     let (before, order_revision) = lock_order(&mut tx, task.workspace_id).await?;
     let mut order = before.clone();
     let mut scheduled = date;
@@ -74,10 +78,8 @@ pub(super) async fn schedule_task(
     let date_value = json!(scheduled);
     let date_changed = task.extra["scheduledFor"] != date_value;
     let order_changed = order != before;
-    if (date_changed || order_changed) && task.updated_at != body.expected_updated_at {
-        return Err(AppError::Conflict("task_changed".into()));
-    }
     if date_changed || order_changed {
+        super::require_write_revision(body.expected_updated_at, task.updated_at)?;
         agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     }
     let revision = if order_changed {
@@ -97,7 +99,7 @@ pub(super) async fn schedule_task(
     } else {
         task
     };
-    let payload = super::task_write_payload(&mut tx, &agent, task).await?;
+    let payload = super::task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((
         [(CACHE_CONTROL, "no-store")],

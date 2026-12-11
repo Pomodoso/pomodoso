@@ -1071,6 +1071,7 @@ mod tests {
             .await
             .assert_status(StatusCode::CREATED);
         check_oauth_consent(consent_state, *other_id, other, owner).await;
+        check_task_write_receipts(&server, &pool, *other_id).await;
     }
 
     async fn check_oauth_consent(
@@ -1503,7 +1504,7 @@ mod tests {
             .json(&request)
             .await
             .assert_status(StatusCode::TOO_MANY_REQUESTS);
-        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 2 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 3 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
             .bind(user).execute(pool).await.unwrap();
         let log = server
             .patch(&path)
@@ -1536,6 +1537,20 @@ mod tests {
             .json(&request)
             .await
             .assert_json(&tracked);
+
+        sqlx::query("UPDATE agent SET scopes = array_remove(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
+        let changed = server.patch(&path).add_header("authorization", token)
+            .json(&json!({"action":"set_tracking","mode":"once","expected_updated_at":tracked["meeting"]["updated_at"]})).await;
+        changed.assert_status_ok();
+        let changed = changed.json::<Value>();
+        assert!(changed["meeting"]["updated_at"].is_string());
+        assert_eq!(
+            changed,
+            json!({"meeting":{"id":ids[0],"updated_at":changed["meeting"]["updated_at"]}})
+        );
+        sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
+            .bind(agent).bind(user).execute(pool).await.unwrap();
     }
 
     async fn check_app_mutations(
@@ -3360,6 +3375,73 @@ mod tests {
         assert!(second_page["next"].is_null());
         sqlx::query("UPDATE agent SET revoked_at = now(), token_hash = NULL WHERE user_id = $1 AND name = 'Write only'")
             .bind(user).execute(pool).await.unwrap();
+    }
+
+    async fn check_task_write_receipts(
+        server: &axum_test::TestServer,
+        pool: &sqlx::PgPool,
+        user: Uuid,
+    ) {
+        use serde_json::{json, Value};
+
+        // Separate Pro fixture: these legitimate writes must not affect
+        // the Free account's shared quota or its later task fixtures.
+        let ws = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO workspace (id, name, owner_id) VALUES ($1,'Write receipt fixture',$2)",
+        )
+        .bind(ws)
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO workspace_member (workspace_id, user_id) VALUES ($1,$2)")
+            .bind(ws)
+            .bind(user)
+            .execute(pool)
+            .await
+            .unwrap();
+        let token = format!("pmd_{}", secret());
+        sqlx::query("INSERT INTO agent (id, user_id, name, token_hash, scopes) VALUES ($1,$2,'Receipt fixture',$3,ARRAY['tasks:write'])")
+            .bind(Uuid::new_v4()).bind(user).bind(hash(&token)).execute(pool).await.unwrap();
+        let bearer = format!("Bearer {token}");
+        let id = Uuid::new_v4();
+        let created = server
+            .post("/agent/v1/tasks")
+            .add_header("authorization", &bearer)
+            .json(&json!({"id":id,"workspace_id":ws,"title":"Receipt fixture"}))
+            .await;
+        created.assert_status(StatusCode::CREATED);
+        let mut revision = created.json::<Value>()["updated_at"].clone();
+        let task_path = format!("/agent/v1/tasks/{id}");
+        for (suffix, mut body, wrapped) in [
+            ("", json!({"title":"Revised task"}), false),
+            ("/status", json!({"status":"in_progress"}), false),
+            ("/placement", json!({"to":"today"}), true),
+            ("/schedule", json!({"date":"2099-12-01"}), true),
+        ] {
+            body["expected_updated_at"] = revision;
+            let url = format!("{task_path}{suffix}");
+            let request = if suffix.is_empty() {
+                server.patch(&url)
+            } else {
+                server.post(&url)
+            };
+            let response = request
+                .add_header("authorization", &bearer)
+                .json(&body)
+                .await;
+            response.assert_status_ok();
+            let response = response.json::<Value>();
+            let payload = if wrapped {
+                &response["task"]
+            } else {
+                &response
+            };
+            revision = payload["updated_at"].clone();
+            assert!(revision.is_string());
+            assert_eq!(payload, &json!({"id":id,"updated_at":revision}));
+        }
     }
 
     #[test]

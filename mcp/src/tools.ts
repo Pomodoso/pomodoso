@@ -188,8 +188,8 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/notes`), input)));
 
   server.registerTool('move_task', {
-    description: 'Move a task between Today, Priorities and Backlog, optionally to a zero-based position.', annotations: write,
-    inputSchema: { task_id: uuid, to: z.enum(['today', 'priority', 'backlog']), position: z.number().int().min(0).max(0xffff_ffff).optional() },
+    description: 'Move a task between Today, Priorities and Backlog, optionally to a zero-based position. Pass the current task revision if the connection has write access but no read access.', annotations: write,
+    inputSchema: { task_id: uuid, to: z.enum(['today', 'priority', 'backlog']), position: z.number().int().min(0).max(0xffff_ffff).optional(), expected_updated_at: timestamp.optional() },
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/placement`), input)));
 
   server.registerTool('schedule_task', {

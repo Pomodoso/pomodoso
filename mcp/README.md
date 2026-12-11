@@ -14,7 +14,9 @@ Once browser approval is available on the test backend, run `node mcp/dist/cli.c
 
 The executable reserves stdout for MCP messages; diagnostics go to stderr. This package does not enable agents on any backend.
 
-Task changes require `tasks:write`. Creating, editing, changing status, moving and scheduling a task return its ID and current revision, not its saved content, unless the agent also has `tasks:read`. An append-note receipt echoes the submitted note and its creation time.
+Task changes require `tasks:write`. Creating, editing, changing status, moving and scheduling a task return its ID and current revision, not its saved content, unless the agent also has `tasks:read`. Without read access, use the revision from the last successful receipt for edits, status changes, scheduling and moves (`expected_updated_at`). A stale revision is rejected even if the request would not change the task. An append-note receipt echoes the submitted note and its creation time.
+
+Meeting changes require `meetings:write`. Without `meetings:read`, the response contains only the meeting ID and current revision, and a stale revision is rejected even for a no-op.
 
 `start_work` opens one span per agent connection on an owned task; reuse the supplied UUID to retry. `stop_work` closes it as a normal stopwatch entry, using measured seconds when supplied. Neither tool affects a human timer or changes the task’s status. Keep an open span alive with unmetered `heartbeat_work`: after four idle hours, 24 hours total, or connection revocation, Pomodoso closes it at the last heartbeat rather than recording unattended time. Device sync sees only the finished entry. Start and stop are metered only when they change state.
 

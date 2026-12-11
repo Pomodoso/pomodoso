@@ -33,6 +33,20 @@ pub(super) async fn require_scope(
     Ok(())
 }
 
+/// Optional read access on a write route still needs a live scope check
+/// under the account lock before it can affect the response or semantics.
+pub(super) async fn optional_scope(
+    conn: &mut PgConnection,
+    auth: &AgentAuth,
+    scope: &str,
+) -> Result<bool> {
+    if !auth.scopes.iter().any(|granted| granted == scope) {
+        return Ok(false);
+    }
+    require_scope(conn, auth, scope).await?;
+    Ok(true)
+}
+
 pub(super) async fn begin(
     state: &AppState,
     auth: &AgentAuth,

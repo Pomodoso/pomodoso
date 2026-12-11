@@ -60,21 +60,21 @@ struct TaskRow {
 
 /// Writes never grant a task read. The receipt is enough to address the task
 /// and chain another revision-guarded write without returning saved content.
-async fn task_write_payload(
-    conn: &mut PgConnection,
-    agent: &AgentAuth,
-    task: TaskRow,
-) -> Result<Value> {
-    if agent.scopes.iter().any(|scope| scope == "tasks:read") {
-        agent_tools::require_scope(conn, agent, "tasks:read").await?;
-        Ok(json!(task))
+fn task_write_payload(can_read: bool, task: TaskRow) -> Value {
+    if can_read {
+        json!(task)
     } else {
-        Ok(task_write_receipt(task.id, task.updated_at))
+        json!({"id": task.id, "updated_at": task.updated_at})
     }
 }
 
-fn task_write_receipt(id: Uuid, updated_at: DateTime<Utc>) -> Value {
-    json!({"id": id, "updated_at": updated_at})
+/// Don't compare proposed values against stored fields for a write-only
+/// grant unless it already has a current revision from a legitimate write.
+fn require_write_revision(expected: DateTime<Utc>, current: DateTime<Utc>) -> Result<()> {
+    if expected != current {
+        return Err(AppError::Conflict("task_changed".into()));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -225,7 +225,8 @@ async fn create(
             (StatusCode::OK, existing)
         }
     };
-    let payload = task_write_payload(&mut tx, &agent, task).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((status, [(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }
@@ -301,6 +302,10 @@ async fn update_task(
         .transpose()?;
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let current = lock_task(&mut tx, agent.user_id, id).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    if !can_read {
+        require_write_revision(body.expected_updated_at, current.updated_at)?;
+    }
     let mut extra = current.extra.clone();
     if let Some(text) = description {
         // Sync stores other independently edited task fields in this object.
@@ -314,18 +319,16 @@ async fn update_task(
         }
     }
     let title = title.unwrap_or(&current.title);
-    // An identical retry is free, even if the original revision is stale.
+    // A grant with read access may retry a no-op with the old revision.
     if title == current.title && extra == current.extra {
-        let payload = task_write_payload(&mut tx, &agent, current).await?;
+        let payload = task_write_payload(can_read, current);
         tx.commit().await?;
         return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
-    if body.expected_updated_at != current.updated_at {
-        return Err(AppError::Conflict("task_changed".into()));
-    }
+    require_write_revision(body.expected_updated_at, current.updated_at)?;
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     let task = update_task_details(&mut tx, id, title, &extra, &current.notes).await?;
-    let payload = task_write_payload(&mut tx, &agent, task).await?;
+    let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }

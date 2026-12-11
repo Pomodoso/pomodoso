@@ -164,6 +164,10 @@ pub(super) async fn set_status(
     }
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let task = lock_task(&mut tx, agent.user_id, id).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    if !can_read {
+        super::require_write_revision(body.expected_updated_at, task.updated_at)?;
+    }
     let options = load_options(&mut tx, agent.user_id).await?;
     let next = options
         .iter()
@@ -189,7 +193,7 @@ pub(super) async fn set_status(
             .as_array()
             .is_some_and(|dates| dates.iter().any(|entry| entry.as_str() == Some(date)))
         {
-            let payload = super::task_write_payload(&mut tx, &agent, task).await?;
+            let payload = super::task_write_payload(can_read, task);
             tx.commit().await?;
             return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
         }
@@ -199,13 +203,11 @@ pub(super) async fn set_status(
         && !base_changed
         && task.extra["statusId"].as_str() == next.status_id.as_deref()
     {
-        let payload = super::task_write_payload(&mut tx, &agent, task).await?;
+        let payload = super::task_write_payload(can_read, task);
         tx.commit().await?;
         return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
-    if body.expected_updated_at != task.updated_at {
-        return Err(AppError::Conflict("task_changed".into()));
-    }
+    super::require_write_revision(body.expected_updated_at, task.updated_at)?;
     // A resolved recurring instance records its occurrence but returns the
     // template to the visible Todo choice, preserving a matching custom Todo.
     let selected = if occurrence.is_some() {
@@ -261,7 +263,7 @@ pub(super) async fn set_status(
         )
         .await?;
     }
-    let payload = super::task_write_payload(&mut tx, &agent, updated).await?;
+    let payload = super::task_write_payload(can_read, updated);
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
 }

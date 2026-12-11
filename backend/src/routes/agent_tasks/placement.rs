@@ -31,6 +31,7 @@ pub(super) enum Placement {
 pub(super) struct MoveTask {
     to: Placement,
     position: Option<u32>,
+    expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -104,8 +105,21 @@ pub(super) async fn move_task(
 ) -> Result<Response> {
     let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
     let task = lock_task(&mut tx, agent.user_id, id).await?;
+    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    match body.expected_updated_at {
+        Some(expected) => super::require_write_revision(expected, task.updated_at)?,
+        None if !can_read => {
+            return Err(AppError::BadRequest("expected_updated_at_required".into()))
+        }
+        None => {}
+    }
     if body.to != Placement::Backlog && matches!(task.status.as_str(), "done" | "cancelled") {
-        return Err(AppError::Conflict("task_already_resolved".into()));
+        let reason = if can_read {
+            "task_already_resolved"
+        } else {
+            "task_changed"
+        };
+        return Err(AppError::Conflict(reason.into()));
     }
     let (previous, previous_revision) = lock_order(&mut tx, task.workspace_id).await?;
     let wire_id = id.to_string();
@@ -141,7 +155,7 @@ pub(super) async fn move_task(
     } else {
         task
     };
-    let payload = super::task_write_payload(&mut tx, &agent, task).await?;
+    let payload = super::task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((
         [(CACHE_CONTROL, "no-store")],
