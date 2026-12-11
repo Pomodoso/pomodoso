@@ -1,3 +1,5 @@
+import { agentLimitMessage, parseAgentUsage } from '@pomodoso/types/agent-usage';
+
 export type AgentData = Record<string, unknown>;
 
 export interface AgentApi {
@@ -51,6 +53,10 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
     } catch { throw new AgentApiError('Could not reach the Pomodoso API.'); }
     const data = asObject(await response.json().catch(() => undefined));
     if (!response.ok) {
+      // The daily cap comes with the account's usage: say it in words the
+      // agent can relay, built only from validated numbers and a zone name.
+      const usage = response.status === 429 && data?.error === 'agent_daily_limit' ? parseAgentUsage(data.usage) : undefined;
+      if (usage) throw new AgentApiError(agentLimitMessage(usage), response.status);
       // Do not surface arbitrary server responses (which can include debug
       // details or user data). A stable error code is enough for the caller.
       const code = typeof data?.error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.error) ? `: ${data.error}` : '';

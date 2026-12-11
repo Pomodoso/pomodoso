@@ -8,6 +8,10 @@
       "import": "./src/index.ts",
       "types": "./src/index.ts"
     },
+    "./agent-usage": {
+      "import": "./src/types/agent-usage.ts",
+      "types": "./src/types/agent-usage.ts"
+    },
     "./local-timer-bridge": {
       "import": "./src/types/local-timer-bridge.ts",
       "types": "./src/types/local-timer-bridge.ts"

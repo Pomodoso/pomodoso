@@ -71,6 +71,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             post(oauth::deny).route_layer(auth.clone()),
         )
         .route("/agents", get(list_agents).route_layer(auth.clone()))
+        .route("/agents/usage", get(get_usage).route_layer(auth.clone()))
         .route(
             "/agents/sync",
             get(agent_sync::get_state).route_layer(auth.clone()),
@@ -96,6 +97,22 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(super::agent_tasks::router())
         .merge(super::agent_time::router())
         .merge(super::agent_today::router())
+        // Metered agent writes report the day's usage in their response.
+        .layer(middleware::from_fn(agent_tools::attach_usage))
+}
+
+/// Today's agent changes for the signed-in account (Settings → Agents).
+async fn get_usage(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Response> {
+    let mut conn = state.pool.acquire().await?;
+    let (features, _) = agent_sync::sync_features(&mut conn, auth.id).await?;
+    if !features.agents {
+        return Err(AppError::Forbidden);
+    }
+    let usage = agent_tools::usage(&mut conn, auth.id, features.agent_uses_per_day).await?;
+    Ok(private_json(StatusCode::OK, usage))
 }
 
 async fn require_agent_account(
@@ -134,16 +151,19 @@ fn private_json(status: StatusCode, value: impl Serialize) -> Response {
     (status, [(CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
-async fn whoami(auth: AgentAuth) -> Response {
-    private_json(
+async fn whoami(State(state): State<AppState>, auth: AgentAuth) -> Result<Response> {
+    let mut conn = state.pool.acquire().await?;
+    let usage = agent_tools::usage(&mut conn, auth.user_id, auth.uses_per_day).await?;
+    Ok(private_json(
         StatusCode::OK,
         serde_json::json!({
             "agent_id": auth.id,
             "user_id": auth.user_id,
             "scopes": auth.scopes,
             "uses_per_day": auth.uses_per_day,
+            "usage": usage,
         }),
-    )
+    ))
 }
 
 #[derive(Deserialize)]
@@ -450,6 +470,28 @@ async fn revoke_agent(
 mod tests {
     use super::*;
 
+    /// Metered receipts carry the day's usage; a no-op retry doesn't charge,
+    /// so compare the rest.
+    fn sans_usage(mut value: serde_json::Value) -> serde_json::Value {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("usage");
+        }
+        value
+    }
+
+    trait SameReceipt {
+        fn assert_same_receipt(&self, expected: &serde_json::Value);
+    }
+
+    impl SameReceipt for axum_test::TestResponse {
+        fn assert_same_receipt(&self, expected: &serde_json::Value) {
+            assert_eq!(
+                sans_usage(self.json::<serde_json::Value>()),
+                sans_usage(expected.clone())
+            );
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires an isolated PostgreSQL database; backend CI runs it explicitly"]
     async fn pairing_lifecycle() {
@@ -637,7 +679,26 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 20}));
+        let mut identity = identity.json::<serde_json::Value>();
+        let usage = identity.as_object_mut().unwrap().remove("usage").unwrap();
+        assert_eq!(
+            identity,
+            json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 20})
+        );
+        assert_eq!((&usage["used"], &usage["limit"]), (&json!(0), &json!(20)));
+        assert!(usage["resets_at"].is_string() && usage["timezone"].is_string());
+        // The signed-in user sees the same numbers in Settings → Agents.
+        let settings = server
+            .get("/agents/usage")
+            .add_header("authorization", owner)
+            .await;
+        settings.assert_status_ok();
+        assert_eq!(settings.json::<serde_json::Value>(), usage);
+        server
+            .get("/agents/usage")
+            .add_header("authorization", &agent_bearer)
+            .await
+            .assert_status_unauthorized();
         let used = connections().await[0]["last_used_at"].clone();
         assert!(used.is_string());
         server
@@ -1100,8 +1161,9 @@ mod tests {
     /// The daily allowance follows the account's midnight, learns the
     /// timezone from the approving browser without touching synced settings,
     /// keeps each window's reset fixed whatever the timezone does, and never
-    /// reopens a counted date. Runs in one transaction, so `now()` (what
-    /// `charge` reads) is a single instant and the test can't cross a midnight.
+    /// reopens a counted date. Charges and usage reads are pinned to the
+    /// transaction's `now()` via `charge_at`/`usage_at`, so the test can't
+    /// cross a midnight.
     async fn check_local_day_allowance(pool: &sqlx::PgPool, user: Uuid) {
         let mut tx = pool.begin().await.unwrap();
         let conn: &mut sqlx::PgConnection = &mut tx;
@@ -1159,6 +1221,15 @@ mod tests {
             .await
             .unwrap();
 
+        // Before any charge, the reported window is empty and ends at the
+        // next local midnight, the same instant a first charge fixes.
+        let fresh = agent_tools::usage_at(conn, user, Some(2), at)
+            .await
+            .unwrap();
+        assert_eq!(
+            (fresh.used, fresh.limit, fresh.timezone.as_str()),
+            (0, Some(2), "Pacific/Pago_Pago")
+        );
         // A window ends at the next local midnight (UTC-11 here).
         agent_tools::charge_at(conn, user, Some(2), at)
             .await
@@ -1168,9 +1239,26 @@ mod tests {
         agent_tools::charge_at(conn, user, Some(2), at)
             .await
             .unwrap();
-        assert!(agent_tools::charge_at(conn, user, Some(2), at)
+        let opened = agent_tools::usage_at(conn, user, Some(2), at)
             .await
-            .is_err());
+            .unwrap();
+        assert_eq!((opened.used, opened.resets_at), (2, fresh.resets_at));
+        // The refusal carries the window, for the agent's message.
+        match agent_tools::charge_at(conn, user, Some(2), at).await {
+            Err(crate::error::AppError::DailyLimit(spent)) => assert_eq!(
+                (spent.used, spent.limit, spent.resets_at),
+                (2, Some(2), fresh.resets_at)
+            ),
+            other => panic!("expected the daily limit, got {other:?}"),
+        }
+        // Unlimited plans see no cap.
+        assert_eq!(
+            agent_tools::usage_at(conn, user, None, at)
+                .await
+                .unwrap()
+                .limit,
+            None
+        );
 
         // Moving to a zone already in tomorrow (UTC+14), or back again, keeps
         // the window: no early reset.
@@ -1686,7 +1774,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&request)
             .await
-            .assert_json(&tracked);
+            .assert_same_receipt(&tracked);
 
         sqlx::query("UPDATE agent SET scopes = array_remove(scopes, 'meetings:read') WHERE id=$1 AND user_id=$2")
             .bind(agent).bind(user).execute(pool).await.unwrap();
@@ -1700,7 +1788,7 @@ mod tests {
         let changed = changed.json::<Value>();
         assert!(changed["meeting"]["updated_at"].is_string());
         assert_eq!(
-            changed,
+            sans_usage(changed.clone()),
             json!({"meeting":{"id":ids[0],"updated_at":changed["meeting"]["updated_at"]}})
         );
         server
@@ -1785,7 +1873,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&add)
             .await
-            .assert_json(&saved);
+            .assert_same_receipt(&saved);
         server.post(&path).add_header("authorization",token).json(&json!({"action":"add","id":child,"collection":"notes","data":{"book":Uuid::new_v4()}}))
             .await.assert_status(StatusCode::BAD_REQUEST);
         server
@@ -1806,13 +1894,12 @@ mod tests {
             .add_header("authorization", token)
             .json(&day)
             .await
-            .assert_json(&daily.json::<Value>());
+            .assert_same_receipt(&daily.json::<Value>());
         let values = format!("/agent/v1/apps/{installation}/values?keys=book_count");
-        server
-            .get(&values)
-            .add_header("authorization", token)
-            .await
-            .assert_json(&json!({"app_id":installation,"values":{"book_count":1}}));
+        let computed = server.get(&values).add_header("authorization", token).await;
+        computed.assert_same_receipt(&json!({"app_id":installation,"values":{"book_count":1}}));
+        // Metered: the evaluation reports the day's usage.
+        assert!(computed.json::<Value>()["usage"]["used"].is_number());
         let daily_report = format!("/agent/v1/reports/daily?date=2026-03-05&app_id={installation}");
         let weekly_report =
             format!("/agent/v1/reports/weekly?date=2026-03-05&app_id={installation}");
@@ -1858,7 +1945,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&remove)
             .await
-            .assert_json(&json!({"deleted_count":2}));
+            .assert_same_receipt(&json!({"deleted_count":2}));
         server
             .post(&path)
             .add_header("authorization", token)
@@ -2072,7 +2159,7 @@ mod tests {
             .await
             .assert_status(StatusCode::TOO_MANY_REQUESTS);
         sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 21}' WHERE user_id = $1").bind(user).execute(pool).await.unwrap();
-        server.get(url).add_header("authorization", token).await.assert_json(&json!({
+        server.get(url).add_header("authorization", token).await.assert_same_receipt(&json!({
             "timezone":"America/Los_Angeles", "from":"2025-01-02", "to":"2025-01-03",
             "days":[{"date":"2025-01-02","focus_seconds":1920,"pomodoros":1}, {"date":"2025-01-03","focus_seconds":0,"pomodoros":0}]
         }));
@@ -2249,7 +2336,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&next)
             .await
-            .assert_json(&done);
+            .assert_same_receipt(&done);
         let revision = expected.as_str().unwrap().replace('+', "%2B");
         let delta = server
             .get(&format!("/sync/pull?since={revision}"))
@@ -2325,7 +2412,7 @@ mod tests {
             .delete(&path)
             .add_header("authorization", token)
             .await
-            .assert_json(&deleted);
+            .assert_same_receipt(&deleted);
         server
             .get(&task_path)
             .add_header("authorization", token)
@@ -2413,7 +2500,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&due)
             .await
-            .assert_json(&moved);
+            .assert_same_receipt(&moved);
         let stale = json!({"date":"2099-12-01", "expected_updated_at":old["updated_at"]});
         server
             .post(&path)
@@ -2503,7 +2590,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&req)
             .await
-            .assert_json(&result);
+            .assert_same_receipt(&result);
         let order: serde_json::Value =
             sqlx::query_scalar("SELECT priority_ids FROM task_order WHERE workspace_id = $1")
                 .bind(ws)
@@ -2574,7 +2661,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&priority)
             .await
-            .assert_json(&placed);
+            .assert_same_receipt(&placed);
         let cap = server
             .post(&second_path)
             .add_header("authorization", token)
@@ -2720,7 +2807,7 @@ mod tests {
             .add_header("authorization", token)
             .json(&review)
             .await
-            .assert_json(&change);
+            .assert_same_receipt(&change);
         let order: serde_json::Value =
             sqlx::query_scalar("SELECT today_ids FROM task_order WHERE workspace_id = $1")
                 .bind(ws)
@@ -2870,7 +2957,7 @@ mod tests {
             .delete(&delete)
             .add_header("authorization", token)
             .await
-            .assert_json(&deleted);
+            .assert_same_receipt(&deleted);
         let replay = json!({"id": id, "duration_seconds": sessions[0]["data"]["duration_seconds"]});
         server
             .post(&format!("/agent/v1/tasks/{task}/time"))
@@ -3101,7 +3188,7 @@ mod tests {
             .add_header("authorization", bearer)
             .json(&json!({"id":id}))
             .await
-            .assert_json(&opened.json::<Value>());
+            .assert_same_receipt(&opened.json::<Value>());
         server
             .post(&start)
             .add_header("authorization", bearer)
@@ -3139,7 +3226,7 @@ mod tests {
             .add_header("authorization", bearer)
             .json(&json!({"duration_seconds":72}))
             .await
-            .assert_json(&closed);
+            .assert_same_receipt(&closed);
         server
             .post(&stop)
             .add_header("authorization", bearer)
@@ -3232,7 +3319,7 @@ mod tests {
                 .json(entry)
                 .await;
             retry.assert_status_ok();
-            retry.assert_json(&result);
+            retry.assert_same_receipt(&result);
         }
         let changed = json!({"id": a["id"], "duration_seconds": 301});
         server
@@ -3301,8 +3388,8 @@ mod tests {
         );
         first.assert_status_ok();
         retry.assert_status_ok();
-        let edited = first.json::<serde_json::Value>();
-        retry.assert_json(&edited);
+        let edited = sans_usage(first.json::<serde_json::Value>());
+        assert_eq!(sans_usage(retry.json::<serde_json::Value>()), edited);
         assert_eq!(edited["title"], "Edited");
         assert_eq!(edited["extra"], json!({"links":["https://example.com/"]}));
         let old_rev = original["updated_at"]
@@ -3472,7 +3559,14 @@ mod tests {
         };
         created.assert_status(StatusCode::CREATED);
         blocked.assert_status(StatusCode::TOO_MANY_REQUESTS);
-        blocked.assert_json(&json!({"error": "agent_daily_limit"}));
+        // The write that took the last change reports it; the one that
+        // didn't gets the same window with its code, and nothing else.
+        let receipt = created.json::<serde_json::Value>()["usage"].clone();
+        assert_eq!(receipt["used"], receipt["limit"]);
+        assert_eq!(
+            blocked.json::<serde_json::Value>(),
+            json!({"error": "agent_daily_limit", "usage": receipt})
+        );
         server
             .post(path)
             .add_header("authorization", token)
@@ -3514,9 +3608,14 @@ mod tests {
         write_only_create.assert_status(StatusCode::CREATED);
         let receipt = write_only_create.json::<serde_json::Value>();
         assert!(receipt["updated_at"].is_string());
+        // A new window opened: this write is its first change.
+        assert_eq!(
+            (&receipt["usage"]["used"], &receipt["usage"]["limit"]),
+            (&json!(1), &json!(1))
+        );
         assert_eq!(
             receipt,
-            json!({"id": next["id"], "updated_at": receipt["updated_at"]})
+            json!({"id": next["id"], "updated_at": receipt["updated_at"], "usage": receipt["usage"]})
         );
         let first = server
             .get(&format!("{path}?limit=1"))
@@ -3584,7 +3683,7 @@ mod tests {
             .add_header("authorization", &bearer)
             .json(&create)
             .await
-            .assert_json(&created);
+            .assert_same_receipt(&created);
         let task_path = format!("/agent/v1/tasks/{id}");
         let notes_path = format!("{task_path}/notes");
         let note_id = Uuid::new_v4();
@@ -3619,7 +3718,7 @@ mod tests {
             .json(&note)
             .await;
         replay.assert_status_ok();
-        replay.assert_json(&saved);
+        replay.assert_same_receipt(&saved);
         server
             .post(&format!("{task_path}/placement"))
             .add_header("authorization", &bearer)

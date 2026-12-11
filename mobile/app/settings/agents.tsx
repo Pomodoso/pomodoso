@@ -1,33 +1,56 @@
-import { listAgentConnections, TokenApiClient } from '@pomodoso/api';
-import { agentLastUsed, agentTransportLabel, MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type AgentConnection } from '@pomodoso/types';
+import { getAgentUsage, listAgentConnections, TokenApiClient } from '@pomodoso/api';
+import { AGENT_LIMIT_REACHED_TEXT, agentLastUsed, agentTransportLabel, agentUsageSummary, MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type AgentConnection, type AgentUsage } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '@/constants/theme';
+import { ProUpsell } from '@/components/ProUpsell';
 import { useAuth } from '@/hooks/useAuth';
 import { API_URL } from '@/lib/supabase';
 
 function useAgentConnections(base: string, token: string) {
   const [connections, setConnections] = useState<AgentConnection[]>();
   const [error, setError] = useState(false);
+  const [usage, setUsage] = useState<AgentUsage>();
   const [revision, setRevision] = useState(0);
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
+    const client = new TokenApiClient(base, token);
     setError(false);
-    listAgentConnections(new TokenApiClient(base, token), controller.signal).then(result => {
+    listAgentConnections(client, controller.signal).then(result => {
       if (!controller.signal.aborted) setConnections(result);
     }).catch(() => {
       if (!controller.signal.aborted) setError(true);
     });
+    // Secondary: a failure hides the meter instead of blocking the list.
+    getAgentUsage(client, controller.signal).then(result => {
+      if (!controller.signal.aborted) setUsage(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setUsage(undefined);
+    });
     return () => controller.abort();
   }, [base, token, revision]));
-  return { connections, error, refresh: () => setRevision(value => value + 1) };
+  return { connections, usage, error, refresh: () => setRevision(value => value + 1) };
+}
+
+function UsageMeter({ usage }: { usage: AgentUsage }) {
+  const summary = agentUsageSummary(usage);
+  return (
+    <View style={styles.card} accessibilityLabel="Agent changes today">
+      <Text style={styles.name}>{summary.label}</Text>
+      {summary.fraction !== null && <View accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: usage.limit ?? 0, now: Math.min(usage.used, usage.limit ?? 0) }} style={styles.track}>
+        <View style={[styles.fill, { width: `${summary.fraction * 100}%`, backgroundColor: summary.reached ? colors.accent : colors.success }]} />
+      </View>}
+      {summary.reached && <Text style={styles.hint}>{AGENT_LIMIT_REACHED_TEXT}</Text>}
+    </View>
+  );
 }
 
 function Connections({ base, token }: { base: string; token: string }) {
-  const { connections, error, refresh } = useAgentConnections(base, token);
+  const { connections, usage, error, refresh } = useAgentConnections(base, token);
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {process.env.EXPO_PUBLIC_MCP_LAUNCHED === 'true' && <View style={styles.card}>
@@ -40,6 +63,8 @@ function Connections({ base, token }: { base: string; token: string }) {
           <Text style={styles.name}>Setup guide ↗</Text>
         </Pressable>
       </View>}
+      {usage && <UsageMeter usage={usage} />}
+      {usage && agentUsageSummary(usage).reached && <ProUpsell title="Unlimited agent changes" benefit="Pro has no daily limit for your agents." />}
       <Text style={styles.hint}>To manage or revoke connections, open Settings → Agents on the web or in the extension.</Text>
       <Pressable accessibilityRole="button" onPress={refresh} style={styles.refresh}>
         <Text style={styles.name}>Refresh</Text>
@@ -87,5 +112,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 8, padding: 12, gap: 6 },
   name: { color: colors.text, fontWeight: '600' },
   hint: { color: colors.textSecondary },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
+  fill: { height: '100%' },
   command: { color: colors.text, fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }), paddingVertical: 4 },
 });
