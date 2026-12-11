@@ -201,7 +201,7 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
 /** The NEW pill: what's just arrived (agents, on the hero and in pricing). */
 function NewPill() {
   return (
-    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', padding: '2px 7px', borderRadius: 999, background: ACCENT, color: '#fff', flexShrink: 0 }}>NEW</span>
+    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', padding: '2px 7px', borderRadius: 999, background: ACCENT, color: '#1a1a17', flexShrink: 0 }}>NEW</span>
   )
 }
 
@@ -215,16 +215,16 @@ function AgentConsole() {
     <div aria-label="An AI agent planning the day with Pomodoso" style={{ margin: '40px auto 0', maxWidth: 600, textAlign: 'left', borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(8,8,12,0.85)', boxShadow: `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${ACCENT}12`, overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
         {['#ff5f57', '#febc2e', '#28c840'].map(c => <span key={c} style={{ width: 9, height: 9, borderRadius: '50%', background: c, opacity: 0.8 }} />)}
-        <span style={{ marginLeft: 8, fontSize: 11, color: 'rgba(255,255,255,0.35)', fontFamily: 'ui-monospace, monospace' }}>your AI agent · pomodoso MCP</span>
+        <span style={{ marginLeft: 8, fontSize: 11, color: 'rgba(255,255,255,0.6)', fontFamily: 'ui-monospace, monospace' }}>your AI agent · pomodoso MCP</span>
       </div>
       <div style={{ padding: '16px 18px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5, lineHeight: 1.75 }}>
         {line('#fff', <><span style={{ color: ACCENT }}>›</span> Plan my day from Pomodoso. Don’t move anything yet.</>)}
-        {line('rgba(255,255,255,0.4)', '  ⏺ pomodoso · get_today')}
-        {line('rgba(255,255,255,0.65)', '    3 priorities · 2 meetings · 4 habits due')}
+        {line('rgba(255,255,255,0.6)', '  ⏺ pomodoso · get_today')}
+        {line('rgba(255,255,255,0.75)', '    3 priorities · 2 meetings · 4 habits due')}
         {line('rgba(255,255,255,0.85)', '  Start with API-42 before your 11:00 standup, then the review.')}
         {line('#fff', <><span style={{ color: ACCENT }}>›</span> Log my last 25 minutes on API-42.</>)}
-        {line('rgba(255,255,255,0.4)', '  ⏺ pomodoso · log_time')}
-        {line('#4ade80', '    ✓ 25 min on API-42 · 1h 40m focused today')}
+        {line('rgba(255,255,255,0.6)', '  ⏺ pomodoso · log_time')}
+        {line('#4ade80', '    ✓ 25 min logged on API-42')}
       </div>
     </div>
   )
@@ -511,11 +511,11 @@ function McpSection() {
           Ask your agent. Pomodoso does the rest.
         </h2>
         <p style={{ maxWidth: 600, margin: '0 auto', color: 'rgba(255,255,255,0.5)', fontSize: 15, lineHeight: 1.65 }}>
-          Connect Claude Code or any MCP-compatible AI client to your Pomodoso account and talk to it in plain language. It plans with your real tasks, logs the time, keeps your habits and apps up to date, and tracks its own work.
+          Connect Claude Code, or another AI client that supports remote MCP servers with OAuth or local ones over stdio, to your Pomodoso account and talk to it in plain language. It plans with your real tasks, logs the time, keeps your habits and apps up to date, and tracks its own work.
         </p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 12 }}>
         {MCP_EXAMPLES.map(e => (
           <div key={e.title} style={{ ...card, padding: '20px 20px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: ACCENT, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{e.title}</div>
@@ -685,7 +685,7 @@ const FAQS = [
   { q: 'Is Pomodoso open source?', a: 'Yes. The Chrome extension is MIT licensed and fully auditable on GitHub. The backend sync server is source-available.' },
   { q: 'What is the Founder Lifetime Deal?', a: 'A one-time payment that gives you Pro forever, including all future features. Available for a limited time after launch as a thank-you to early supporters. Once it closes, it is gone.' },
   { q: 'Can I use Pomodoso on multiple devices?', a: (MCP_LAUNCHED ? 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' : 'The Free plan is single-device (local storage only).') + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
-  ...(MCP_LAUNCHED ? [{ q: 'Which AI agents work with Pomodoso?', a: `Claude Code and any client that supports MCP (the Model Context Protocol), connected remotely or on your own machine. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, and reading is unlimited; Pro and Founder Lifetime are unlimited.` }] : []),
+  ...(MCP_LAUNCHED ? [{ q: 'Which AI agents work with Pomodoso?', a: `Claude Code, and other clients that support MCP (the Model Context Protocol): remotely, if the client supports HTTP servers with OAuth, or on your own machine over stdio with Node.js 22 or later. The /mcp page has the setup for both. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, renewed at your midnight; reports and app calculations count too, while reading your tasks, habits, meetings and apps is unlimited. Pro and Founder Lifetime are unlimited.` }] : []),
   { q: 'Which browsers are supported?', a: 'Chrome and Edge are fully supported today. Firefox and Safari support is planned.' },
 ]
 
@@ -697,13 +697,13 @@ function FAQ() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {FAQS.map((faq, i) => (
           <div key={i} style={{ ...card, overflow: 'hidden' }}>
-            <button onClick={() => setOpen(open === i ? null : i)}
+            <button onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i} aria-controls={`faq-answer-${i}`}
               style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '15px 20px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', gap: 12 }}>
               <span style={{ fontSize: 14, fontWeight: 550, color: '#fff' }}>{faq.q}</span>
               <span style={{ fontSize: 18, color: 'rgba(255,255,255,0.3)', flexShrink: 0, transition: 'transform 0.2s', transform: open === i ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>›</span>
             </button>
             {open === i && (
-              <div style={{ padding: '0 20px 15px', fontSize: 13, color: 'rgba(255,255,255,0.48)', lineHeight: 1.7 }}>{faq.a}</div>
+              <div id={`faq-answer-${i}`} style={{ padding: '0 20px 15px', fontSize: 13, color: 'rgba(255,255,255,0.48)', lineHeight: 1.7 }}>{faq.a}</div>
             )}
           </div>
         ))}

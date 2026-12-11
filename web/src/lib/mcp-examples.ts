@@ -40,7 +40,7 @@ export const MCP_EXAMPLES: readonly McpExample[] = [
   },
   {
     title: 'Write the report',
-    ask: 'Give me a weekly report. Include my reading app if I granted access.',
-    does: 'Focus time, completed tasks and meetings, in your time zone.',
+    ask: 'Give me my weekly report.',
+    does: 'Focus time, completed tasks and meetings for the week, in your time zone.',
   },
 ];
