@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_setting (user_id, key, value, updated_at)\n           SELECT $1, 'timezone', to_jsonb(zone.name), 'epoch'::timestamptz\n           FROM pg_timezone_names zone WHERE zone.name = $2\n           ON CONFLICT (user_id, key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "305a94f54c9fae0eaf2e90653c19dd2e2ea2e77e63aa52ba6d99d2535ce045fa"
+}

@@ -45,6 +45,9 @@ function Consent({ id, token }: { id: string; token: string }) {
     try {
       await api.fetch<void>(path, { method: 'POST', signal: controller.signal, redirect: 'error', body: JSON.stringify({
         code: code.trim(), scopes, consent_to_sync: true,
+        // The account's day (and its daily allowance) follows this timezone
+        // when Pomodoso doesn't know one yet.
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }) }, token);
       if (!controller.signal.aborted) { setCode(''); setApproved(true); }
     } catch (failure) {

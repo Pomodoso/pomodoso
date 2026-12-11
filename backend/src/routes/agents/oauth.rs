@@ -69,6 +69,9 @@ pub(super) struct Approve {
     client_id: Uuid,
     scopes: Vec<String>,
     consent_to_sync: bool,
+    /// The approving browser's IANA timezone (see `remember_timezone`).
+    #[serde(default)]
+    timezone: Option<String>,
 }
 
 fn unavailable() -> AppError {
@@ -266,6 +269,8 @@ pub(super) async fn approve(
         return Err(AppError::Conflict("oauth_grant_exists".into()));
     }
     agent_sync::activate(&mut tx, auth.id).await?;
+    crate::routes::agent_tools::remember_timezone(&mut tx, auth.id, body.timezone.as_deref())
+        .await?;
     tx.commit().await?;
     Ok(private_json(StatusCode::OK, approved))
 }

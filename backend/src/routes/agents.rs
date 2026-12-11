@@ -26,7 +26,7 @@ use crate::{
     AppState,
 };
 
-use super::agent_sync;
+use super::{agent_sync, agent_tools};
 
 mod oauth;
 
@@ -234,6 +234,9 @@ struct Approval {
     scopes: Vec<String>,
     #[serde(default)]
     consent_to_sync: bool,
+    /// The approving browser's IANA timezone (see `remember_timezone`).
+    #[serde(default)]
+    timezone: Option<String>,
 }
 
 fn valid_scopes(scopes: &[String]) -> bool {
@@ -291,6 +294,7 @@ async fn approve_pairing(
     if result.rows_affected() != 1 {
         return Err(AppError::NotFound);
     }
+    agent_tools::remember_timezone(&mut tx, auth.id, body.timezone.as_deref()).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -632,7 +636,7 @@ mod tests {
             .add_header("authorization", &agent_bearer)
             .await;
         identity.assert_status_ok();
-        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 10}));
+        identity.assert_json(&json!({"agent_id": id, "user_id": owner_id, "scopes": ["habits:read", "habits:write", "reports:read", "tasks:read", "tasks:write", "time:write"], "uses_per_day": 20}));
         let used = connections().await[0]["last_used_at"].clone();
         assert!(used.is_string());
         server
@@ -1072,6 +1076,97 @@ mod tests {
             .assert_status(StatusCode::CREATED);
         check_oauth_consent(consent_state, *other_id, other, owner).await;
         check_task_write_receipts(&server, &pool, *other_id).await;
+        check_local_day_allowance(&pool, *other_id).await;
+    }
+
+    async fn stored_zone(conn: &mut sqlx::PgConnection, user: Uuid) -> Option<String> {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT value #>> '{}' FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
+        )
+        .bind(user)
+        .fetch_optional(conn)
+        .await
+        .unwrap()
+        .flatten()
+    }
+
+    /// The daily allowance follows the account's midnight, learns the
+    /// timezone from the approving browser only when there's none, and can't
+    /// be reset by moving the timezone back.
+    async fn check_local_day_allowance(pool: &sqlx::PgPool, user: Uuid) {
+        let mut conn = pool.acquire().await.unwrap();
+        sqlx::query("DELETE FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM user_setting WHERE user_id = $1 AND key = 'timezone'")
+            .bind(user)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        // Unknown names are ignored; the first real one is kept, dated at the
+        // epoch so a syncing client's value wins; later ones don't overwrite it.
+        agent_tools::remember_timezone(&mut conn, user, Some("Not/AZone"))
+            .await
+            .unwrap();
+        assert_eq!(stored_zone(&mut conn, user).await, None);
+        agent_tools::remember_timezone(&mut conn, user, Some("Pacific/Kiritimati"))
+            .await
+            .unwrap();
+        agent_tools::remember_timezone(&mut conn, user, Some("UTC"))
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_zone(&mut conn, user).await,
+            Some("Pacific/Kiritimati".into())
+        );
+        let epoch: bool = sqlx::query_scalar(
+            "SELECT updated_at = 'epoch'::timestamptz FROM user_setting WHERE user_id = $1 AND key = 'timezone'",
+        )
+        .bind(user)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert!(epoch);
+
+        // UTC+14: the day charged is the account's, not UTC's.
+        let local_today = agent_tools::local_now(&mut conn, user)
+            .await
+            .unwrap()
+            .date();
+        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
+        let day: chrono::NaiveDate =
+            sqlx::query_scalar("SELECT day FROM agent_daily_usage WHERE user_id = $1")
+                .bind(user)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert_eq!(day, local_today);
+        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
+        assert!(agent_tools::charge(&mut conn, user, Some(2)).await.is_err());
+
+        // Moving to UTC-11 puts "today" a day earlier: still the same allowance.
+        sqlx::query("UPDATE user_setting SET value = to_jsonb('Pacific/Pago_Pago'::text) WHERE user_id = $1 AND key = 'timezone'")
+            .bind(user)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert!(agent_tools::charge(&mut conn, user, Some(2)).await.is_err());
+
+        // A new local day starts over.
+        sqlx::query("UPDATE agent_daily_usage SET day = day - 2 WHERE user_id = $1")
+            .bind(user)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        agent_tools::charge(&mut conn, user, Some(2)).await.unwrap();
+        let used: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(used, 1);
     }
 
     async fn check_oauth_consent(
