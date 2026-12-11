@@ -4,6 +4,7 @@
 
 ### Agents
 
+- **Connect your coding agent** — Settings → Agents shows the pairing command and links to the setup guide. Run the command on your computer to connect Claude Code, Codex, or another MCP client.
 - **See your agents' daily changes** — Settings → Agents shows how many of today's agent changes you've used, with a bar, and when they renew (your midnight). At the limit it says so, with the option to upgrade; on Pro it says Unlimited.
 
 ### Habits
