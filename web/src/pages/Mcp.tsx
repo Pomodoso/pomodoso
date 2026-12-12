@@ -317,20 +317,31 @@ const CLIENT_TABS: { id: ClientTab; label: string }[] = [
   { id: 'remote', label: 'Remote HTTP' },
 ];
 
-// Shared note for how to reconnect after revocation.
-// connect uses O_EXCL: re-pairing the same profile requires removing the local
-// credential file first (~/.config/pomodoso/mcp-<profile>.json), then running
-// connect again with that same --profile.
-function RevocationNote({ profile }: { profile: string }) {
-  const file = `~/.config/pomodoso/mcp-${profile}.json`;
+// Revocation note for a fixed named profile (e.g. claude-code).
+function RevocationNoteFixed({ profile }: { profile: string }) {
   return (
     <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, margin: '8px 0 0' }}>
       If the connection is revoked from Pomodoso, remove only the credential file for that
       profile first:{' '}
-      <code style={{ color: '#fbbf79' }}>{file}</code>. Then run{' '}
-      <code style={{ color: '#fbbf79' }}>connect</code> again with{' '}
-      <code style={{ color: '#fbbf79' }}>--profile {profile}</code> and restart the agent.
-      {profile === 'default' && ' (\u2018default\u2019 applies when no --profile was passed to connect.)'}
+      <code style={{ color: '#fbbf79' }}>{`~/.config/pomodoso/mcp-${profile}.json`}</code>. Then
+      run <code style={{ color: '#fbbf79' }}>connect</code> again with{' '}
+      <code style={{ color: '#fbbf79' }}>{`--profile ${profile}`}</code> and restart the agent.
+    </p>
+  );
+}
+
+// Revocation note for the generic case (Codex, Cursor, Other) where the user
+// may have used any --profile NAME or the default.
+function RevocationNoteGeneric() {
+  return (
+    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, margin: '8px 0 0' }}>
+      If the connection is revoked from Pomodoso, remove only the credential file for the
+      revoked profile:{' '}
+      <code style={{ color: '#fbbf79' }}>~/.config/pomodoso/mcp-NAME.json</code> (use{' '}
+      <code style={{ color: '#fbbf79' }}>mcp-default.json</code> if no{' '}
+      <code style={{ color: '#fbbf79' }}>--profile</code> was passed). Then run{' '}
+      <code style={{ color: '#fbbf79' }}>connect</code> again with the same{' '}
+      <code style={{ color: '#fbbf79' }}>--profile NAME</code> and restart the agent.
     </p>
   );
 }
@@ -447,12 +458,7 @@ function ClaudeCodePanel() {
         Claude Code so it loads the tools. The plugin uses stdio — don't also add the remote URL
         in Claude Code.
       </p>
-      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', marginTop: 8 }}>
-        If the connection is revoked from Pomodoso, remove the local credential file first:{' '}
-        <code style={{ color: '#fbbf79' }}>~/.config/pomodoso/mcp-claude-code.json</code>. Then
-        run <code style={{ color: '#fbbf79' }}>connect</code> again with{' '}
-        <code style={{ color: '#fbbf79' }}>--profile claude-code</code> and restart Claude Code.
-      </p>
+      <RevocationNoteFixed profile="claude-code" />
       <PluginSkillNote />
     </>
   );
@@ -485,7 +491,7 @@ function CodexPanel() {
         them:
       </p>
       <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-      <RevocationNote profile="default" />
+      <RevocationNoteGeneric />
       <SeparateSkillNote />
     </>
   );
@@ -517,7 +523,7 @@ function CursorPanel() {
         Restart Cursor so it loads the tools. Install the skill:
       </p>
       <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-      <RevocationNote profile="default" />
+      <RevocationNoteGeneric />
       <SeparateSkillNote />
     </>
   );
@@ -561,7 +567,7 @@ function OtherPanel() {
         </a>{' '}
         from the mirror repo to your agent's skills folder.
       </p>
-      <RevocationNote profile="default" />
+      <RevocationNoteGeneric />
     </>
   );
 }
