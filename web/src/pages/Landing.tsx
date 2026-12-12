@@ -114,86 +114,131 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
     backgroundSize: '52px 52px',
   }
   return (
-    <section style={{ paddingTop: 140, paddingBottom: 90, textAlign: 'center', position: 'relative', overflow: 'hidden', ...gridBg }}>
+    <section style={{ paddingTop: 140, paddingBottom: 90, position: 'relative', overflow: 'hidden', ...gridBg }}>
       <div style={{ position: 'absolute', top: -60, left: '50%', transform: 'translateX(-50%)', width: 800, height: 500, background: `radial-gradient(ellipse at 50% 0%, ${ACCENT}18 0%, transparent 60%)`, pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 60%, #0a0a0e 100%)', pointerEvents: 'none' }} />
 
-      <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 20px', position: 'relative' }}>
-        {MCP_LAUNCHED && (
-          <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 13px 5px 5px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.7)', marginBottom: 26, textDecoration: 'none' }}>
-            <NewPill />
-            Pomodoso is now agentic: connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
-          </Link>
-        )}
+      {MCP_LAUNCHED ? (
+        /* Two-column layout on wide screens */
+        <div className="lp-hero-outer">
+          {/* Left: text */}
+          <div className="lp-hero-text">
+            <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 13px 5px 5px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.7)', marginBottom: 26, textDecoration: 'none' }}>
+              <NewPill />
+              Pomodoso is now agentic: connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
+            </Link>
+            <h1 className="lp-hero-h1" style={{ fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
+              Your focus, tasks and habits.<br />
+              <span style={{ color: ACCENT }}>Now agentic.</span>
+            </h1>
+            <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7 }}>
+              A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.
+            </p>
+            <div className="lp-hero-btns" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
+                {store.browser === 'Edge' ? (
+                  <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
+                    <circle cx="12" cy="12" r="4" fill="currentColor" opacity="0.9" />
+                    <path d="M12 8h8.5M12 8a4 4 0 0 0-4 4m4-4H3.5M8 12a4 4 0 0 0 4 4m-4-4H3.5a8.5 8.5 0 0 0 4.74 7.53M16 12a4 4 0 0 1-4 4m4-4h4.5a8.5 8.5 0 0 1-4.74 7.53M12 16l-3.26 5.53" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                )}
+                Add to {store.browser} - It's free
+              </a>
+              {authed ? (
+                <Link to="/dashboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+                  Open Dashboard
+                </Link>
+              ) : (
+                <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+                  Connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
+                </Link>
+              )}
+            </div>
+            {/* Browser strip */}
+            <div className="lp-hero-browsers" style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              {[
+                { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
+                { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
+                { name: 'Firefox', icon: 'ti-brand-firefox', url: null },
+                { name: 'Safari', icon: 'ti-brand-safari', url: null },
+              ].map(b => {
+                const style: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: b.url ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)', textDecoration: 'none' }
+                const content = (
+                  <>
+                    <i className={`ti ${b.icon}`} style={{ fontSize: 16 }} aria-hidden="true" />
+                    {b.name}{!b.url && <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}> soon</span>}
+                  </>
+                )
+                return b.url
+                  ? <a key={b.name} href={b.url} style={style}>{content}</a>
+                  : <div key={b.name} style={style}>{content}</div>
+              })}
+            </div>
+            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
+          </div>
 
-        {MCP_LAUNCHED ? (
-          <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
-            Your focus, tasks and habits.<br />
-            <span style={{ color: ACCENT }}>Now agentic.</span>
-          </h1>
-        ) : (
+          {/* Right: agent console */}
+          <div className="lp-hero-console">
+            <AgentConsole />
+          </div>
+        </div>
+      ) : (
+        /* Single-column layout (non-MCP) */
+        <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 20px', position: 'relative', textAlign: 'center' }}>
           <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
             Track your work,<br />
             <span style={{ color: ACCENT }}>not your energy.</span>
           </h1>
-        )}
-
-        <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: MCP_LAUNCHED ? 540 : 480, margin: '0 auto 34px' }}>
-          {MCP_LAUNCHED
-            ? 'A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.'
-            : 'Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.'}
-        </p>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
-            {store.browser === 'Edge' ? (
-              <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
-                <circle cx="12" cy="12" r="4" fill="currentColor" opacity="0.9" />
-                <path d="M12 8h8.5M12 8a4 4 0 0 0-4 4m4-4H3.5M8 12a4 4 0 0 0 4 4m-4-4H3.5a8.5 8.5 0 0 0 4.74 7.53M16 12a4 4 0 0 1-4 4m4-4h4.5a8.5 8.5 0 0 1-4.74 7.53M12 16l-3.26 5.53" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            )}
-            Add to {store.browser} - It's free
-          </a>
-          {authed ? (
-            <Link to="/dashboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-              Open Dashboard
-            </Link>
-          ) : MCP_LAUNCHED ? (
-            <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-              Connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
-            </Link>
-          ) : (
-            <a href="#pricing" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-              See cloud plans <span style={{ opacity: 0.5 }}>›</span>
+          <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480, margin: '0 auto 34px' }}>
+            Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.
+          </p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
+              {store.browser === 'Edge' ? (
+                <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
+                  <circle cx="12" cy="12" r="4" fill="currentColor" opacity="0.9" />
+                  <path d="M12 8h8.5M12 8a4 4 0 0 0-4 4m4-4H3.5M8 12a4 4 0 0 0 4 4m-4-4H3.5a8.5 8.5 0 0 0 4.74 7.53M16 12a4 4 0 0 1-4 4m4-4h4.5a8.5 8.5 0 0 1-4.74 7.53M12 16l-3.26 5.53" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              )}
+              Add to {store.browser} - It's free
             </a>
-          )}
+            {authed ? (
+              <Link to="/dashboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+                Open Dashboard
+              </Link>
+            ) : (
+              <a href="#pricing" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+                See cloud plans <span style={{ opacity: 0.5 }}>›</span>
+              </a>
+            )}
+          </div>
+          {/* Browser strip */}
+          <div style={{ marginTop: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+            {[
+              { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
+              { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
+              { name: 'Firefox', icon: 'ti-brand-firefox', url: null },
+              { name: 'Safari', icon: 'ti-brand-safari', url: null },
+            ].map(b => {
+              const style: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: b.url ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)', textDecoration: 'none' }
+              const content = (
+                <>
+                  <i className={`ti ${b.icon}`} style={{ fontSize: 16 }} aria-hidden="true" />
+                  {b.name}{!b.url && <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}> soon</span>}
+                </>
+              )
+              return b.url
+                ? <a key={b.name} href={b.url} style={style}>{content}</a>
+                : <div key={b.name} style={style}>{content}</div>
+            })}
+          </div>
+          <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
         </div>
-
-        {/* Browser strip */}
-        <div style={{ marginTop: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
-          {[
-            { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
-            { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
-            { name: 'Firefox', icon: 'ti-brand-firefox', url: null },
-            { name: 'Safari', icon: 'ti-brand-safari', url: null },
-          ].map(b => {
-            const style: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: b.url ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)', textDecoration: 'none' }
-            const content = (
-              <>
-                <i className={`ti ${b.icon}`} style={{ fontSize: 16 }} aria-hidden="true" />
-                {b.name}{!b.url && <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}> soon</span>}
-              </>
-            )
-            return b.url
-              ? <a key={b.name} href={b.url} style={style}>{content}</a>
-              : <div key={b.name} style={style}>{content}</div>
-          })}
-        </div>
-        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
-        {MCP_LAUNCHED && <AgentConsole />}
-      </div>
+      )}
     </section>
   )
 }
@@ -212,7 +257,7 @@ function NewPill() {
 function AgentConsole() {
   const line = (color: string, text: React.ReactNode) => <div style={{ color, whiteSpace: 'pre-wrap' }}>{text}</div>
   return (
-    <div aria-label="An AI agent planning the day with Pomodoso" style={{ margin: '40px auto 0', maxWidth: 600, textAlign: 'left', borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(8,8,12,0.85)', boxShadow: `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${ACCENT}12`, overflow: 'hidden' }}>
+    <div aria-label="An AI agent planning the day with Pomodoso" style={{ width: '100%', textAlign: 'left', borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(8,8,12,0.85)', boxShadow: `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${ACCENT}12`, overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
         {['#ff5f57', '#febc2e', '#28c840'].map(c => <span key={c} style={{ width: 9, height: 9, borderRadius: '50%', background: c, opacity: 0.8 }} />)}
         <span style={{ marginLeft: 8, fontSize: 11, color: 'rgba(255,255,255,0.6)', fontFamily: 'ui-monospace, monospace' }}>your AI agent · pomodoso MCP</span>
