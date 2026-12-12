@@ -1,11 +1,11 @@
 {
   "/": {
-    "hash": "4a1aa6f7460dad1e",
-    "date": "2026-12-12"
+    "hash": "bccc75e4a55b36d0",
+    "date": "2026-12-11"
   },
   "/pricing": {
-    "hash": "2365cfbb70b8537d",
-    "date": "2026-12-12"
+    "hash": "dec5a139a7c97ed9",
+    "date": "2026-12-11"
   },
   "/apps": {
     "hash": "40c4b3f9c6420cd1",
@@ -24,23 +24,23 @@
     "date": "2026-12-04"
   },
   "/mcp": {
-    "hash": "16d06edbb2a0e49b",
+    "hash": "4ae1aa78f275334b",
     "date": "2026-12-12"
   },
   "/privacy": {
-    "hash": "bbf6c16c364464cc",
-    "date": "2026-12-12"
+    "hash": "698261857cbe3f87",
+    "date": "2026-12-11"
   },
   "/terms": {
-    "hash": "f586579cabd61cf3",
-    "date": "2026-12-12"
+    "hash": "2b01d0a2bf19e493",
+    "date": "2026-12-11"
   },
   "/refund": {
     "hash": "241f68cd760916c0",
     "date": "2026-12-04"
   },
   "/gdpr": {
-    "hash": "719a7863eba8b973",
-    "date": "2026-12-12"
+    "hash": "cd26e2e79773d048",
+    "date": "2026-12-11"
   }
 }

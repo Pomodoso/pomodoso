@@ -17,21 +17,23 @@ Before Claude Code 2.1.275:
 /plugin install pomodoso@pomodoso
 ```
 
-Then pair the plugin's stdio profile from your terminal:
+Then pair the plugin's stdio profile from your terminal (Unix, Node.js 22+):
 
 ```sh
 npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code
 ```
 
-Open the printed URL and enter the verification code. The plugin uses stdio — if you already configured the remote server in Claude Code, use one of the two configurations, not both under the same name.
+Open the printed URL, enter the verification code, and restart Claude Code so it loads the tools. The plugin uses stdio — if you already configured the remote server in Claude Code, use one of the two configurations, not both under the same name.
 
 ## Codex
 
-Pair on the machine that runs Codex (Node.js 22+ required):
+Pair on the machine that runs Codex (Unix, Node.js 22+):
 
 ```sh
 npx -y @pomodoso/mcp connect --name "Codex"
 ```
+
+This saves a credential as the `default` profile. To keep multiple agents separate, pass the same `--profile NAME` to both `connect` and your client config. If the connection is revoked, run `connect` again with the same profile to get a fresh credential, then restart Codex.
 
 Add to `~/.codex/config.toml`:
 
@@ -41,7 +43,7 @@ command = "npx"
 args    = ["-y", "@pomodoso/mcp"]
 ```
 
-Install the Pomodoso skill so Codex knows how to use the tools:
+Install the Pomodoso skill so Codex knows when and how to use the tools:
 
 ```sh
 npx skills add Pomodoso/pomodoso-mcp
@@ -49,11 +51,13 @@ npx skills add Pomodoso/pomodoso-mcp
 
 ## Cursor
 
-Pair on the machine that runs Cursor:
+Pair on the machine that runs Cursor (Unix, Node.js 22+):
 
 ```sh
 npx -y @pomodoso/mcp connect --name "Cursor"
 ```
+
+This saves a credential as the `default` profile. To keep multiple agents separate, pass the same `--profile NAME` to both `connect` and your client config. If the connection is revoked, run `connect` again with the same profile to get a fresh credential, then restart Cursor.
 
 Add to `~/.cursor/mcp.json`:
 
@@ -79,7 +83,9 @@ On Unix with Node.js 22 or newer, pair on the machine that runs your client:
 npx -y @pomodoso/mcp connect --name "My MCP client"
 ```
 
-Configure the client with `npx` as the executable and `-y @pomodoso/mcp` as its arguments. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt. To keep accounts separate, pass the same `--profile NAME` to `connect` and to the client.
+This saves a credential as the `default` profile. To keep multiple agents separate on the same machine, pass the same `--profile NAME` to both `connect` and your client's configuration. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt. If the connection is revoked, run `connect` again with the same profile, then restart the agent.
+
+Configure the client with `npx` as the executable and `-y @pomodoso/mcp` as its arguments.
 
 If your client supports [skills.sh](https://skills.sh), install the skill:
 
@@ -97,7 +103,15 @@ Point an OAuth-capable Streamable HTTP client at `https://mcp.pomodoso.com/mcp`.
 claude mcp add --transport http pomodoso https://mcp.pomodoso.com/mcp
 ```
 
-The remote connection does not support the Chrome timer bridge or offline profiles.
+Install the Pomodoso skill so your agent knows when and how to use the tools:
+
+```sh
+npx skills add Pomodoso/pomodoso-mcp
+```
+
+Or import the desired skill from this repo's [`skills/`](./skills/) directory following your client's instructions.
+
+The remote connection does not support the Chrome timer bridge or local stdio profiles.
 
 ## Try it
 
