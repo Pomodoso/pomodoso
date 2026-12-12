@@ -32,17 +32,19 @@ Then pair from a terminal (Unix, Node.js 22+):
 npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code
 ```
 
-Restart Claude Code so it loads the tools.
+Open the printed URL, enter the verification code, approve the permissions, and restart Claude Code so it loads the tools.
 
-**Other agents (Codex, Cursor, etc.):**
+If the connection is revoked, remove `~/.config/pomodoso/mcp-claude-code.json`, run `connect` again with `--profile claude-code`, and restart Claude Code.
+
+**Other agents (Codex, Cursor, etc., Unix, Node.js 22+):**
 
 ```sh
 npx -y @pomodoso/mcp connect --name "<this agent>"
 ```
 
-This saves a credential as the `default` profile. If you're on the same machine as another connected agent, pass the same `--profile NAME` to both `connect` and the client config so they don't share a credential. Configure the agent with `npx` as the command and `-y @pomodoso/mcp` as its arguments, then restart it.
+Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. If you're on the same machine as another connected agent, pass the same `--profile NAME` to both `connect` and the client config so they don't share a credential. Configure the agent with `npx` as the command and `-y @pomodoso/mcp` as its arguments, then restart it.
 
-If the connection is revoked, ask the user to run `connect` again with the same profile and restart the agent.
+If the connection is revoked, ask the user to remove `~/.config/pomodoso/mcp-default.json` (or `mcp-<profile>.json` for a named profile), run `connect` again with the same profile, and restart the agent.
 
 If your client supports [skills.sh](https://skills.sh), also run:
 

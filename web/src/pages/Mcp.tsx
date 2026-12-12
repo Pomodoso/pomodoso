@@ -20,7 +20,7 @@ const GRID_BG: React.CSSProperties = {
     'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)',
   backgroundSize: '52px 52px',
 };
-// Extra top offset so anchor links clear the fixed nav (52px) + breathing room.
+// Extra top offset so anchor links clear the fixed nav (52 px) + breathing room.
 const SCROLL_MT: React.CSSProperties = { scrollMarginTop: 72 };
 
 // ─── Shared components ────────────────────────────────────────────────────────
@@ -40,6 +40,15 @@ function McpNav({ authed }: { authed: boolean }) {
     ((e.currentTarget as HTMLElement).style.color = '#fff');
   const lnkOut = (e: React.MouseEvent) =>
     ((e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.45)');
+
+  // Nav links that always appear
+  const baseLinks: [string, string][] = [['/', 'Home'], ['/apps', 'Apps']];
+  // Links that only make sense when MCP is live
+  const mcpLinks: [string, string][] = MCP_LAUNCHED
+    ? [['#install', 'Install'], ['#examples', 'Examples'], ['#limits', 'Limits']]
+    : [];
+  const allLinks = [...baseLinks, ...mcpLinks];
+
   return (
     <nav
       style={{
@@ -75,13 +84,7 @@ function McpNav({ authed }: { authed: boolean }) {
             </span>
           </Link>
           <div className="lp-nav-links" style={{ display: 'flex', gap: 22 }}>
-            {[
-              ['/', 'Home'],
-              ['/apps', 'Apps'],
-              ['#install', 'Install'],
-              ['#examples', 'Examples'],
-              ['#limits', 'Limits'],
-            ].map(([href, label]) => (
+            {allLinks.map(([href, label]) => (
               <a
                 key={label}
                 href={href}
@@ -203,9 +206,8 @@ function McpFooter() {
 }
 
 // ─── Code block with copy button ─────────────────────────────────────────────
-// The copy button lives in a header bar above the code so it never overlaps
-// the text at any viewport width. The code area uses horizontal scroll (no
-// word-break) so tokens are never cut in the middle.
+// Copy button lives in a header bar above the code — no overlap at any width.
+// white-space:pre + overflow-x:auto keeps tokens whole.
 
 type CopyState = 'idle' | 'copied' | 'error';
 
@@ -221,21 +223,16 @@ function CodeBlock({ code, lang = 'sh' }: { code: string; lang?: string }) {
     setTimeout(() => setCopyState('idle'), 1800);
   }, [code]);
 
-  const btnLabel = copyState === 'copied' ? '✓ Copied' : copyState === 'error' ? '✕ Failed' : 'Copy';
+  const btnLabel =
+    copyState === 'copied' ? '✓ Copied' : copyState === 'error' ? '✕ Failed' : 'Copy';
   const btnColor =
     copyState === 'copied' ? ACCENT : copyState === 'error' ? '#f87171' : 'rgba(255,255,255,0.5)';
   const btnBg =
     copyState === 'copied'
       ? 'rgba(249,115,22,0.18)'
       : copyState === 'error'
-      ? 'rgba(248,113,113,0.12)'
-      : 'rgba(255,255,255,0.07)';
-  const btnBorder =
-    copyState === 'copied'
-      ? `1px solid ${ACCENT}50`
-      : copyState === 'error'
-      ? '1px solid rgba(248,113,113,0.4)'
-      : '1px solid rgba(255,255,255,0.1)';
+        ? 'rgba(248,113,113,0.12)'
+        : 'rgba(255,255,255,0.07)';
 
   return (
     <div
@@ -247,7 +244,6 @@ function CodeBlock({ code, lang = 'sh' }: { code: string; lang?: string }) {
         overflow: 'hidden',
       }}
     >
-      {/* Header bar: lang label + copy button */}
       <div
         style={{
           display: 'flex',
@@ -258,15 +254,25 @@ function CodeBlock({ code, lang = 'sh' }: { code: string; lang?: string }) {
           background: 'rgba(255,255,255,0.03)',
         }}
       >
-        <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', fontFamily: 'ui-monospace,monospace' }}>
+        <span
+          style={{
+            fontSize: 11,
+            color: 'rgba(255,255,255,0.3)',
+            fontFamily: 'ui-monospace,monospace',
+          }}
+        >
           {lang}
         </span>
         <button
           onClick={copy}
-          aria-label={copyState === 'error' ? 'Copy failed — clipboard may be unavailable' : 'Copy code'}
+          aria-label={
+            copyState === 'error'
+              ? 'Copy failed — clipboard may be unavailable'
+              : 'Copy code'
+          }
           style={{
             background: btnBg,
-            border: btnBorder,
+            border: `1px solid ${copyState === 'copied' ? ACCENT + '50' : copyState === 'error' ? 'rgba(248,113,113,0.4)' : 'rgba(255,255,255,0.1)'}`,
             borderRadius: 5,
             padding: '2px 8px',
             fontSize: 11,
@@ -280,7 +286,6 @@ function CodeBlock({ code, lang = 'sh' }: { code: string; lang?: string }) {
           {btnLabel}
         </button>
       </div>
-      {/* Code: horizontal scroll, no mid-token breaks */}
       <pre
         style={{
           overflowX: 'auto',
@@ -312,10 +317,24 @@ const CLIENT_TABS: { id: ClientTab; label: string }[] = [
   { id: 'remote', label: 'Remote HTTP' },
 ];
 
+// Shared note for how to reconnect after revocation.
+// connect uses O_EXCL: re-pairing the same profile requires removing the local
+// credential file first, then running connect again.
+function RevocationNote({ profileFile }: { profileFile: string }) {
+  return (
+    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, margin: '8px 0 0' }}>
+      If the connection is revoked from Pomodoso, re-pairing requires removing the local credential
+      file first:{' '}
+      <code style={{ color: '#fbbf79' }}>{profileFile}</code>. Then run{' '}
+      <code style={{ color: '#fbbf79' }}>connect</code> again with the same profile and restart
+      the agent.
+    </p>
+  );
+}
+
 function InstallTabs() {
   const [active, setActive] = useState<ClientTab>('claude-code');
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
   const activeIndex = CLIENT_TABS.findIndex((t) => t.id === active);
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -374,190 +393,217 @@ function InstallTabs() {
         ))}
       </div>
 
-      {/* Tab panels */}
-      {active === 'claude-code' && (
+      {/* All panels kept in DOM; inactive ones are hidden so aria-controls resolves. */}
+      {CLIENT_TABS.map((t) => (
         <div
-          id="panel-claude-code"
+          key={t.id}
+          id={`panel-${t.id}`}
           role="tabpanel"
-          aria-labelledby="tab-claude-code"
+          aria-labelledby={`tab-${t.id}`}
+          // tabIndex on the panel gives Tab a landing point before the first CodeBlock
+          tabIndex={active === t.id ? 0 : -1}
+          hidden={active !== t.id}
+          style={active === t.id ? { outline: 'none' } : {}}
         >
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
-            The recommended path installs the MCP server <em>and</em> the Pomodoso skills in one
-            step, using the Claude Code plugin. Run these commands{' '}
-            <strong style={{ color: '#fff' }}>inside Claude Code</strong>:
-          </p>
-          <CodeBlock code="/plugin install pomodoso --marketplace Pomodoso/pomodoso-mcp" />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            Before Claude Code 2.1.275, use the two-step form:
-          </p>
-          <CodeBlock
-            code={`/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso`}
-          />
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Then pair the plugin's profile from your terminal (Unix, Node.js 22+):
-          </p>
-          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code`} />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            Open the printed URL, enter the verification code, and restart Claude Code so it
-            loads the tools. The plugin uses stdio — don't also add the remote URL in Claude Code.
-          </p>
-          <PluginSkillNote />
+          {t.id === 'claude-code' && <ClaudeCodePanel />}
+          {t.id === 'codex' && <CodexPanel />}
+          {t.id === 'cursor' && <CursorPanel />}
+          {t.id === 'other' && <OtherPanel />}
+          {t.id === 'remote' && <RemotePanel />}
         </div>
-      )}
-
-      {active === 'codex' && (
-        <div
-          id="panel-codex"
-          role="tabpanel"
-          aria-labelledby="tab-codex"
-        >
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
-            Pair on the machine that runs Codex (Unix, Node.js 22+ required):
-          </p>
-          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Codex"`} />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            This saves a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile.
-            If you run more than one agent on the same machine, pass the same{' '}
-            <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
-            <code style={{ color: '#fbbf79' }}>connect</code> and your client config below.
-            If the connection is revoked, run <code style={{ color: '#fbbf79' }}>connect</code> again
-            with the same profile to get a fresh credential, then restart Codex.
-          </p>
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Add to <code style={{ color: '#fbbf79' }}>~/.codex/config.toml</code>:
-          </p>
-          <CodeBlock
-            lang="toml"
-            code={`[mcp_servers.pomodoso]\ncommand = "npx"\nargs    = ["-y", "@pomodoso/mcp"]`}
-          />
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Install the Pomodoso skill so Codex knows when and how to use the tools:
-          </p>
-          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-          <SeparateSkillNote />
-        </div>
-      )}
-
-      {active === 'cursor' && (
-        <div
-          id="panel-cursor"
-          role="tabpanel"
-          aria-labelledby="tab-cursor"
-        >
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
-            Pair on the machine that runs Cursor (Unix, Node.js 22+ required):
-          </p>
-          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Cursor"`} />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            This saves a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile.
-            If you run more than one agent on the same machine, pass the same{' '}
-            <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
-            <code style={{ color: '#fbbf79' }}>connect</code> and your client config below.
-            If the connection is revoked, run <code style={{ color: '#fbbf79' }}>connect</code> again
-            with the same profile to get a fresh credential, then restart Cursor.
-          </p>
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Add to <code style={{ color: '#fbbf79' }}>~/.cursor/mcp.json</code>:
-          </p>
-          <CodeBlock
-            lang="json"
-            code={`{\n  "mcpServers": {\n    "pomodoso": { "command": "npx", "args": ["-y", "@pomodoso/mcp"] }\n  }\n}`}
-          />
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Install the Pomodoso skill so Cursor knows when and how to use the tools:
-          </p>
-          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-          <SeparateSkillNote />
-        </div>
-      )}
-
-      {active === 'other' && (
-        <div
-          id="panel-other"
-          role="tabpanel"
-          aria-labelledby="tab-other"
-        >
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
-            Any MCP client that supports stdio can connect. First pair from your terminal (Unix,
-            Node.js 22+):
-          </p>
-          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "My agent"`} />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            This saves a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile.
-            To keep multiple agents separate, pass the same{' '}
-            <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
-            <code style={{ color: '#fbbf79' }}>connect</code> and your client's configuration.
-            If the connection is revoked, run <code style={{ color: '#fbbf79' }}>connect</code> again
-            with the same profile, then restart the agent.
-          </p>
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Configure your client with <code style={{ color: '#fbbf79' }}>npx</code> as the
-            executable and <code style={{ color: '#fbbf79' }}>-y @pomodoso/mcp</code> as its
-            arguments. If your client supports{' '}
-            <a href="https://skills.sh" target="_blank" rel="noopener noreferrer" style={{ color: ACCENT }}>
-              skills.sh
-            </a>
-            , install the skill:
-          </p>
-          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            Or copy{' '}
-            <a
-              href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: ACCENT }}
-            >
-              skills/
-            </a>{' '}
-            from the mirror repo to your agent's skills folder.
-          </p>
-        </div>
-      )}
-
-      {active === 'remote' && (
-        <div
-          id="panel-remote"
-          role="tabpanel"
-          aria-labelledby="tab-remote"
-        >
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
-            In any client that supports OAuth + Streamable HTTP, point it at:
-          </p>
-          <CodeBlock code={MCP_REMOTE_URL} lang="text" />
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Sign in to Pomodoso in your browser and approve the permissions you want to grant. In
-            Claude Code:
-          </p>
-          <CodeBlock code={`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`} />
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
-            Install the Pomodoso skill so your agent knows when and how to use the tools:
-          </p>
-          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
-            Or copy{' '}
-            <a
-              href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: ACCENT }}
-            >
-              skills/
-            </a>{' '}
-            from the mirror repo following your agent's instructions.
-          </p>
-          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 10 }}>
-            The remote connection does not support the Chrome timer bridge or local stdio profiles.
-            If you use Claude Code, the plugin (stdio) tab is the recommended setup — don't use both
-            under the same name.
-          </p>
-        </div>
-      )}
+      ))}
     </div>
   );
 }
 
-// Skill note for the Claude Code plugin (skill bundled in).
+// ─── Individual tab panel content ────────────────────────────────────────────
+
+function ClaudeCodePanel() {
+  return (
+    <>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+        The recommended path installs the MCP server <em>and</em> the Pomodoso skills in one
+        step, using the Claude Code plugin. Run these commands{' '}
+        <strong style={{ color: '#fff' }}>inside Claude Code</strong>:
+      </p>
+      <CodeBlock code="/plugin install pomodoso --marketplace Pomodoso/pomodoso-mcp" />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Before Claude Code 2.1.275, use the two-step form:
+      </p>
+      <CodeBlock
+        code={`/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso`}
+      />
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Then pair the plugin's profile from your terminal (Unix, Node.js 22+):
+      </p>
+      <CodeBlock
+        code={`npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code`}
+      />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Open the printed URL, enter the verification code, approve the permissions, then restart
+        Claude Code so it loads the tools. The plugin uses stdio — don't also add the remote URL
+        in Claude Code.
+      </p>
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', marginTop: 8 }}>
+        If the connection is revoked from Pomodoso, remove the local credential file first:{' '}
+        <code style={{ color: '#fbbf79' }}>~/.config/pomodoso/mcp-claude-code.json</code>. Then
+        run <code style={{ color: '#fbbf79' }}>connect</code> again with{' '}
+        <code style={{ color: '#fbbf79' }}>--profile claude-code</code> and restart Claude Code.
+      </p>
+      <PluginSkillNote />
+    </>
+  );
+}
+
+function CodexPanel() {
+  return (
+    <>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+        Pair on the machine that runs Codex (Unix, Node.js 22+):
+      </p>
+      <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Codex"`} />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Open the printed URL, enter the verification code and approve the permissions. This saves
+        a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile. To run
+        multiple agents on the same machine, pass the same{' '}
+        <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
+        <code style={{ color: '#fbbf79' }}>connect</code> and the{' '}
+        <code style={{ color: '#fbbf79' }}>args</code> array below.
+      </p>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Add to <code style={{ color: '#fbbf79' }}>~/.codex/config.toml</code>:
+      </p>
+      <CodeBlock
+        lang="toml"
+        code={`[mcp_servers.pomodoso]\ncommand = "npx"\nargs    = ["-y", "@pomodoso/mcp"]`}
+      />
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Restart Codex so it loads the tools. Install the skill so Codex knows when and how to use
+        them:
+      </p>
+      <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+      <SeparateSkillNote />
+    </>
+  );
+}
+
+function CursorPanel() {
+  return (
+    <>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+        Pair on the machine that runs Cursor (Unix, Node.js 22+):
+      </p>
+      <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Cursor"`} />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Open the printed URL, enter the verification code and approve the permissions. This saves
+        a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile. To run
+        multiple agents on the same machine, pass the same{' '}
+        <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
+        <code style={{ color: '#fbbf79' }}>connect</code> and the{' '}
+        <code style={{ color: '#fbbf79' }}>args</code> array below.
+      </p>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Add to <code style={{ color: '#fbbf79' }}>~/.cursor/mcp.json</code>:
+      </p>
+      <CodeBlock
+        lang="json"
+        code={`{\n  "mcpServers": {\n    "pomodoso": { "command": "npx", "args": ["-y", "@pomodoso/mcp"] }\n  }\n}`}
+      />
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Restart Cursor so it loads the tools. Install the skill:
+      </p>
+      <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+      <SeparateSkillNote />
+    </>
+  );
+}
+
+function OtherPanel() {
+  return (
+    <>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+        Any MCP client that supports stdio can connect. Pair on the machine that runs the agent
+        (Unix, Node.js 22+):
+      </p>
+      <CodeBlock code={`npx -y @pomodoso/mcp connect --name "My agent"`} />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Open the printed URL, enter the verification code and approve the permissions. This saves
+        a credential as the <code style={{ color: '#fbbf79' }}>default</code> profile. To run
+        multiple agents on the same machine, pass the same{' '}
+        <code style={{ color: '#fbbf79' }}>--profile NAME</code> to both{' '}
+        <code style={{ color: '#fbbf79' }}>connect</code> and your client's configuration.
+        Configure the client with <code style={{ color: '#fbbf79' }}>npx</code> as the executable
+        and <code style={{ color: '#fbbf79' }}>-y @pomodoso/mcp</code> as its arguments, then
+        restart it.
+      </p>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        If your client supports{' '}
+        <a href="https://skills.sh" target="_blank" rel="noopener noreferrer" style={{ color: ACCENT }}>
+          skills.sh
+        </a>
+        , install the skill:
+      </p>
+      <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Or copy{' '}
+        <a
+          href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: ACCENT }}
+        >
+          skills/
+        </a>{' '}
+        from the mirror repo to your agent's skills folder.
+      </p>
+      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+    </>
+  );
+}
+
+function RemotePanel() {
+  return (
+    <>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+        In any client that supports OAuth + Streamable HTTP, point it at:
+      </p>
+      <CodeBlock code={MCP_REMOTE_URL} lang="text" />
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        In Claude Code:
+      </p>
+      <CodeBlock code={`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`} />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Then open the <code style={{ color: '#fbbf79' }}>/mcp</code> command in Claude Code,
+        select <code style={{ color: '#fbbf79' }}>pomodoso</code>, and complete the OAuth sign-in
+        in your browser to approve the permissions.
+      </p>
+      <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+        Install the skill so your agent knows when and how to use the tools:
+      </p>
+      <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+        Or copy{' '}
+        <a
+          href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: ACCENT }}
+        >
+          skills/
+        </a>{' '}
+        from the mirror repo following your client's instructions.
+      </p>
+      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 10 }}>
+        The remote connection does not support the Chrome timer bridge or local stdio profiles.
+        If you use Claude Code, the plugin (stdio) tab is the recommended setup — don't use both
+        under the same name.
+      </p>
+    </>
+  );
+}
+
 function PluginSkillNote() {
   return (
     <div
@@ -573,12 +619,12 @@ function PluginSkillNote() {
     >
       <span style={{ color: ACCENT, fontWeight: 600 }}>Skills included.</span> The plugin bundles
       both Pomodoso skills — no separate install needed. If you connected another way, install them
-      separately with <code style={{ color: '#fbbf79' }}>npx skills add Pomodoso/pomodoso-mcp</code>.
+      separately with{' '}
+      <code style={{ color: '#fbbf79' }}>npx skills add Pomodoso/pomodoso-mcp</code>.
     </div>
   );
 }
 
-// Skill note for clients that require a separate skills install.
 function SeparateSkillNote() {
   return (
     <div
@@ -593,8 +639,8 @@ function SeparateSkillNote() {
       }}
     >
       <span style={{ color: ACCENT, fontWeight: 600 }}>Why install the skill?</span> The MCP tools
-      connect the server, but the skill teaches your agent when and how to use Pomodoso well. Without
-      it the tools are available but the agent has no context for them.
+      connect the server, but the skill teaches your agent when and how to use Pomodoso well.
+      Without it the tools are available but the agent has no context for them.
     </div>
   );
 }
@@ -718,7 +764,7 @@ export default function Mcp() {
       {MCP_LAUNCHED && (
         <main style={{ maxWidth: 820, margin: '0 auto', padding: '0 20px 80px' }}>
 
-          {/* ── 1. Install ───────────────────────────────────────────────────── */}
+          {/* ── 1. Install ──────────────────────────────────────────────────── */}
           <section
             id="install"
             aria-labelledby="install-heading"
@@ -746,7 +792,7 @@ export default function Mcp() {
             </Card>
           </section>
 
-          {/* ── 2. What to ask ───────────────────────────────────────────────── */}
+          {/* ── 2. What to ask ──────────────────────────────────────────────── */}
           <section
             id="examples"
             aria-labelledby="examples-heading"
@@ -813,7 +859,7 @@ export default function Mcp() {
             </ul>
           </section>
 
-          {/* ── 3. Timer bridge (optional) ───────────────────────────────────── */}
+          {/* ── 3. Timer bridge (optional) ──────────────────────────────────── */}
           {MCP_TIMER_LAUNCHED && (
             <section
               id="timer"
@@ -833,9 +879,7 @@ export default function Mcp() {
               >
                 Chrome timer bridge
               </h2>
-              <p
-                style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}
-              >
+              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
                 A local stdio connection can read and control the Pomodoro in the Pomodoso Chrome
                 extension on the same macOS or Linux machine. Remote connections and the iOS app
                 can't. Install the bridge from your terminal, then allow it in the extension under{' '}
@@ -862,8 +906,8 @@ export default function Mcp() {
                       <code style={{ color: '#fbbf79' }}>--local-timer-status</code> to read the
                       timer, or{' '}
                       <code style={{ color: '#fbbf79' }}>--local-timer-control</code> to also start,
-                      pause, resume and cancel it. Each flag requires the corresponding opt-in in the
-                      extension under Settings → Agents.
+                      pause, resume and cancel it. Each flag requires the corresponding opt-in in
+                      the extension under Settings → Agents.
                     </p>
                     <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
                       Pause, resume and cancel only apply to the Pomodoro the agent last read.

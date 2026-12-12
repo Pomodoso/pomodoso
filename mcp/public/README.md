@@ -23,7 +23,9 @@ Then pair the plugin's stdio profile from your terminal (Unix, Node.js 22+):
 npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code
 ```
 
-Open the printed URL, enter the verification code, and restart Claude Code so it loads the tools. The plugin uses stdio — if you already configured the remote server in Claude Code, use one of the two configurations, not both under the same name.
+Open the printed URL, enter the verification code, approve the permissions, and restart Claude Code so it loads the tools. The plugin uses stdio — if you already configured the remote server in Claude Code, use one of the two configurations, not both under the same name.
+
+If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-claude-code.json`), then run `connect` again with `--profile claude-code` and restart Claude Code.
 
 ## Codex
 
@@ -33,7 +35,9 @@ Pair on the machine that runs Codex (Unix, Node.js 22+):
 npx -y @pomodoso/mcp connect --name "Codex"
 ```
 
-This saves a credential as the `default` profile. To keep multiple agents separate, pass the same `--profile NAME` to both `connect` and your client config. If the connection is revoked, run `connect` again with the same profile to get a fresh credential, then restart Codex.
+Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and the `args` array in your config.
+
+If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart Codex.
 
 Add to `~/.codex/config.toml`:
 
@@ -57,7 +61,9 @@ Pair on the machine that runs Cursor (Unix, Node.js 22+):
 npx -y @pomodoso/mcp connect --name "Cursor"
 ```
 
-This saves a credential as the `default` profile. To keep multiple agents separate, pass the same `--profile NAME` to both `connect` and your client config. If the connection is revoked, run `connect` again with the same profile to get a fresh credential, then restart Cursor.
+Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and the `args` array in your config.
+
+If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart Cursor.
 
 Add to `~/.cursor/mcp.json`:
 
@@ -83,7 +89,9 @@ On Unix with Node.js 22 or newer, pair on the machine that runs your client:
 npx -y @pomodoso/mcp connect --name "My MCP client"
 ```
 
-This saves a credential as the `default` profile. To keep multiple agents separate on the same machine, pass the same `--profile NAME` to both `connect` and your client's configuration. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt. If the connection is revoked, run `connect` again with the same profile, then restart the agent.
+Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and your client's configuration. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt.
+
+If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart the agent.
 
 Configure the client with `npx` as the executable and `-y @pomodoso/mcp` as its arguments.
 
@@ -102,6 +110,8 @@ Point an OAuth-capable Streamable HTTP client at `https://mcp.pomodoso.com/mcp`.
 ```sh
 claude mcp add --transport http pomodoso https://mcp.pomodoso.com/mcp
 ```
+
+Then open the `/mcp` command in Claude Code, select `pomodoso`, and complete the OAuth sign-in in your browser to approve the permissions.
 
 Install the Pomodoso skill so your agent knows when and how to use the tools:
 
