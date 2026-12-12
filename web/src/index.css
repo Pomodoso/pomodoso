@@ -605,7 +605,7 @@ body {
 }
 
 /* Centred helpers for stacked layout */
-.lp-hero-p        { margin: 0 auto 34px; }
+.lp-hero-p        { margin: 0 auto 34px; max-width: 540px; }
 .lp-hero-btns     { justify-content: center; }
 .lp-hero-browsers { justify-content: center; }
 
