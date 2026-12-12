@@ -575,3 +575,53 @@ body {
 @media (max-width: 640px) {
   .pomo-site-nav-links { display: none; }
 }
+
+/* ─── Hero two-column layout ─────────────────────────────────────────────── */
+.lp-hero-outer {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 48px;
+  text-align: center;
+}
+
+.lp-hero-text {
+  width: 100%;
+}
+
+.lp-hero-console {
+  width: 100%;
+  max-width: 560px;
+}
+
+.lp-hero-h1 {
+  font-size: clamp(2.2rem, 6vw, 3.5rem);
+}
+
+/* Wide screens: side by side */
+@media (min-width: 1024px) {
+  .lp-hero-outer {
+    flex-direction: row;
+    align-items: center;
+    gap: 56px;
+    text-align: left;
+  }
+
+  .lp-hero-text {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .lp-hero-console {
+    flex: 0 0 480px;
+    max-width: 480px;
+  }
+
+  .lp-hero-h1 {
+    font-size: clamp(2rem, 3.5vw, 3rem);
+  }
+}
