@@ -131,7 +131,7 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
               Your focus, tasks and habits.<br />
               <span style={{ color: ACCENT }}>Now agentic.</span>
             </h1>
-            <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480 }}>
+            <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 540 }}>
               A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.
             </p>
             <div className="lp-hero-btns" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

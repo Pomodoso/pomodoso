@@ -580,14 +580,14 @@ body {
 
 /* Base (stacked, centred — same as before) */
 .lp-hero-outer {
-  max-width: 1200px;
+  max-width: 720px;
   margin: 0 auto;
   padding: 0 20px;
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 48px;
+  gap: 40px;
   text-align: center;
 }
 
@@ -612,6 +612,7 @@ body {
 /* Wide screens: side by side, left-aligned */
 @media (min-width: 1024px) {
   .lp-hero-outer {
+    max-width: 1200px;
     flex-direction: row;
     align-items: center;
     gap: 56px;
@@ -632,7 +633,7 @@ body {
     font-size: clamp(2rem, 3.5vw, 3rem);
   }
 
-  .lp-hero-p        { margin: 0 0 34px; }
+  .lp-hero-p        { margin: 0 0 34px; max-width: 480px; }
   .lp-hero-btns     { justify-content: flex-start; }
   .lp-hero-browsers { justify-content: flex-start; }
 }
