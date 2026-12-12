@@ -131,10 +131,10 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
               Your focus, tasks and habits.<br />
               <span style={{ color: ACCENT }}>Now agentic.</span>
             </h1>
-            <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480, margin: '0 0 34px' }}>
+            <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480 }}>
               A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.
             </p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div className="lp-hero-btns" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
                 {store.browser === 'Edge' ? (
                   <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
@@ -157,7 +157,7 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
               )}
             </div>
             {/* Browser strip */}
-            <div style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+            <div className="lp-hero-browsers" style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
               {[
                 { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
                 { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
