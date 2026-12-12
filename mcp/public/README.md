@@ -37,7 +37,7 @@ npx -y @pomodoso/mcp connect --name "Codex"
 
 Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and the `args` array in your config.
 
-If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart Codex.
+If the connection is revoked, remove only the credential file for the revoked profile (`~/.config/pomodoso/mcp-default.json` if no `--profile` was passed, or `mcp-NAME.json` for a named profile), then run `connect` again with the same `--profile` and restart Codex.
 
 Add to `~/.codex/config.toml`:
 
@@ -63,7 +63,7 @@ npx -y @pomodoso/mcp connect --name "Cursor"
 
 Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and the `args` array in your config.
 
-If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart Cursor.
+If the connection is revoked, remove only the credential file for the revoked profile (`~/.config/pomodoso/mcp-default.json` if no `--profile` was passed, or `mcp-NAME.json` for a named profile), then run `connect` again with the same `--profile` and restart Cursor.
 
 Add to `~/.cursor/mcp.json`:
 
@@ -91,7 +91,7 @@ npx -y @pomodoso/mcp connect --name "My MCP client"
 
 Open the printed URL, enter the verification code and approve the permissions. This saves a credential as the `default` profile. To run multiple agents on the same machine, pass the same `--profile NAME` to both `connect` and your client's configuration. The approved credential is stored with owner-only permissions; don't put it in a repository or a prompt.
 
-If the connection is revoked, remove the local credential file first (`~/.config/pomodoso/mcp-default.json`), then run `connect` again and restart the agent.
+If the connection is revoked, remove only the credential file for the revoked profile (`~/.config/pomodoso/mcp-default.json` if no `--profile` was passed, or `mcp-NAME.json` for a named profile), then run `connect` again with the same `--profile` and restart the agent.
 
 Configure the client with `npx` as the executable and `-y @pomodoso/mcp` as its arguments.
 

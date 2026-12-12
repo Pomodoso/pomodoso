@@ -319,15 +319,18 @@ const CLIENT_TABS: { id: ClientTab; label: string }[] = [
 
 // Shared note for how to reconnect after revocation.
 // connect uses O_EXCL: re-pairing the same profile requires removing the local
-// credential file first, then running connect again.
-function RevocationNote({ profileFile }: { profileFile: string }) {
+// credential file first (~/.config/pomodoso/mcp-<profile>.json), then running
+// connect again with that same --profile.
+function RevocationNote({ profile }: { profile: string }) {
+  const file = `~/.config/pomodoso/mcp-${profile}.json`;
   return (
     <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6, margin: '8px 0 0' }}>
-      If the connection is revoked from Pomodoso, re-pairing requires removing the local credential
-      file first:{' '}
-      <code style={{ color: '#fbbf79' }}>{profileFile}</code>. Then run{' '}
-      <code style={{ color: '#fbbf79' }}>connect</code> again with the same profile and restart
-      the agent.
+      If the connection is revoked from Pomodoso, remove only the credential file for that
+      profile first:{' '}
+      <code style={{ color: '#fbbf79' }}>{file}</code>. Then run{' '}
+      <code style={{ color: '#fbbf79' }}>connect</code> again with{' '}
+      <code style={{ color: '#fbbf79' }}>--profile {profile}</code> and restart the agent.
+      {profile === 'default' && ' (\u2018default\u2019 applies when no --profile was passed to connect.)'}
     </p>
   );
 }
@@ -403,7 +406,7 @@ function InstallTabs() {
           // tabIndex on the panel gives Tab a landing point before the first CodeBlock
           tabIndex={active === t.id ? 0 : -1}
           hidden={active !== t.id}
-          style={active === t.id ? { outline: 'none' } : {}}
+          style={{ outlineOffset: 2 }}
         >
           {t.id === 'claude-code' && <ClaudeCodePanel />}
           {t.id === 'codex' && <CodexPanel />}
@@ -482,7 +485,7 @@ function CodexPanel() {
         them:
       </p>
       <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+      <RevocationNote profile="default" />
       <SeparateSkillNote />
     </>
   );
@@ -514,7 +517,7 @@ function CursorPanel() {
         Restart Cursor so it loads the tools. Install the skill:
       </p>
       <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
-      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+      <RevocationNote profile="default" />
       <SeparateSkillNote />
     </>
   );
@@ -558,7 +561,7 @@ function OtherPanel() {
         </a>{' '}
         from the mirror repo to your agent's skills folder.
       </p>
-      <RevocationNote profileFile="~/.config/pomodoso/mcp-default.json" />
+      <RevocationNote profile="default" />
     </>
   );
 }
