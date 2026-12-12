@@ -1,63 +1,863 @@
+import { useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { MCP_EXAMPLES } from '../lib/mcp-examples.ts';
-import { MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_REMOTE_URL, MCP_TIMER_LAUNCHED } from '../lib/mcp-launch.ts';
+import {
+  MCP_FREE_LIMIT,
+  MCP_LAUNCHED,
+  MCP_REMOTE_URL,
+  MCP_TIMER_LAUNCHED,
+} from '../lib/mcp-launch.ts';
 import { Seo } from '../seo.tsx';
+import { useAuth } from '../lib/AuthContext.tsx';
+
+// ─── Design tokens (matches Landing.tsx) ─────────────────────────────────────
+
+const ACCENT = '#f97316';
+const CONTACT = 'hello@pomodoso.com';
+const BG = 'linear-gradient(175deg, #111118 0%, #0a0a0e 60%, #08080b 100%)';
+const GRID_BG: React.CSSProperties = {
+  backgroundImage:
+    'linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px)',
+  backgroundSize: '52px 52px',
+};
+
+// ─── Shared components ────────────────────────────────────────────────────────
+
+function Logo({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 96 96" fill="none">
+      <circle cx="48" cy="48" r="36" stroke="#C8553D" strokeWidth="6" />
+      <circle cx="74" cy="22" r="9" fill="#C8553D" />
+      <circle cx="48" cy="48" r="10" fill="#1A1A17" />
+    </svg>
+  );
+}
+
+function McpNav({ authed }: { authed: boolean }) {
+  const lnk = (e: React.MouseEvent) =>
+    ((e.currentTarget as HTMLElement).style.color = '#fff');
+  const lnkOut = (e: React.MouseEvent) =>
+    ((e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.45)');
+  return (
+    <nav
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 50,
+        borderBottom: '1px solid rgba(255,255,255,0.06)',
+        backdropFilter: 'blur(14px)',
+        background: 'rgba(11,11,16,0.85)',
+      }}
+    >
+      <div
+        style={{
+          maxWidth: 1100,
+          margin: '0 auto',
+          padding: '0 20px',
+          height: 52,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
+          <Link
+            to="/"
+            style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
+          >
+            <Logo size={22} />
+            <span
+              style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em', color: '#fff' }}
+            >
+              Pomodoso
+            </span>
+          </Link>
+          <div className="lp-nav-links" style={{ display: 'flex', gap: 22 }}>
+            {[
+              ['/', 'Home'],
+              ['/apps', 'Apps'],
+              ['#install', 'Install'],
+              ['#examples', 'Examples'],
+              ['#limits', 'Limits'],
+            ].map(([href, label]) => (
+              <a
+                key={label}
+                href={href}
+                style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }}
+                onMouseEnter={lnk}
+                onMouseLeave={lnkOut}
+              >
+                {label}
+              </a>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {authed ? (
+            <Link
+              to="/dashboard"
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                padding: '6px 14px',
+                borderRadius: 8,
+                background: ACCENT,
+                color: '#fff',
+                textDecoration: 'none',
+                boxShadow: `0 2px 10px ${ACCENT}40`,
+              }}
+            >
+              Dashboard
+            </Link>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                style={{
+                  fontSize: 13,
+                  color: 'rgba(255,255,255,0.45)',
+                  padding: '6px 12px',
+                  textDecoration: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Sign in
+              </Link>
+              <Link
+                to="/login?mode=signup"
+                style={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  border: `1px solid ${ACCENT}`,
+                  color: '#fff',
+                  textDecoration: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Sign up
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+    </nav>
+  );
+}
+
+function McpFooter() {
+  const s: React.CSSProperties = {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.38)',
+    textDecoration: 'none',
+  };
+  const h = (e: React.MouseEvent) =>
+    ((e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.75)');
+  const l = (e: React.MouseEvent) =>
+    ((e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.38)');
+  return (
+    <footer style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '18px 20px' }}>
+      <div
+        style={{
+          maxWidth: 1100,
+          margin: '0 auto',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <Link
+          to="/"
+          style={{ display: 'flex', alignItems: 'center', gap: 7, textDecoration: 'none' }}
+        >
+          <Logo size={18} />
+          <span style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.45)' }}>
+            Pomodoso
+          </span>
+        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+          <Link to="/terms" style={s} onMouseEnter={h} onMouseLeave={l}>
+            Terms of Service
+          </Link>
+          <Link to="/privacy" style={s} onMouseEnter={h} onMouseLeave={l}>
+            Privacy Policy
+          </Link>
+          <Link to="/refund" style={s} onMouseEnter={h} onMouseLeave={l}>
+            Refund Policy
+          </Link>
+          <Link to="/gdpr" style={s} onMouseEnter={h} onMouseLeave={l}>
+            GDPR
+          </Link>
+          <a
+            href="https://github.com/Pomodoso/pomodoso"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={s}
+            onMouseEnter={h}
+            onMouseLeave={l}
+          >
+            GitHub
+          </a>
+          <a href={`mailto:${CONTACT}`} style={s} onMouseEnter={h} onMouseLeave={l}>
+            Contact
+          </a>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+// ─── Code block with copy button ─────────────────────────────────────────────
+
+function CodeBlock({ code, lang = 'sh' }: { code: string; lang?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = useCallback(async () => {
+    await navigator.clipboard.writeText(code).catch(() => null);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }, [code]);
+  return (
+    <div style={{ position: 'relative', marginTop: 8 }}>
+      <pre
+        style={{
+          overflowX: 'auto',
+          overflowWrap: 'break-word',
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-all',
+          background: 'rgba(0,0,0,0.45)',
+          border: '1px solid rgba(255,255,255,0.08)',
+          borderRadius: 10,
+          padding: '14px 16px',
+          paddingRight: 48,
+          fontSize: 13,
+          lineHeight: 1.6,
+          color: '#fbbf79',
+          fontFamily: 'ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace',
+        }}
+        aria-label={`${lang} code`}
+      >
+        <code>{code}</code>
+      </pre>
+      <button
+        onClick={copy}
+        title="Copy"
+        aria-label="Copy code"
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          background: copied ? 'rgba(249,115,22,0.18)' : 'rgba(255,255,255,0.07)',
+          border: `1px solid ${copied ? ACCENT + '50' : 'rgba(255,255,255,0.1)'}`,
+          borderRadius: 6,
+          padding: '3px 8px',
+          fontSize: 11,
+          color: copied ? ACCENT : 'rgba(255,255,255,0.5)',
+          cursor: 'pointer',
+          transition: 'all 0.15s',
+          lineHeight: 1.5,
+        }}
+      >
+        {copied ? '✓ Copied' : 'Copy'}
+      </button>
+    </div>
+  );
+}
+
+// ─── Client install tabs ──────────────────────────────────────────────────────
+
+type ClientTab = 'claude-code' | 'codex' | 'cursor' | 'other' | 'remote';
+
+const CLIENT_TABS: { id: ClientTab; label: string }[] = [
+  { id: 'claude-code', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'other', label: 'Other MCP clients' },
+  { id: 'remote', label: 'Remote HTTP' },
+];
+
+function InstallTabs() {
+  const [active, setActive] = useState<ClientTab>('claude-code');
+  return (
+    <div>
+      {/* Tab bar */}
+      <div
+        role="tablist"
+        aria-label="Installation method by agent"
+        style={{
+          display: 'flex',
+          gap: 4,
+          flexWrap: 'wrap',
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
+          marginBottom: 20,
+        }}
+      >
+        {CLIENT_TABS.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={active === t.id}
+            onClick={() => setActive(t.id)}
+            style={{
+              background: 'none',
+              border: 'none',
+              borderBottom:
+                active === t.id ? `2px solid ${ACCENT}` : '2px solid transparent',
+              color: active === t.id ? '#fff' : 'rgba(255,255,255,0.45)',
+              fontSize: 13,
+              fontWeight: active === t.id ? 600 : 400,
+              padding: '6px 12px',
+              cursor: 'pointer',
+              marginBottom: -1,
+              transition: 'color 0.15s',
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab panels */}
+      {active === 'claude-code' && (
+        <div role="tabpanel" aria-label="Claude Code installation">
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+            The recommended path installs the MCP server <em>and</em> the Pomodoso skills in one
+            step, using the Claude Code plugin. Run these commands{' '}
+            <strong style={{ color: '#fff' }}>inside Claude Code</strong>:
+          </p>
+          <CodeBlock code="/plugin install pomodoso --marketplace Pomodoso/pomodoso-mcp" />
+          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+            Before Claude Code 2.1.275, use the two-step form:
+          </p>
+          <CodeBlock
+            code={`/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso`}
+          />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Then pair the plugin's profile from your terminal:
+          </p>
+          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code`} />
+          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+            Open the printed URL and enter the verification code. The plugin uses stdio — don't also
+            add the remote URL in Claude Code.
+          </p>
+          <SkillNote client="Claude Code" />
+        </div>
+      )}
+
+      {active === 'codex' && (
+        <div role="tabpanel" aria-label="Codex installation">
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+            Pair on the machine that runs Codex (Node.js 22+ required):
+          </p>
+          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Codex"`} />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Add to <code style={{ color: '#fbbf79' }}>~/.codex/config.toml</code>:
+          </p>
+          <CodeBlock
+            lang="toml"
+            code={`[mcp_servers.pomodoso]\ncommand = "npx"\nargs    = ["-y", "@pomodoso/mcp"]`}
+          />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Install the Pomodoso skill so Codex knows how to use it:
+          </p>
+          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+          <SkillNote client="Codex" />
+        </div>
+      )}
+
+      {active === 'cursor' && (
+        <div role="tabpanel" aria-label="Cursor installation">
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+            Pair on the machine that runs Cursor (Node.js 22+ required):
+          </p>
+          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "Cursor"`} />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Add to <code style={{ color: '#fbbf79' }}>~/.cursor/mcp.json</code>:
+          </p>
+          <CodeBlock
+            lang="json"
+            code={`{\n  "mcpServers": {\n    "pomodoso": { "command": "npx", "args": ["-y", "@pomodoso/mcp"] }\n  }\n}`}
+          />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Install the Pomodoso skill:
+          </p>
+          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+          <SkillNote client="Cursor" />
+        </div>
+      )}
+
+      {active === 'other' && (
+        <div role="tabpanel" aria-label="Other MCP clients installation">
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+            Any MCP client that supports stdio can connect. First pair from your terminal:
+          </p>
+          <CodeBlock code={`npx -y @pomodoso/mcp connect --name "My agent"`} />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Configure your client with <code style={{ color: '#fbbf79' }}>npx</code> as the
+            executable and <code style={{ color: '#fbbf79' }}>-y @pomodoso/mcp</code> as its
+            arguments. If your client supports{' '}
+            <a
+              href="https://skills.sh"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: ACCENT }}
+            >
+              skills.sh
+            </a>
+            , install the skill:
+          </p>
+          <CodeBlock code="npx skills add Pomodoso/pomodoso-mcp" />
+          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+            Or copy{' '}
+            <a
+              href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: ACCENT }}
+            >
+              skills/
+            </a>{' '}
+            from the mirror repo to your agent's skills folder.
+          </p>
+        </div>
+      )}
+
+      {active === 'remote' && (
+        <div role="tabpanel" aria-label="Remote HTTP installation">
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginBottom: 12 }}>
+            In any client that supports OAuth + Streamable HTTP, point it at:
+          </p>
+          <CodeBlock code={MCP_REMOTE_URL} lang="text" />
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', marginTop: 16, marginBottom: 8 }}>
+            Sign in to Pomodoso in your browser and approve the permissions you want to grant. In
+            Claude Code:
+          </p>
+          <CodeBlock code={`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`} />
+          <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', marginTop: 8 }}>
+            The remote connection does not support the Chrome timer bridge or offline profiles.
+            If you use Claude Code, the plugin (stdio) tab is the recommended setup — don't use both
+            under the same name.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SkillNote({ client }: { client: string }) {
+  return (
+    <div
+      style={{
+        marginTop: 16,
+        padding: '12px 14px',
+        background: 'rgba(249,115,22,0.07)',
+        border: `1px solid ${ACCENT}25`,
+        borderRadius: 10,
+        fontSize: 13,
+        color: 'rgba(255,255,255,0.6)',
+      }}
+    >
+      <span style={{ color: ACCENT, fontWeight: 600 }}>Skill included.</span> The skill teaches{' '}
+      {client} when and how to use Pomodoso. Without it, the MCP tools are available but {client}{' '}
+      has no context for using them well.
+    </div>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function Mcp() {
+  const { session, loading } = useAuth();
+  const authed = !loading && !!session;
+
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-6 py-16 text-neutral-200">
-      <Link to="/" className="text-sm font-semibold text-neutral-400 hover:text-white">← Pomodoso</Link>
-      <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-white">Pomodoso MCP</h1>
-      {!MCP_LAUNCHED ? <p className="mt-4 text-neutral-400">Agent connections aren’t available yet.</p> : <>
-        <Seo title="Pomodoso MCP — Connect an AI agent" description="Connect a compatible AI client to your Pomodoso account to manage tasks, log focus time and read progress." path="/mcp" />
-        <p className="mt-4 max-w-xl leading-relaxed text-neutral-300">Use the Model Context Protocol (MCP) to let your AI client manage tasks, log focus time in increments, and look up progress in your Pomodoso account.</p>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          <section aria-labelledby="mcp-remote-title" className="min-w-0 rounded-xl border border-neutral-700 bg-neutral-900 p-5">
-            <h2 id="mcp-remote-title" className="text-lg font-bold text-white">Remote connection</h2>
-            <p className="mt-2 text-sm text-neutral-300">In a client that supports Streamable HTTP and OAuth, add this server URL. Sign in to Pomodoso and approve the permissions you want to grant.</p>
-            <code className="mt-3 block select-all break-all rounded bg-neutral-950 p-3 text-sm text-orange-300">{MCP_REMOTE_URL}</code>
-            <p className="mt-3 text-sm text-neutral-300">In Claude Code, run:</p>
-            <pre className="mt-2 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{`claude mcp add --transport http pomodoso ${MCP_REMOTE_URL}`}</code></pre>
-          </section>
-          <section aria-labelledby="mcp-stdio-title" className="min-w-0 rounded-xl border border-neutral-700 bg-neutral-900 p-5">
-            <h2 id="mcp-stdio-title" className="text-lg font-bold text-white">Local connection (stdio)</h2>
-            <p className="mt-2 text-sm text-neutral-300">With Node.js 22 or later, pair on the machine that runs your MCP client. Follow the link printed by the command and enter the verification code.</p>
-            <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp connect --name "My agent"'}</code></pre>
-            <p className="mt-3 text-sm text-neutral-300">Configure the client to run <code>npx</code> with arguments <code>-y</code> and <code>@pomodoso/mcp</code>.</p>
-          </section>
+    <div
+      style={{
+        background: BG,
+        color: '#f1f1f2',
+        fontFamily: 'system-ui,-apple-system,sans-serif',
+        minHeight: '100vh',
+      }}
+    >
+      <Seo
+        title="Pomodoso MCP — Connect your AI agent"
+        description="Let Claude Code, Codex, Cursor or any MCP client manage your tasks, log focus time and read your Pomodoso data."
+        path="/mcp"
+      />
+      <McpNav authed={authed} />
+
+      {/* Hero */}
+      <section
+        style={{
+          paddingTop: 120,
+          paddingBottom: 72,
+          textAlign: 'center',
+          position: 'relative',
+          overflow: 'hidden',
+          ...GRID_BG,
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            top: -60,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 700,
+            height: 400,
+            background: `radial-gradient(ellipse at 50% 0%, ${ACCENT}18 0%, transparent 60%)`,
+            pointerEvents: 'none',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'linear-gradient(to bottom, transparent 60%, #0a0a0e 100%)',
+            pointerEvents: 'none',
+          }}
+        />
+        <div
+          style={{ maxWidth: 680, margin: '0 auto', padding: '0 20px', position: 'relative' }}
+        >
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '4px 12px',
+              borderRadius: 999,
+              border: `1px solid ${ACCENT}35`,
+              background: 'rgba(249,115,22,0.07)',
+              fontSize: 12,
+              color: ACCENT,
+              marginBottom: 24,
+              fontWeight: 600,
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+            }}
+          >
+            Model Context Protocol
+          </div>
+          <h1
+            style={{
+              fontSize: 'clamp(2rem,5vw,3.25rem)',
+              fontWeight: 800,
+              letterSpacing: '-0.03em',
+              lineHeight: 1.1,
+              margin: '0 0 16px',
+              color: '#fff',
+            }}
+          >
+            Your AI agent,{' '}
+            <span style={{ color: ACCENT }}>inside Pomodoso.</span>
+          </h1>
+          <p
+            style={{
+              fontSize: 16,
+              color: 'rgba(255,255,255,0.5)',
+              lineHeight: 1.7,
+              maxWidth: 500,
+              margin: '0 auto 32px',
+            }}
+          >
+            Connect Claude Code, Codex, Cursor or any MCP client. Your agent plans your day, logs
+            focus time, keeps your habits and writes your weekly report — without leaving your flow.
+          </p>
+          {!MCP_LAUNCHED && (
+            <p
+              style={{
+                fontSize: 14,
+                color: 'rgba(255,255,255,0.4)',
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: 10,
+                padding: '10px 16px',
+                display: 'inline-block',
+              }}
+            >
+              Agent connections aren't available yet. Check back soon.
+            </p>
+          )}
         </div>
-        {MCP_TIMER_LAUNCHED && <section aria-labelledby="mcp-timer-title" className="mt-8">
-          <h2 id="mcp-timer-title" className="text-lg font-bold text-white">Optional: your Chrome Pomodoro (macOS/Linux)</h2>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">A local connection can read and control the Pomodoro in the Pomodoso Chrome extension on the same computer. Remote connections and the iOS app can’t. Install the bridge, then allow it in the extension under Settings → Agents. Reading and changing the timer are separate opt-ins.</p>
-          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp install-timer-host'}</code></pre>
-          <p className="mt-3 text-sm leading-relaxed text-neutral-300">This needs a manually configured stdio entry (not the Claude Code plugin, whose arguments are fixed). Add <code>--local-timer-status</code> to read the timer, or <code>--local-timer-control</code> to also start, pause, resume and cancel it. Pause, resume and cancel only apply to the Pomodoro the agent last read, so a click or an alarm in between makes them fail safely; start only works while the timer is idle. Cancelling never logs time and is refused while a task is attached. After upgrading or switching Node, quit Chrome and run <code>install-timer-host</code> again (it refuses while Chrome holds the bridge open). To uninstall, revoke access in the extension, quit Chrome and run <code>npx -y @pomodoso/mcp remove-timer-host</code>.</p>
-        </section>}
-        <section aria-labelledby="mcp-skills-title" className="mt-8">
-          <h2 id="mcp-skills-title" className="text-lg font-bold text-white">Optional: install the Claude Code skills</h2>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">The Claude Code plugin includes skills for using Pomodoso and authoring App YAML. The HTTP URL or npm pairing command alone connects the tools but does not install skills into your client. Inside Claude Code:</p>
-          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'/plugin marketplace add Pomodoso/pomodoso-mcp\n/plugin install pomodoso@pomodoso'}</code></pre>
-          <p className="mt-3 text-sm text-neutral-300">Then pair the plugin’s stdio profile in your terminal. Use either the plugin or a manually added server entry, not both:</p>
-          <pre className="mt-3 overflow-x-auto rounded bg-neutral-950 p-3 text-sm text-orange-300"><code>{'npx -y @pomodoso/mcp connect --name "Claude Code" --profile claude-code'}</code></pre>
-          <p className="mt-2 text-sm text-neutral-300">If you connected manually, including Claude Code over HTTP, you can import the <a className="text-orange-400 hover:underline" href="https://github.com/Pomodoso/pomodoso-mcp/tree/main/skills">skills</a> separately in clients that support them.</p>
-        </section>
-        <section aria-labelledby="mcp-examples-title" className="mt-8">
-          <h2 id="mcp-examples-title" className="text-lg font-bold text-white">What to ask your agent</h2>
-          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-            {MCP_EXAMPLES.map(e => (
-              <li key={e.title} className="rounded-xl border border-neutral-800 bg-neutral-900 p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-orange-400">{e.title}</div>
-                <p className="mt-2 text-sm text-white">“{e.ask}”</p>
-                <p className="mt-2 text-sm text-neutral-400">{e.does}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section aria-labelledby="mcp-limit-title" className="mt-8">
-          <h2 id="mcp-limit-title" className="text-lg font-bold text-white">Limits and permissions</h2>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Free accounts include {MCP_FREE_LIMIT} changes a day, shared across every connected agent and renewed at midnight in your time zone. Changes, reports and App computed values count; reading your tasks, habits, meetings and Apps doesn’t. Free agent sync requires your consent and covers one Pomodoso device. <Link to="/pricing" className="text-orange-400 hover:underline">Pro and Founder Lifetime</Link> have unlimited MCP uses.</p>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-300">Only grant the scopes a client needs. You can revoke a connection from Settings → Agents.</p>
-        </section>
-      </>}
-    </main>
+      </section>
+
+      {MCP_LAUNCHED && (
+        <main
+          style={{
+            maxWidth: 820,
+            margin: '0 auto',
+            padding: '0 20px 80px',
+          }}
+        >
+          {/* ── 1. Install ───────────────────────────────────────────────────── */}
+          <section id="install" aria-labelledby="install-heading" style={{ marginBottom: 64 }}>
+            <SectionLabel number={1} label="Install" />
+            <h2
+              id="install-heading"
+              style={{
+                fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
+                margin: '0 0 8px',
+                color: '#fff',
+              }}
+            >
+              Connect your agent
+            </h2>
+            <p
+              style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}
+            >
+              Pick your client below. The Claude Code plugin is the recommended path — it installs
+              the MCP server and the skills in one step.
+            </p>
+            <Card>
+              <InstallTabs />
+            </Card>
+          </section>
+
+          {/* ── 2. What to ask ───────────────────────────────────────────────── */}
+          <section id="examples" aria-labelledby="examples-heading" style={{ marginBottom: 64 }}>
+            <SectionLabel number={2} label="Use it" />
+            <h2
+              id="examples-heading"
+              style={{
+                fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
+                margin: '0 0 8px',
+                color: '#fff',
+              }}
+            >
+              What to ask your agent
+            </h2>
+            <p
+              style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}
+            >
+              Every example maps to real MCP tools — nothing is invented.
+            </p>
+            <ul
+              style={{
+                listStyle: 'none',
+                padding: 0,
+                margin: 0,
+                display: 'grid',
+                gap: 14,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+              }}
+            >
+              {MCP_EXAMPLES.map((e) => (
+                <li
+                  key={e.title}
+                  style={{
+                    background:
+                      'linear-gradient(150deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)',
+                    border: '1px solid rgba(255,255,255,0.07)',
+                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.09)',
+                    borderRadius: 14,
+                    padding: '18px 20px',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: '0.07em',
+                      textTransform: 'uppercase',
+                      color: ACCENT,
+                      marginBottom: 10,
+                    }}
+                  >
+                    {e.title}
+                  </div>
+                  <p
+                    style={{
+                      fontSize: 14,
+                      color: '#fff',
+                      margin: '0 0 8px',
+                      lineHeight: 1.5,
+                      fontStyle: 'italic',
+                    }}
+                  >
+                    "{e.ask}"
+                  </p>
+                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', margin: 0, lineHeight: 1.5 }}>
+                    {e.does}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* ── 3. Timer bridge (optional) ───────────────────────────────────── */}
+          {MCP_TIMER_LAUNCHED && (
+            <section id="timer" aria-labelledby="timer-heading" style={{ marginBottom: 64 }}>
+              <SectionLabel number={3} label="Optional" />
+              <h2
+                id="timer-heading"
+                style={{
+                  fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+                  fontWeight: 700,
+                  letterSpacing: '-0.025em',
+                  margin: '0 0 8px',
+                  color: '#fff',
+                }}
+              >
+                Chrome timer bridge
+              </h2>
+              <p
+                style={{
+                  fontSize: 14,
+                  color: 'rgba(255,255,255,0.5)',
+                  margin: '0 0 24px',
+                  lineHeight: 1.6,
+                }}
+              >
+                A local stdio connection can read and control the Pomodoro in the Pomodoso Chrome
+                extension on the same macOS or Linux machine. Remote connections and the iOS app
+                can't. Install the bridge from your terminal, then allow it in the extension under{' '}
+                <strong style={{ color: 'rgba(255,255,255,0.7)' }}>Settings → Agents</strong>.
+              </p>
+              <Card>
+                <CodeBlock code="npx -y @pomodoso/mcp install-timer-host" />
+                <details style={{ marginTop: 20 }}>
+                  <summary
+                    style={{
+                      fontSize: 13,
+                      color: 'rgba(255,255,255,0.45)',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                    }}
+                  >
+                    How to use it and uninstall
+                  </summary>
+                  <div style={{ marginTop: 12 }}>
+                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                      This requires a manually configured stdio entry (not the Claude Code plugin,
+                      whose arguments are fixed). Add{' '}
+                      <code style={{ color: '#fbbf79' }}>--local-timer-status</code> to read the
+                      timer, or{' '}
+                      <code style={{ color: '#fbbf79' }}>--local-timer-control</code> to also start,
+                      pause, resume and cancel it.
+                    </p>
+                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                      Pause, resume and cancel only apply to the Pomodoro the agent last read.
+                      Cancelling never logs time and is refused while a task is attached. Start only
+                      works while the timer is idle. After upgrading or switching Node, quit Chrome
+                      and run <code style={{ color: '#fbbf79' }}>install-timer-host</code> again (it
+                      refuses while Chrome holds the bridge open).
+                    </p>
+                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: 0 }}>
+                      To uninstall, revoke access in the extension, quit Chrome and run:
+                    </p>
+                    <CodeBlock code="npx -y @pomodoso/mcp remove-timer-host" />
+                  </div>
+                </details>
+              </Card>
+            </section>
+          )}
+
+          {/* ── 4. Limits and permissions ────────────────────────────────────── */}
+          <section id="limits" aria-labelledby="limits-heading" style={{ marginBottom: 32 }}>
+            <SectionLabel number={MCP_TIMER_LAUNCHED ? 4 : 3} label="Limits &amp; permissions" />
+            <h2
+              id="limits-heading"
+              style={{
+                fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.025em',
+                margin: '0 0 8px',
+                color: '#fff',
+              }}
+            >
+              Limits and permissions
+            </h2>
+            <Card>
+              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: '0 0 12px' }}>
+                Free accounts include <strong style={{ color: '#fff' }}>{MCP_FREE_LIMIT} changes a day</strong>, shared
+                across every connected agent and renewed at midnight in your time zone. Changes,
+                reports and App computed values count; reading your tasks, habits, meetings and Apps
+                doesn't. Free agent sync requires your consent and covers one Pomodoso device.{' '}
+                <Link to="/pricing" style={{ color: ACCENT }}>
+                  Pro and Founder Lifetime
+                </Link>{' '}
+                have unlimited MCP uses.
+              </p>
+              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: 0 }}>
+                Only grant the scopes a client needs. You can review and revoke connections from{' '}
+                <strong style={{ color: 'rgba(255,255,255,0.8)' }}>Settings → Agents</strong>.
+              </p>
+            </Card>
+          </section>
+        </main>
+      )}
+
+      <McpFooter />
+    </div>
+  );
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function SectionLabel({ number, label }: { number: number; label: string }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        marginBottom: 12,
+      }}
+    >
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: 26,
+          height: 26,
+          borderRadius: '50%',
+          background: `${ACCENT}25`,
+          border: `1px solid ${ACCENT}50`,
+          fontSize: 12,
+          fontWeight: 700,
+          color: ACCENT,
+          flexShrink: 0,
+        }}
+      >
+        {number}
+      </span>
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: '0.08em',
+          textTransform: 'uppercase',
+          color: ACCENT,
+        }}
+        dangerouslySetInnerHTML={{ __html: label }}
+      />
+    </div>
+  );
+}
+
+function Card({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        background:
+          'linear-gradient(150deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%)',
+        border: '1px solid rgba(255,255,255,0.07)',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07)',
+        borderRadius: 16,
+        padding: '24px 24px',
+      }}
+    >
+      {children}
+    </div>
   );
 }
