@@ -2241,20 +2241,26 @@ mod tests {
         device: &str,
     ) {
         use serde_json::json;
-        let habit = Uuid::new_v4();
+        let habit = Uuid::from_u128(1);
         let foreign_habit = Uuid::new_v4();
         let archived = Uuid::new_v4();
+        let deleted = Uuid::new_v4();
         for (id, owner, fields) in [
             (
                 habit,
                 user,
-                json!({"unit":"pages", "challengeLengthDays":21, "challengeStartedAt":"2019-12-30", "challengeSkippedDays":["2020-01-01"]}),
+                json!({"unit":"pages", "endDate":"2020-01-03", "challengeLengthDays":21, "challengeStartedAt":"2019-12-30", "challengeSkippedDays":["2020-01-01"]}),
             ),
-            (foreign_habit, other, json!({})),
-            (archived, user, json!({"archivedAt":"2020-01-01T00:00:00Z"})),
+            (foreign_habit, other, json!({"endDate":"2020-01-03"})),
+            (
+                archived,
+                user,
+                json!({"archivedAt":"2020-01-01T00:00:00Z", "endDate":"2020-01-03"}),
+            ),
+            (deleted, user, json!({"endDate":"2020-01-03"})),
         ] {
-            sqlx::query("INSERT INTO habit (id, user_id, name, kind, target_count, frequency, extra) VALUES ($1,$2,'Read','counter',4,'weekdays',$3)")
-                .bind(id).bind(owner).bind(fields).execute(pool).await.unwrap();
+            sqlx::query("INSERT INTO habit (id, user_id, name, kind, target_count, frequency, extra, deleted_at) VALUES ($1,$2,'Read','counter',4,'weekdays',$3,CASE WHEN $4 THEN now() END)")
+                .bind(id).bind(owner).bind(fields).bind(id == deleted).execute(pool).await.unwrap();
         }
         let list = "/agent/v1/habits?date=2020-01-03";
         let read = server.get(list).add_header("authorization", token).await;
@@ -2289,14 +2295,61 @@ mod tests {
         assert_eq!(challenge["missed_days_count"], 2);
         assert_eq!(challenge["first_missed_date"], "2019-12-30");
         assert_eq!(challenge["skips_left"], 2);
+        let earlier = server
+            .get("/agent/v1/habits?date=2020-01-02&include_progress=true")
+            .add_header("authorization", token)
+            .await;
+        earlier.assert_status_ok();
+        let earlier = earlier.json::<serde_json::Value>();
+        assert_eq!(earlier["habits"].as_array().unwrap().len(), 1);
+        let earlier = &earlier["habits"][0];
+        assert_eq!(earlier["id"], json!(habit));
+        assert_eq!(earlier["log"]["value"], 4);
+        assert_eq!(earlier["done"], true);
+        assert_eq!(earlier["challenge"]["missed_days_count"], 2);
+
+        let after_end = "/agent/v1/habits?date=2020-01-06&limit=1";
+        let active = Uuid::from_u128(u128::MAX - 2);
+        let last = Uuid::from_u128(u128::MAX - 1);
+        for (id, extra) in [
+            (
+                Uuid::from_u128(2),
+                json!({"endDate":"2020-01-03T00:00:00Z"}),
+            ),
+            (active, json!({"endDate":""})),
+            (last, json!({"endDate":null})),
+        ] {
+            sqlx::query("INSERT INTO habit (id,user_id,name,kind,frequency,extra) VALUES ($1,$2,'Another habit','boolean','daily',$3)")
+                .bind(id).bind(user).bind(extra).execute(pool).await.unwrap();
+        }
+        for params in ["", "&include_progress=true"] {
+            for (cursor, expected, next) in [
+                (String::new(), active, Some(active)),
+                (format!("&after_id={active}"), last, None),
+            ] {
+                let page = server
+                    .get(&format!("{after_end}{params}{cursor}"))
+                    .add_header("authorization", token)
+                    .await;
+                page.assert_status_ok();
+                let page = page.json::<serde_json::Value>();
+                assert_eq!(page["habits"].as_array().unwrap().len(), 1);
+                assert_eq!(page["habits"][0]["id"], json!(expected));
+                assert_eq!(page["next_after_id"], json!(next));
+            }
+        }
+
         let path = format!("/agent/v1/habits/{habit}/log");
         let first = json!({"date":"2020-01-03", "value":3, "expected_updated_at":null});
-        server
-            .put(&format!("/agent/v1/habits/{foreign_habit}/log"))
-            .add_header("authorization", token)
-            .json(&first)
-            .await
-            .assert_status_not_found();
+        let late = json!({"date":"2020-01-04", "value":4, "expected_updated_at":null});
+        for hidden in [foreign_habit, archived, deleted, Uuid::new_v4()] {
+            server
+                .put(&format!("/agent/v1/habits/{hidden}/log"))
+                .add_header("authorization", token)
+                .json(&late)
+                .await
+                .assert_status_not_found();
+        }
         server
             .put(&path)
             .add_header("authorization", token)
@@ -2305,6 +2358,24 @@ mod tests {
             .assert_status(StatusCode::TOO_MANY_REQUESTS);
         sqlx::query("UPDATE subscription SET feature_overrides = '{\"agent_uses_per_day\": 20}' WHERE user_id = $1")
             .bind(user).execute(pool).await.unwrap();
+        let rejected = server
+            .put(&path)
+            .add_header("authorization", token)
+            .json(&late)
+            .await;
+        rejected.assert_status(StatusCode::BAD_REQUEST);
+        rejected.assert_json(
+            &json!({"error":"habit has ended and cannot be logged after its end date"}),
+        );
+        let wrote_late: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM habit_log WHERE habit_id = $1 AND date = '2020-01-04')",
+        )
+        .bind(habit)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(!wrote_late);
+        // Both valid writes below must still fit in the two remaining uses.
         let saved = server
             .put(&path)
             .add_header("authorization", token)
@@ -3031,15 +3102,16 @@ mod tests {
         token: &str,
     ) {
         use serde_json::{json, Value};
-        let habit = Uuid::new_v4();
-        let finished_habit = Uuid::new_v4();
-        for (id, extra) in [
-            (habit, json!({})),
-            (finished_habit, json!({"endDate":"2001-01-01"})),
-        ] {
-            sqlx::query("INSERT INTO habit (id,user_id,name,kind,frequency,extra) VALUES ($1,$2,'A habit','boolean','daily',$3)")
-                .bind(id).bind(user).bind(extra).execute(pool).await.unwrap();
-        }
+        let habit = Uuid::from_u128(u128::MAX);
+        sqlx::query("INSERT INTO habit (id,user_id,name,kind,frequency) VALUES ($1,$2,'Active habit','boolean','daily')")
+            .bind(habit).bind(user).execute(pool).await.unwrap();
+        // More than the scan cap sort before the active habit. Include legacy
+        // endDate strings with a time to exercise the same rule as list/log.
+        sqlx::query("INSERT INTO habit (id,user_id,name,kind,frequency,extra)
+            SELECT lpad(to_hex(n),32,'0')::uuid,$1,'Ended habit','boolean','daily',
+                jsonb_build_object('endDate', CASE WHEN n % 2 = 0 THEN '2001-01-01' ELSE '2001-01-01T00:00:00Z' END)
+            FROM generate_series(100,600) n")
+            .bind(user).execute(pool).await.unwrap();
         sqlx::query("INSERT INTO user_setting (user_id,key,value) VALUES ($1,'active_timer',$2) ON CONFLICT (user_id,key) DO UPDATE SET value=EXCLUDED.value")
             .bind(user).bind(json!({"mode":"stopwatch","started_at":chrono::Utc::now()-chrono::Duration::minutes(1),"device_id":"never-return-this"}))
             .execute(pool).await.unwrap();
@@ -3100,16 +3172,12 @@ mod tests {
         pending.assert_status_ok();
         let pending = pending.json::<Value>();
         assert!(pending.get("work_log").is_none());
-        assert!(pending["habits"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["id"] == json!(habit)));
-        assert!(!pending["habits"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["id"] == json!(finished_habit)));
+        for view in [today, pending] {
+            assert_eq!(view["habits"]["truncated"], false);
+            let items = view["habits"]["items"].as_array().unwrap();
+            assert!(items.iter().any(|e| e["id"] == json!(habit)));
+            assert!(items.iter().all(|e| e["name"] != "Ended habit"));
+        }
     }
 
     async fn check_pull_write_clocks(pool: &sqlx::PgPool, user: Uuid, task: Uuid) {

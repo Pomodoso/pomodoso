@@ -119,14 +119,13 @@ pub fn is_archived(extra: &serde_json::Value) -> bool {
 /// Mirrors `habitClosed` in `@pomodoso/types`: `endDate` is the last **active**
 /// day (inclusive), so a habit with `endDate = "2025-03-10"` is still active on
 /// 2025-03-10 and ended from 2025-03-11 onward. An absent or empty `endDate`
-/// means the habit is open-ended.
+/// means the habit is open-ended. Use the same lexical comparison as the
+/// clients and the agent list/Today SQL, even for legacy noncanonical strings.
 pub fn is_ended(extra: &serde_json::Value, date: NaiveDate) -> bool {
     extra
         .get("endDate")
         .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse::<NaiveDate>().ok())
-        .is_some_and(|end| date > end)
+        .is_some_and(|end| !end.is_empty() && end < date.to_string().as_str())
 }
 
 /// Challenge length in days, from the habit's `extra` bag. `None` means the
@@ -367,6 +366,10 @@ mod tests {
         // The day after endDate → ended.
         assert!(is_ended(
             &serde_json::json!({ "endDate": "2025-03-10" }),
+            date("2025-03-11"),
+        ));
+        assert!(is_ended(
+            &serde_json::json!({ "endDate": "2025-03-10T00:00:00Z" }),
             date("2025-03-11"),
         ));
         // No endDate → open-ended.
