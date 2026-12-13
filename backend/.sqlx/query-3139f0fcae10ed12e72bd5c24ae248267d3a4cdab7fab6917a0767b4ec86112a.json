@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT h.id,h.name,h.kind,h.target_count,h.frequency,h.frequency_days,\n          h.extra ->> 'unit' AS \"unit?\", h.extra ->> 'endDate' AS \"end_date?\",\n          hl.value AS \"value?\",hl.completed_at AS \"completed_at?\"\n        FROM habit h LEFT JOIN habit_log hl ON hl.habit_id=h.id AND hl.user_id=h.user_id AND hl.date=$2\n        WHERE h.user_id=$1 AND h.deleted_at IS NULL\n          AND (jsonb_typeof(h.extra -> 'archivedAt') IS DISTINCT FROM 'string' OR h.extra ->> 'archivedAt' = '')\n        ORDER BY h.id LIMIT $3",
+  "query": "SELECT h.id,h.name,h.kind,h.target_count,h.frequency,h.frequency_days,\n          h.extra ->> 'unit' AS \"unit?\",\n          hl.value AS \"value?\",hl.completed_at AS \"completed_at?\"\n        FROM habit h LEFT JOIN habit_log hl ON hl.habit_id=h.id AND hl.user_id=h.user_id AND hl.date=$2\n        WHERE h.user_id=$1 AND h.deleted_at IS NULL\n          AND (jsonb_typeof(h.extra -> 'archivedAt') IS DISTINCT FROM 'string' OR h.extra ->> 'archivedAt' = '')\n          AND (jsonb_typeof(h.extra -> 'endDate') IS DISTINCT FROM 'string'\n               OR h.extra ->> 'endDate' = ''\n               OR (h.extra ->> 'endDate') COLLATE \"C\" >= to_char($2::date, 'YYYY-MM-DD'))\n        ORDER BY h.id LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -40,16 +40,11 @@
       },
       {
         "ordinal": 7,
-        "name": "end_date?",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 8,
         "name": "value?",
         "type_info": "Int4"
       },
       {
-        "ordinal": 9,
+        "ordinal": 8,
         "name": "completed_at?",
         "type_info": "Timestamptz"
       }
@@ -69,10 +64,9 @@
       false,
       true,
       null,
-      null,
       false,
       true
     ]
   },
-  "hash": "46889567312bab065921d0ceb4fa989b39193ee99b9716bb16d31a4f666ac506"
+  "hash": "3139f0fcae10ed12e72bd5c24ae248267d3a4cdab7fab6917a0767b4ec86112a"
 }

@@ -15,7 +15,7 @@ use crate::{
     error::{AppError, Result},
     habit_streak::{
         challenge_progress, challenge_run, challenge_skips_left, compute_streak, is_archived,
-        scheduled_days, MAX_LOOKBACK_DAYS,
+        is_ended, scheduled_days, MAX_LOOKBACK_DAYS,
     },
     middleware::agent_auth::AgentAuth,
     AppState,
@@ -67,6 +67,7 @@ async fn list_habits(
         }
         None => agent_tools::local_now(&mut tx, agent.user_id).await?.date(),
     };
+    // Match habitClosed (see is_ended) before the UUID page and progress lookup.
     let mut rows = sqlx::query!(
         r#"SELECT h.id, h.name, h.kind, h.icon, h.target_count, h.frequency, h.frequency_days,
                   h.extra, h.extra ->> 'unit' AS "unit?", hl.value AS "value?",
@@ -74,6 +75,9 @@ async fn list_habits(
            FROM habit h LEFT JOIN habit_log hl ON hl.habit_id = h.id AND hl.user_id = h.user_id AND hl.date = $2
            WHERE h.user_id = $1 AND h.deleted_at IS NULL
              AND CASE WHEN jsonb_typeof(h.extra -> 'archivedAt') = 'string' THEN h.extra ->> 'archivedAt' = '' ELSE true END
+             AND (jsonb_typeof(h.extra -> 'endDate') IS DISTINCT FROM 'string'
+                  OR h.extra ->> 'endDate' = ''
+                  OR (h.extra ->> 'endDate') COLLATE "C" >= to_char($2::date, 'YYYY-MM-DD'))
              AND ($3::uuid IS NULL OR h.id > $3)
            ORDER BY h.id LIMIT $4"#,
         agent.user_id, date, q.after_id, limit + 1,
@@ -171,7 +175,14 @@ async fn set_log(
     let habit = sqlx::query!(
         "SELECT kind, target_count, extra FROM habit WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR SHARE",
         id, agent.user_id,
-    ).fetch_optional(&mut *tx).await?.filter(|habit| !is_archived(&habit.extra)).ok_or(AppError::NotFound)?;
+    ).fetch_optional(&mut *tx).await?
+        .filter(|habit| !is_archived(&habit.extra))
+        .ok_or(AppError::NotFound)?;
+    if is_ended(&habit.extra, body.date) {
+        return Err(AppError::BadRequest(
+            "habit has ended and cannot be logged after its end date".into(),
+        ));
+    }
     if habit.kind == "boolean" && body.value > 1 {
         return Err(AppError::BadRequest("a checkbox habit takes 0 or 1".into()));
     }

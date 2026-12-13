@@ -17,27 +17,23 @@ pub(super) async fn habits(
     limit: i64,
     pending: bool,
 ) -> Result<Value> {
+    // Match habitClosed before the scan cap, as in list_habits.
     let rows = sqlx::query!(r#"SELECT h.id,h.name,h.kind,h.target_count,h.frequency,h.frequency_days,
-          h.extra ->> 'unit' AS "unit?", h.extra ->> 'endDate' AS "end_date?",
+          h.extra ->> 'unit' AS "unit?",
           hl.value AS "value?",hl.completed_at AS "completed_at?"
         FROM habit h LEFT JOIN habit_log hl ON hl.habit_id=h.id AND hl.user_id=h.user_id AND hl.date=$2
         WHERE h.user_id=$1 AND h.deleted_at IS NULL
           AND (jsonb_typeof(h.extra -> 'archivedAt') IS DISTINCT FROM 'string' OR h.extra ->> 'archivedAt' = '')
+          AND (jsonb_typeof(h.extra -> 'endDate') IS DISTINCT FROM 'string'
+               OR h.extra ->> 'endDate' = ''
+               OR (h.extra ->> 'endDate') COLLATE "C" >= to_char($2::date, 'YYYY-MM-DD'))
         ORDER BY h.id LIMIT $3"#, user, date, HABIT_SCAN_LIMIT as i64 + 1).fetch_all(conn).await?;
     let may_have_more = rows.len() > HABIT_SCAN_LIMIT;
-    let day = date.to_string();
     let dow = i64::from(date.weekday().num_days_from_monday());
     let mut due = rows
         .into_iter()
         .take(HABIT_SCAN_LIMIT)
         .filter_map(|row| {
-            if row
-                .end_date
-                .as_deref()
-                .is_some_and(|end| !end.is_empty() && end < day.as_str())
-            {
-                return None;
-            }
             let days = scheduled_days(&row.frequency, row.frequency_days.as_deref());
             if !days.is_empty() && !days.contains(&dow) {
                 return None;

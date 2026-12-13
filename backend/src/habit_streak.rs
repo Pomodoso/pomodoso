@@ -114,6 +114,20 @@ pub fn is_archived(extra: &serde_json::Value) -> bool {
         .is_some_and(|s| !s.is_empty())
 }
 
+/// Whether the habit has ended before `date`.
+///
+/// Mirrors `habitClosed` in `@pomodoso/types`: `endDate` is the last **active**
+/// day (inclusive), so a habit with `endDate = "2025-03-10"` is still active on
+/// 2025-03-10 and ended from 2025-03-11 onward. An absent or empty `endDate`
+/// means the habit is open-ended. Use the same lexical comparison as the
+/// clients and the agent list/Today SQL, even for legacy noncanonical strings.
+pub fn is_ended(extra: &serde_json::Value, date: NaiveDate) -> bool {
+    extra
+        .get("endDate")
+        .and_then(|v| v.as_str())
+        .is_some_and(|end| !end.is_empty() && end < date.to_string().as_str())
+}
+
 /// Challenge length in days, from the habit's `extra` bag. `None` means the
 /// habit is not running as a challenge.
 pub fn challenge_length(extra: &serde_json::Value) -> Option<i32> {
@@ -339,6 +353,37 @@ mod tests {
             Vec::<i64>::new()
         );
         assert_eq!(scheduled_days("custom", None), Vec::<i64>::new());
+    }
+
+    #[test]
+    fn ended_mirrors_habit_closed_rule() {
+        // The rule: endDate is the last *active* day (inclusive).
+        // On endDate itself the habit is still active → not ended.
+        assert!(!is_ended(
+            &serde_json::json!({ "endDate": "2025-03-10" }),
+            date("2025-03-10"),
+        ));
+        // The day after endDate → ended.
+        assert!(is_ended(
+            &serde_json::json!({ "endDate": "2025-03-10" }),
+            date("2025-03-11"),
+        ));
+        assert!(is_ended(
+            &serde_json::json!({ "endDate": "2025-03-10T00:00:00Z" }),
+            date("2025-03-11"),
+        ));
+        // No endDate → open-ended.
+        assert!(!is_ended(&serde_json::json!({}), date(TODAY)));
+        // Empty string endDate → open-ended.
+        assert!(!is_ended(
+            &serde_json::json!({ "endDate": "" }),
+            date(TODAY),
+        ));
+        // Null endDate → open-ended.
+        assert!(!is_ended(
+            &serde_json::json!({ "endDate": null }),
+            date(TODAY),
+        ));
     }
 
     #[test]
