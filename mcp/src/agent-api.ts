@@ -61,7 +61,7 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
       if (response.status === 403 && data?.error === 'insufficient_scope' &&
           typeof scope === 'string' && scope.length <= 64 &&
           /^[a-z]+(?::[a-z]+)*:(?:read|write)$/.test(scope)) {
-        throw new AgentApiError(`Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. Ask the user whether to reconnect with this permission.`, response.status);
+        throw new AgentApiError(`Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. To add it, go to Settings → Agents in Pomodoso and revoke the current connection, then reconnect and select the missing permission. For stdio, also delete the profile file (~/.config/pomodoso/mcp-<profile>.json) before running connect again with the same --profile. For OAuth (remote), revoking in Settings is enough — reopen the OAuth authorization URL and approve the updated permissions.`, response.status);
       }
       // Do not surface arbitrary server responses (which can include debug
       // details or user data). Fall back to the stable error code.

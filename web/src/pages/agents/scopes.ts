@@ -11,5 +11,5 @@ export const AGENT_SCOPES = [
   ['meetings:write', 'Log meeting minutes and change tracking for a synced meeting'],
   ['apps:read', 'View installed Apps and their collection schemas'],
   ['apps:records:read', 'Read saved App records (such as Kanban cards) and calculate App values (calculations are metered)'],
-  ['apps:write', 'Create, edit and delete App records. Grant read access separately so the client can get the latest revision before editing or deleting.'],
+  ['apps:write', 'Create, edit and delete App records (editing needs Read saved App records too)'],
 ] as const;

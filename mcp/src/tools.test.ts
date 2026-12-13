@@ -141,8 +141,9 @@ test('App record tools tell the caller which permission is missing', async t => 
   ] as const) {
     const result = await session.call(tool, args);
     assert.equal(result.isError, true);
-    assert.equal(result.content[0]?.text,
-      `Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. Ask the user whether to reconnect with this permission.`);
+    assert.ok(result.content[0]?.text.startsWith(
+      `Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}.`), result.content[0]?.text);
+    assert.ok(result.content[0]?.text.includes('Settings → Agents'), result.content[0]?.text);
   }
 });
 
