@@ -107,9 +107,18 @@ async fn list_records(
     }
     let (mut tx, _) = agent_tools::begin(&state, &agent, "apps:records:read").await?;
     let app = sqlx::query!(
-        "SELECT slug, manifest FROM plugin WHERE user_id = $1 AND id = $2 AND enabled AND deleted_at IS NULL",
-        agent.user_id, id,
-    ).fetch_optional(&mut *tx).await?.ok_or(AppError::NotFound)?;
+        r#"SELECT slug, manifest,
+                  COALESCE((SELECT jsonb_object_agg(option.key, option.value)
+                            FROM jsonb_each(CASE WHEN jsonb_typeof(settings) = 'object'
+                                                 THEN settings ELSE '{}'::jsonb END) option
+                            WHERE option.key LIKE 'options:%'), '{}'::jsonb) AS "option_overrides!"
+           FROM plugin WHERE user_id = $1 AND id = $2 AND enabled AND deleted_at IS NULL"#,
+        agent.user_id,
+        id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     let collection = app.manifest["collections"]
         .as_array()
         .and_then(|cs| {
@@ -165,7 +174,8 @@ async fn list_records(
     Ok((
         [(CACHE_CONTROL, "no-store")],
         Json(json!({"app_id": id, "slug": app.slug,
-        "collection": page.collection, "manifest": app.manifest, "records": records,
+        "collection": page.collection, "manifest": app.manifest,
+        "option_overrides": app.option_overrides, "records": records,
         "next_after_id": next})),
     )
         .into_response())

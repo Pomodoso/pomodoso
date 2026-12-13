@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cascadeIds, createEvaluator, dailyRecordId, prepareRecordData, reportLines, validatePluginData, type EvalContext } from '@pomodoso/types/plugins';
+import { cascadeIds, createEvaluator, dailyRecordId, prepareRecordData, resolveSelectInputs, reportLines, validatePluginData, type EvalContext } from '@pomodoso/types/plugins';
 
 // Private process protocol, not an MCP tool or public HTTP endpoint. The Rust
 // caller supplies the authorized snapshot, identity, clock and account settings.
@@ -38,7 +38,9 @@ export function runAppEngine(input: unknown): unknown {
     const { id, day, occurred_at } = op.identity;
     if (!c || (c.kind === 'daily') !== Boolean(day) || (c.kind === 'event') !== Boolean(occurred_at)
       || (day && id !== dailyRecordId(req.app_id, c.key, day))) return { ok: false, code: 'invalid_record_identity' };
-    const result = prepareRecordData(m, ctx, op.identity, op.patch, op.previous);
+    const resolved = resolveSelectInputs(m, ctx, op.identity.collection, op.patch);
+    if (!resolved.ok) return { ...resolved, code: 'invalid_record_data' };
+    const result = prepareRecordData(m, ctx, op.identity, resolved.patch, op.previous);
     return result.ok ? result : { ...result, code: 'invalid_record_data' };
   }
   if (op.type === 'delete') {

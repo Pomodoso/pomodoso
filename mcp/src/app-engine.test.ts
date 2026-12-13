@@ -52,3 +52,62 @@ test('bundled process takes only a bounded JSON input and emits structured outpu
   assert.deepEqual(invoke('{invalid'), { ok: false, code: 'invalid_snapshot' });
   assert.deepEqual(invoke(' '.repeat(APP_ENGINE_INPUT_BYTES + 1)), { ok: false, code: 'snapshot_too_large' });
 });
+
+// ─── label-to-value resolution in write operations ───────────────────────────
+
+const kanbanAppId = '550e8400-e29b-41d4-a716-446655440001';
+const cardId = crypto.randomUUID();
+const kanbanToday = '2028-01-15';
+const kanbanNow = `${kanbanToday}T10:00:00Z`;
+// User renamed labels: todo→Backlog, doing→To do, done→In progress, backlog→Done
+const kanbanSettings = { 'options:card.status': [
+  { value: 'todo',    label: 'Backlog' },
+  { value: 'doing',   label: 'To do' },
+  { value: 'done',    label: 'In progress' },
+  { value: 'backlog', label: 'Done' },
+] };
+const kanbanSnapshot = {
+  app_id: kanbanAppId,
+  slug: 'kanban',
+  manifest: {
+    schema_version: 1, id: 'kanban', name: 'Kanban', version: '1.1.0',
+    collections: [
+      { key: 'board', kind: 'item', fields: [{ key: 'title', type: 'text' }] },
+      { key: 'card', kind: 'item', fields: [
+        { key: 'title', type: 'text' },
+        { key: 'status', type: 'select', options: [
+          { value: 'todo', label: 'To do' }, { value: 'doing', label: 'In progress' },
+          { value: 'done', label: 'Done' },
+        ], user_editable: true, default: 'todo' },
+      ] },
+    ],
+    views: [{ id: 'main', blocks: [{ type: 'text', text: 'x' }] }],
+  },
+  context: {
+    today: kanbanToday, now: kanbanNow, timeZone: 'UTC', weekStart: 0,
+    installedOn: kanbanToday, settings: kanbanSettings, records: [],
+  },
+};
+
+test('app engine write: accepts label as select value and stores canonical value', () => {
+  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Fix bug', status: 'Backlog' } };
+  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.deepEqual((result.data as Record<string, unknown>).status, 'todo');
+});
+
+test('app engine write: accepts exact value regardless of label mismatch', () => {
+  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'todo' } };
+  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.deepEqual((result.data as Record<string, unknown>).status, 'todo');
+});
+
+test('app engine write: rejects unrecognised label with options list', () => {
+  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'wip' } };
+  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
+  assert.ok(!result.ok);
+  assert.equal(result.code, 'invalid_record_data');
+  const issues = result.issues as Array<{ path: string; message: string }>;
+  assert.ok(issues[0]!.message.includes('todo (Backlog)'), issues[0]!.message);
+});

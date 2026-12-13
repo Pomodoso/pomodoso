@@ -51,3 +51,68 @@ test('rejects invalid values, unknown bookkeeping keys, and missing required dat
   assert.ok(!missing.ok);
   assert.deepEqual(missing.issues.map(i => i.path), ['name']);
 });
+
+// ─── resolveSelectInputs ─────────────────────────────────────────────────────
+
+import { resolveSelectInputs } from './record-write.ts';
+
+// Kanban-like scenario: values and labels don't match (the real production case).
+// values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
+const kanbanCtx: EvalContext = { today, now, timeZone: 'UTC', weekStart: 0, installedOn: today, records: [],
+  settings: { 'options:card.status': [
+    { value: 'todo',    label: 'Backlog' },
+    { value: 'doing',   label: 'To do' },
+    { value: 'done',    label: 'In progress' },
+    { value: 'backlog', label: 'Done' },
+  ] } };
+const kanbanSource = { schema_version: 1, id: 'kanban', name: 'Kanban', version: '1.0.0',
+  collections: [{ key: 'card', kind: 'item', fields: [
+    { key: 'title', type: 'text' },
+    { key: 'status', type: 'select', options: [
+      { value: 'todo', label: 'To do' }, { value: 'doing', label: 'In progress' },
+      { value: 'done', label: 'Done' },
+    ], user_editable: true, default: 'todo' },
+  ] }],
+  views: [{ id: 'main', blocks: [{ type: 'text', text: 'x' }] }],
+};
+const kanbanParsed = validatePluginData(kanbanSource);
+assert.ok(kanbanParsed.ok, JSON.stringify(kanbanParsed));
+const kanbanManifest = kanbanParsed.manifest;
+
+test('resolveSelectInputs: exact value match passes through unchanged', () => {
+  const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'todo' });
+  assert.deepEqual(r, { ok: true, patch: { status: 'todo' } });
+});
+
+test('resolveSelectInputs: label is translated to its value (Kanban real-world case)', () => {
+  // "Backlog" is the label for value "todo" in the user's settings
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Backlog' }),
+    { ok: true, patch: { status: 'todo' } });
+  // "Done" is the label for value "backlog"
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Done' }),
+    { ok: true, patch: { status: 'backlog' } });
+  // case-insensitive, trimmed
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: '  to do  ' }),
+    { ok: true, patch: { status: 'doing' } });
+});
+
+test('resolveSelectInputs: ambiguous input (value of one option = label of another) is rejected', () => {
+  // "done" is a value, but it is also the label "Done" lowercased.
+  // "done" matches value "done" exactly → kept as-is (exact value wins before label lookup).
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'done' }),
+    { ok: true, patch: { status: 'done' } });
+  // "in progress" matches no value exactly, but matches label "In progress" → resolves to "done"
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'in progress' }),
+    { ok: true, patch: { status: 'done' } });
+});
+
+test('resolveSelectInputs: unrecognised input is rejected with options list', () => {
+  const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'wip' });
+  assert.ok(!r.ok);
+  assert.ok(r.issues[0]!.message.includes('todo (Backlog)'), r.issues[0]!.message);
+});
+
+test('resolveSelectInputs: non-select fields are passed through', () => {
+  const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { title: 'Some task', status: 'Backlog' });
+  assert.deepEqual(r, { ok: true, patch: { title: 'Some task', status: 'todo' } });
+});

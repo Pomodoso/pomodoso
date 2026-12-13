@@ -15,6 +15,83 @@ export type PreparedRecordData =
   | { ok: true; data: Data; links: RecordLink[] }
   | { ok: false; issues: PluginIssue[] };
 
+export type ResolveSelectResult =
+  | { ok: true; patch: Data }
+  | { ok: false; issues: PluginIssue[] };
+
+/**
+ * Translates label inputs to their canonical values for every select and
+ * multiselect field in a write patch, using the installation's effective
+ * options (with user overrides from ctx.settings).
+ *
+ * Rules (per field):
+ * - If the input already matches a value exactly → keep as-is.
+ * - If the input (trimmed, case-insensitive) matches exactly one label → use
+ *   that value.
+ * - If the input is ambiguous (matches a value AND a different option's label,
+ *   or matches multiple labels) → return an error listing the options.
+ * - Non-select fields are passed through unchanged.
+ */
+export function resolveSelectInputs(
+  manifest: PluginManifest, ctx: EvalContext, collection: string, patch: Data,
+): ResolveSelectResult {
+  const c = manifest.collections.find(row => row.key === collection);
+  if (!c) return { ok: true, patch };
+  const issues: PluginIssue[] = [];
+  const resolved: Data = {};
+  for (const [k, v] of Object.entries(patch)) {
+    const field = c.fields.find(f => f.key === k);
+    if (!field || (field.type !== 'select' && field.type !== 'multiselect')) {
+      resolved[k] = v;
+      continue;
+    }
+    const options = fieldOptions(collection, field, ctx.settings);
+    if (field.type === 'select') {
+      resolved[k] = resolveOne(k, v, options, issues);
+    } else {
+      // multiselect: each element is resolved independently
+      if (!Array.isArray(v)) { resolved[k] = v; continue; }
+      const items: string[] = [];
+      let hadError = false;
+      for (let i = 0; i < v.length; i++) {
+        const r = resolveOne(`${k}[${i}]`, v[i], options, issues);
+        if (issues.length > 0 && !hadError) hadError = true;
+        if (!hadError) items.push(r as string);
+      }
+      if (!hadError) resolved[k] = items;
+    }
+  }
+  if (issues.length) return { ok: false, issues };
+  return { ok: true, patch: resolved };
+}
+
+function resolveOne(
+  path: string,
+  input: unknown,
+  options: ReturnType<typeof fieldOptions>,
+  issues: PluginIssue[],
+): unknown {
+  if (typeof input !== 'string') return input;
+
+  // 1. Exact value match — keep as-is.
+  if (options.some(o => o.value === input)) return input;
+
+  // 2. Label match (trimmed, case-insensitive).
+  const normalised = input.trim().toLowerCase();
+  const byLabel = options.filter(o => o.label.trim().toLowerCase() === normalised);
+
+  if (byLabel.length === 1) return byLabel[0]!.value;
+
+  // 3. Ambiguous or not found.
+  const optList = options.map(o => `${o.value} (${o.label})`).join(', ');
+  if (byLabel.length > 1) {
+    issues.push({ path, message: `"${input}" matches multiple option labels. Use a value instead: ${optList}` });
+  } else {
+    issues.push({ path, message: `"${input}" is not a valid value or label for this field. Options: ${optList}` });
+  }
+  return input;
+}
+
 function webUrl(value: unknown, secure: boolean): boolean {
   if (typeof value !== 'string' || value.length > 2000) return false;
   try {

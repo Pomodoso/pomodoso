@@ -1,4 +1,4 @@
-import { fieldLabel, fieldOptions, missingFields, recordTitle, validatePluginData, type PluginCollection, type PluginField } from '@pomodoso/types/plugins';
+import { fieldLabel, fieldOptions, missingFields, recordTitle, validatePluginData, type PluginCollection, type PluginField, type PluginOption } from '@pomodoso/types/plugins';
 import { AgentApiError, type AgentData } from './agent-api.ts';
 
 type Schema = Record<string, unknown>;
@@ -79,12 +79,37 @@ export function appRecords(data: AgentData): AgentData {
   const manifest = installedManifest(data);
   const collection = manifest.collections.find(c => c.key === data.collection);
   if (!collection || !Array.isArray(data.records)) throw new AgentApiError('Invalid app records response.');
+  const options = typeof data.option_overrides === 'object' && data.option_overrides !== null && !Array.isArray(data.option_overrides)
+    ? data.option_overrides as AgentData : {};
+  // Build a lookup map: for each select/multiselect field, value → label.
+  const selectFields = new Map<string, Map<string, string>>();
+  for (const f of collection.fields) {
+    if (f.type === 'select' || f.type === 'multiselect') {
+      const opts: PluginOption[] = fieldOptions(collection.key, f, options);
+      selectFields.set(f.key, new Map(opts.map(o => [o.value, o.label])));
+    }
+  }
   const records = data.records.map((value: unknown) => {
     const { id, day, occurred_at, created_at, updated_at, data: input } = object(value);
     if (typeof id !== 'string' || typeof created_at !== 'string') throw new AgentApiError('Invalid app record.');
     const row = object(input);
-    const fields = Object.fromEntries(collection.fields.filter(f => Object.hasOwn(row, f.key)).map(f => [f.key, row[f.key]]));
-    return { id, day, occurred_at, created_at, updated_at, data: fields,
+    const fields: Record<string, unknown> = {};
+    const labels: Record<string, unknown> = {};
+    for (const f of collection.fields) {
+      if (!Object.hasOwn(row, f.key)) continue;
+      const v = row[f.key];
+      fields[f.key] = v;
+      const lookup = selectFields.get(f.key);
+      if (lookup) {
+        if (f.type === 'select' && typeof v === 'string') {
+          const lbl = lookup.get(v);
+          if (lbl !== undefined) labels[`${f.key}_label`] = lbl;
+        } else if (f.type === 'multiselect' && Array.isArray(v)) {
+          labels[`${f.key}_labels`] = v.map(item => (typeof item === 'string' ? (lookup.get(item) ?? item) : item));
+        }
+      }
+    }
+    return { id, day, occurred_at, created_at, updated_at, data: { ...fields, ...labels },
       title: recordTitle(manifest, { id, collection: collection.key, created_at, data: fields }) };
   });
   return { app_id: data.app_id, collection: collection.key, records, next_after_id: data.next_after_id };
