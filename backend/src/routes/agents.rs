@@ -1376,7 +1376,8 @@ mod tests {
         let provider = tokio::spawn(async move { axum::serve(listener, provider).await });
         let api = axum_test::TestServer::new(router(state.clone()).with_state(state.clone()));
         let path = "/agents/oauth/e0Z_P4vt54-3FV1zGG3o4tLvpk_qMfJM".to_owned();
-        let request = json!({"agent_id":agent_id,"client_id":client,"scopes":["tasks:read"],"consent_to_sync":true});
+        let app_scopes = ["apps:read", "apps:records:read", "apps:write"];
+        let request = json!({"agent_id":agent_id,"client_id":client,"scopes":app_scopes,"consent_to_sync":true});
         api.get(&path).await.assert_status(StatusCode::UNAUTHORIZED);
         api.get(&path)
             .add_header("authorization", not_in_pilot)
@@ -1462,7 +1463,10 @@ mod tests {
         .fetch_one(&state.pool)
         .await
         .unwrap();
-        assert_eq!(linked, (client, vec!["tasks:read".to_owned()], None));
+        assert_eq!(
+            linked,
+            (client, app_scopes.map(String::from).to_vec(), None)
+        );
 
         let mut old_claims = claims(user, client);
         old_claims["iss"] = json!(format!("{}/auth/v1", state.config.supabase_url));
@@ -1478,10 +1482,35 @@ mod tests {
             .add_header("authorization", format!("Bearer {}", sign(&denied_claims)))
             .await
             .assert_status(StatusCode::UNAUTHORIZED);
-        api.get(whoami)
+        let identity = api
+            .get(whoami)
             .add_header("authorization", &old_token)
-            .await
-            .assert_status_ok();
+            .await;
+        identity.assert_status_ok();
+        assert_eq!(identity.json::<Value>()["scopes"], json!(app_scopes));
+        let installation = Uuid::new_v4();
+        let manifest = json!({"schema_version":1,"id":"oauth-app","name":"OAuth App","version":"1.0.0",
+            "collections":[{"key":"items","kind":"item","fields":[{"key":"title","type":"text"}]}],
+            "views":[{"id":"main","blocks":[{"type":"text","text":"Hello"}]}]});
+        sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,installed_on) VALUES ($1,$2,'oauth-app',$3,'2025-01-02')")
+            .bind(installation).bind(user).bind(manifest).execute(&state.pool).await.unwrap();
+        let records = format!("/agent/v1/apps/{installation}/records");
+        let record = Uuid::new_v4();
+        if state.config.agents_app_engine_path.is_some() {
+            api.post(&records)
+                .add_header("authorization", &old_token)
+                .json(&json!({"action":"add","id":record,"collection":"items","data":{"title":"A card"}}))
+                .await
+                .assert_status(StatusCode::CREATED);
+        }
+        let read = api
+            .get(&format!("{records}?collection=items"))
+            .add_header("authorization", &old_token)
+            .await;
+        read.assert_status_ok();
+        if state.config.agents_app_engine_path.is_some() {
+            assert_eq!(read.json::<Value>()["records"][0]["id"], json!(record));
+        }
         let old_grant = format!("/agents/{agent_id}");
         let mut unconfigured = state.clone();
         std::sync::Arc::make_mut(&mut unconfigured.config).agents_oauth_anon_key = None;
@@ -1814,7 +1843,8 @@ mod tests {
         let child = Uuid::new_v4();
         let manifest = json!({"schema_version":1,"id":"writing-app","name":"Writing App","version":"1.0.0",
             "collections":[{"key":"books","kind":"item","fields":[{"key":"name","type":"text"},
-                {"key":"read","type":"boolean","optional":true},{"key":"finished_on","type":"date","optional":true}]},
+                {"key":"read","type":"boolean","optional":true},{"key":"finished_on","type":"date","optional":true},
+                {"key":"task","type":"task","optional":true}]},
                 {"key":"notes","kind":"item","fields":[{"key":"book","type":"ref","collection":"books"}]},
                 {"key":"daily","kind":"daily","fields":[{"key":"done","type":"boolean"}]}],
             "computed":{"book_count":{"count":"books"},"day_count":{"count":"daily","range":"today"},"week_count":{"count":"daily","range":"this_week"}},
@@ -1825,12 +1855,13 @@ mod tests {
             .bind(installation).bind(user).bind(manifest).execute(pool).await.unwrap();
         let path = format!("/agent/v1/apps/{installation}/records");
         let add = json!({"action":"add","id":parent,"collection":"books","data":{"name":"Dune","read":true}});
-        server
+        let denied = server
             .post(&path)
             .add_header("authorization", token)
             .json(&add)
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
+            .await;
+        denied.assert_status(StatusCode::FORBIDDEN);
+        denied.assert_json(&json!({"error":"insufficient_scope","required_scope":"apps:write"}));
         sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'apps:write') WHERE id=$1 AND user_id=$2")
             .bind(agent).bind(user).execute(pool).await.unwrap();
         if std::env::var_os("AGENTS_APP_ENGINE_PATH").is_none() {
@@ -1842,7 +1873,7 @@ mod tests {
                 .assert_status(StatusCode::SERVICE_UNAVAILABLE);
             return;
         }
-        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 7 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 9 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
             .bind(user).execute(pool).await.unwrap();
         let invalid = json!({"action":"add","id":parent,"collection":"books","data":{"name":123}});
         server
@@ -1851,6 +1882,20 @@ mod tests {
             .json(&invalid)
             .await
             .assert_status(StatusCode::BAD_REQUEST);
+        // Match a connection that approved discovery and writing, but not reading records.
+        sqlx::query("UPDATE agent SET scopes=array_remove(scopes,'apps:records:read') WHERE id=$1")
+            .bind(agent)
+            .execute(pool)
+            .await
+            .unwrap();
+        let denied = server
+            .get(&format!("{path}?collection=books"))
+            .add_header("authorization", token)
+            .await;
+        denied.assert_status(StatusCode::FORBIDDEN);
+        denied.assert_json(
+            &json!({"error":"insufficient_scope","required_scope":"apps:records:read"}),
+        );
         let saved = server
             .post(&path)
             .add_header("authorization", token)
@@ -1858,6 +1903,11 @@ mod tests {
             .await;
         saved.assert_status(StatusCode::CREATED);
         let saved = saved.json::<Value>();
+        sqlx::query("UPDATE agent SET scopes=array_append(scopes,'apps:records:read') WHERE id=$1")
+            .bind(agent)
+            .execute(pool)
+            .await
+            .unwrap();
         assert!(saved["record"].get("data").is_none());
         let persisted: Value =
             sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
@@ -1908,11 +1958,14 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
-        server
+        let denied = server
             .get(&daily_report)
             .add_header("authorization", token)
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
+            .await;
+        denied.assert_status(StatusCode::FORBIDDEN);
+        denied.assert_json(
+            &json!({"error":"insufficient_scope","required_scope":"apps:records:read"}),
+        );
         sqlx::query("UPDATE agent SET scopes=array_append(scopes,'apps:records:read') WHERE id=$1")
             .bind(agent)
             .execute(pool)
@@ -1939,7 +1992,22 @@ mod tests {
                 json!({"app_id":installation,"lines":[line]})
             );
         }
-        let remove = json!({"action":"delete","id":parent,"expected_updated_at":saved["record"]["updated_at"],"confirm":true});
+        let read = server
+            .get(&format!("{path}?collection=books"))
+            .add_header("authorization", token)
+            .await;
+        read.assert_status_ok();
+        let record = &read.json::<Value>()["records"][0];
+        assert_eq!(record["id"], json!(parent));
+        let updated = server.post(&path).add_header("authorization", token)
+            .json(&json!({"action":"update","id":parent,"expected_updated_at":record["updated_at"],"data":{"name":"Dune Messiah"}})).await;
+        updated.assert_status_ok();
+        let task: Uuid = sqlx::query_scalar("SELECT t.id FROM task t JOIN workspace w ON w.id=t.workspace_id WHERE w.owner_id=$1 AND w.deleted_at IS NULL AND t.deleted_at IS NULL ORDER BY t.id LIMIT 1")
+            .bind(user).fetch_one(pool).await.unwrap();
+        let linked = server.post(&path).add_header("authorization", token)
+            .json(&json!({"action":"link_task","id":parent,"field":"task","task_id":task,"expected_updated_at":updated.json::<Value>()["record"]["updated_at"]})).await;
+        linked.assert_status_ok();
+        let remove = json!({"action":"delete","id":parent,"expected_updated_at":linked.json::<Value>()["record"]["updated_at"],"confirm":true});
         server
             .post(&path)
             .add_header("authorization", token)
@@ -2030,11 +2098,14 @@ mod tests {
             describe["option_overrides"],
             json!({"options:items.label":[{"value":"custom","label":"Custom"}]})
         );
-        server
+        let denied = server
             .get(&format!("{list}/{}/records?collection=items", live[0]))
             .add_header("authorization", token)
-            .await
-            .assert_status(StatusCode::FORBIDDEN);
+            .await;
+        denied.assert_status(StatusCode::FORBIDDEN);
+        denied.assert_json(
+            &json!({"error":"insufficient_scope","required_scope":"apps:records:read"}),
+        );
         sqlx::query("UPDATE agent SET scopes = array_append(scopes, 'apps:records:read') WHERE id = $1 AND user_id = $2")
             .bind(agent).bind(user).execute(pool).await.unwrap();
         for unavailable in [disabled, deleted, foreign] {

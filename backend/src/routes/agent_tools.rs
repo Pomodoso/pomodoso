@@ -24,15 +24,21 @@ use crate::{
 
 use super::agent_sync::{self, Phase};
 
+fn check_scope(auth: &AgentAuth, scope: &'static str) -> Result<()> {
+    if auth.scopes.iter().any(|granted| granted == scope) {
+        Ok(())
+    } else {
+        Err(AppError::InsufficientScope(scope))
+    }
+}
+
 /// Recheck a scope under the account lock (also used by composite reads).
 pub(super) async fn require_scope(
     conn: &mut PgConnection,
     auth: &AgentAuth,
-    scope: &str,
+    scope: &'static str,
 ) -> Result<()> {
-    if !auth.scopes.iter().any(|granted| granted == scope) {
-        return Err(AppError::ForbiddenBecause("insufficient_scope".into()));
-    }
+    check_scope(auth, scope)?;
     let found = sqlx::query_scalar!(
         "SELECT id FROM agent WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND $3 = ANY(scopes)",
         auth.id, auth.user_id, scope,
@@ -48,7 +54,7 @@ pub(super) async fn require_scope(
 pub(super) async fn optional_scope(
     conn: &mut PgConnection,
     auth: &AgentAuth,
-    scope: &str,
+    scope: &'static str,
 ) -> Result<bool> {
     if !auth.scopes.iter().any(|granted| granted == scope) {
         return Ok(false);
@@ -60,11 +66,9 @@ pub(super) async fn optional_scope(
 pub(super) async fn begin(
     state: &AppState,
     auth: &AgentAuth,
-    scope: &str,
+    scope: &'static str,
 ) -> Result<(Transaction<'static, Postgres>, EntitlementFeatures)> {
-    if !auth.scopes.iter().any(|granted| granted == scope) {
-        return Err(AppError::ForbiddenBecause("insufficient_scope".into()));
-    }
+    check_scope(auth, scope)?;
     let mut tx = state.pool.begin().await?;
     agent_sync::lock_account(&mut tx, auth.user_id).await?;
     require_scope(&mut tx, auth, scope).await?;

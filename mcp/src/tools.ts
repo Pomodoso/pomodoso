@@ -56,19 +56,19 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, input => call(api.request('GET', path('workspaces', input))));
 
   server.registerTool('list_apps', {
-    description: 'List enabled apps installed on this Pomodoso account (not the public directory). Use their app_id to distinguish installations with the same slug.',
+    description: 'List enabled apps installed on this Pomodoso account (not the public directory). Use their app_id to distinguish installations with the same slug. Requires apps:read.',
     annotations: readOnly,
     inputSchema: { limit: pageSize, after_id: uuid.optional() },
   }, input => call(api.request('GET', path('apps', input))));
 
   server.registerTool('describe_app', {
-    description: 'Read an installed app’s collections, options and advisory record JSON Schemas. Use app_id from list_apps.',
+    description: 'Read an installed app’s collections, options and advisory record JSON Schemas. Use app_id from list_apps. Requires apps:read.',
     annotations: readOnly,
     inputSchema: { app_id: uuid },
   }, ({ app_id }) => call(api.request('GET', path(`apps/${app_id}`)).then(describeApp)));
 
   server.registerTool('list_records', {
-    description: 'Read one collection from an installed app. Get app_id from list_apps and collection from describe_app. Sorted by record ID; pass next_after_id as after_id. day optionally filters a daily collection.',
+    description: 'Read one collection from an installed app. Get app_id from list_apps and collection from describe_app. Sorted by record ID; pass next_after_id as after_id. day optionally filters a daily collection. Requires apps:records:read.',
     annotations: readOnly,
     inputSchema: { app_id: uuid, collection: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
       limit: z.number().int().min(1).max(20).optional(), after_id: uuid.optional(), day: z.iso.date().optional() },
@@ -77,26 +77,26 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   const appFields = { app_id: uuid, data: z.record(z.string(), z.unknown()) };
   const collectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
   server.registerTool('add_record', {
-    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. Metered.',
+    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. Requires apps:write; metered.',
     inputSchema: { ...appFields, id: uuid, collection: collectionKey, occurred_at: timestamp.optional() },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'add', ...input })));
   server.registerTool('set_day', {
-    description: 'Set fields on one deterministic daily App record. Pass null expected_updated_at only for a new day. Metered.',
+    description: 'Set fields on one deterministic daily App record. Pass null expected_updated_at only for a new day; otherwise get the latest revision via list_records. Requires apps:write; metered.',
     inputSchema: { ...appFields, collection: collectionKey, day: z.iso.date(), expected_updated_at: timestamp.nullable() },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'set_day', ...input })));
   server.registerTool('update_record', {
-    description: 'Patch fields on an App record using its latest revision. Null clears an optional field. Metered.',
+    description: 'Patch fields on an App record using its latest revision from list_records. Null clears an optional field. Requires apps:write; metered.',
     inputSchema: { ...appFields, id: uuid, expected_updated_at: timestamp }, annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'update', ...input })));
   server.registerTool('link_task', {
-    description: 'Link an owned task to a declared task field on an App record. Metered.',
+    description: 'Link an owned task to a declared task field on an App record. Get the latest revision via list_records. Requires apps:write; metered.',
     inputSchema: { app_id: uuid, id: uuid, field: collectionKey, task_id: uuid, expected_updated_at: timestamp },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'link_task', ...input })));
   server.registerTool('delete_record', {
-    description: 'Soft-delete an App record and all records that reference it, recursively. Ask the user before sending confirm: true. Metered.',
+    description: 'Soft-delete an App record and all records that reference it, recursively. Get the latest revision via list_records and ask the user before sending confirm: true. Requires apps:write; metered.',
     inputSchema: { app_id: uuid, id: uuid, expected_updated_at: timestamp, confirm: z.literal(true) },
     annotations: { destructiveHint: true, idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'delete', ...input })));

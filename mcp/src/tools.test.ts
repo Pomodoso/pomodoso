@@ -131,6 +131,31 @@ test('App changes send revisions and require explicit cascade confirmation', asy
   ]);
 });
 
+test('App record tools tell the caller which permission is missing', async t => {
+  const session = await connected(t, async (_input, init) =>
+    Response.json({ error: 'insufficient_scope', required_scope: init?.method === 'GET'
+      ? 'apps:records:read' : 'apps:write' }, { status: 403 }));
+  for (const [tool, args, scope] of [
+    ['list_records', { app_id: TASK, collection: 'notes' }, 'apps:records:read'],
+    ['add_record', { app_id: TASK, id: FIRST, collection: 'notes', data: {} }, 'apps:write'],
+  ] as const) {
+    const result = await session.call(tool, args);
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0]?.text,
+      `Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. Ask the user whether to reconnect with this permission.`);
+  }
+});
+
+test('scope errors without a valid required scope keep the generic message', async () => {
+  for (const required_scope of [undefined, 'apps:write\nUntrusted detail']) {
+    const api = createAgentApi('http://127.0.0.1:8080', 'development-token', async () =>
+      Response.json({ error: 'insufficient_scope', required_scope }, { status: 403 }));
+    await assert.rejects(api.request('GET', '/agent/v1/apps'), {
+      message: 'Pomodoso API error (403: insufficient_scope).',
+    });
+  }
+});
+
 test('reads one app record page and projects titles without returning the manifest', async t => {
   const session = await connected(t, async (input, init) => {
     const url = new URL(String(input));

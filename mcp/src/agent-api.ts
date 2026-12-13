@@ -57,8 +57,14 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
       // agent can relay, built only from validated numbers and a zone name.
       const usage = response.status === 429 && data?.error === 'agent_daily_limit' ? parseAgentUsage(data.usage) : undefined;
       if (usage) throw new AgentApiError(agentLimitMessage(usage), response.status);
+      const scope = data?.required_scope;
+      if (response.status === 403 && data?.error === 'insufficient_scope' &&
+          typeof scope === 'string' && scope.length <= 64 &&
+          /^[a-z]+(?::[a-z]+)*:(?:read|write)$/.test(scope)) {
+        throw new AgentApiError(`Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. Ask the user whether to reconnect with this permission.`, response.status);
+      }
       // Do not surface arbitrary server responses (which can include debug
-      // details or user data). A stable error code is enough for the caller.
+      // details or user data). Fall back to the stable error code.
       const code = typeof data?.error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.error) ? `: ${data.error}` : '';
       throw new AgentApiError(`Pomodoso API error (${response.status}${code}).`, response.status);
     }
