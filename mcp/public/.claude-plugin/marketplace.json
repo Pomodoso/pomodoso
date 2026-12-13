@@ -7,7 +7,7 @@
       "name": "pomodoso",
       "source": "./",
       "description": "Connect your Pomodoso account and work with tasks, focus history and habits.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }

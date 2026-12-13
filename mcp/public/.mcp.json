@@ -2,7 +2,7 @@
   "mcpServers": {
     "pomodoso": {
       "command": "npx",
-      "args": ["-y", "@pomodoso/mcp@0.1.0", "--profile", "claude-code"]
+      "args": ["-y", "@pomodoso/mcp@0.1.1", "--profile", "claude-code"]
     }
   }
 }
