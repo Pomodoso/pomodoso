@@ -15,7 +15,7 @@ use crate::{
     error::{AppError, Result},
     habit_streak::{
         challenge_progress, challenge_run, challenge_skips_left, compute_streak, is_archived,
-        scheduled_days, MAX_LOOKBACK_DAYS,
+        is_ended, scheduled_days, MAX_LOOKBACK_DAYS,
     },
     middleware::agent_auth::AgentAuth,
     AppState,
@@ -97,7 +97,7 @@ async fn list_habits(
         }
     }
     let empty = HashMap::new();
-    let habits = rows.into_iter().map(|row| {
+    let habits = rows.into_iter().filter(|row| !is_ended(&row.extra, date)).map(|row| {
         let days = scheduled_days(&row.frequency, row.frequency_days.as_deref());
         let log = Log { value: row.value.unwrap_or(0), completed_at: row.completed_at, updated_at: row.log_revision };
         let mut info = json!({"id": row.id, "name": row.name, "kind": row.kind, "icon": row.icon,
@@ -171,7 +171,12 @@ async fn set_log(
     let habit = sqlx::query!(
         "SELECT kind, target_count, extra FROM habit WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR SHARE",
         id, agent.user_id,
-    ).fetch_optional(&mut *tx).await?.filter(|habit| !is_archived(&habit.extra)).ok_or(AppError::NotFound)?;
+    ).fetch_optional(&mut *tx).await?
+        .filter(|habit| !is_archived(&habit.extra))
+        .filter(|habit| !is_ended(&habit.extra, body.date))
+        .ok_or_else(|| {
+            AppError::BadRequest("habit has ended and cannot be logged after its end date".into())
+        })?;
     if habit.kind == "boolean" && body.value > 1 {
         return Err(AppError::BadRequest("a checkbox habit takes 0 or 1".into()));
     }
