@@ -133,4 +133,15 @@ The remote connection does not support the Chrome timer bridge or local stdio pr
 
 In Pomodoso, open **Settings → Agents** to review scopes or revoke a connection. Approval turns on agent sync; on Free, one of your devices can sync alongside agents. Visit [the connection guide](https://pomodoso.com/mcp) for setup details.
 
+For installed Apps, whether you connect locally or over OAuth, choose the permissions you want to grant:
+
+- **View installed Apps and their collection schemas** (`apps:read`) to find an App and see what its collections accept.
+- **Read saved App records** (`apps:records:read`) to see records (such as Kanban cards) and get their latest revision before editing or deleting them.
+- **Create, edit and delete App records** (`apps:write`) to make changes. This does not grant read access; choose it separately if needed.
+
+If a tool reports a missing permission, check the current grant in **Settings → Agents** or ask the agent to call `whoami`. To add a permission to an existing connection, revoke it in **Settings → Agents** and reconnect:
+
+- **stdio:** delete the profile file (`~/.config/pomodoso/mcp-<profile>.json`, e.g. `mcp-claude-code.json`) and run `connect` again with the same `--profile`, then approve the updated permissions.
+- **OAuth (remote):** revoking in Settings is enough — reopen the OAuth authorization flow and approve the updated permissions.
+
 This repository mirrors the install metadata and skills from the [Pomodoso monorepo](https://github.com/Pomodoso/pomodoso/tree/main/mcp). Changes belong in the monorepo.

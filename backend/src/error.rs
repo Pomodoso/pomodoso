@@ -25,6 +25,9 @@ pub enum AppError {
     #[error("forbidden: {0}")]
     ForbiddenBecause(String),
 
+    #[error("insufficient scope: {0}")]
+    InsufficientScope(&'static str),
+
     #[error("conflict: {0}")]
     Conflict(String),
 
@@ -60,6 +63,13 @@ impl IntoResponse for AppError {
             AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
             AppError::ForbiddenBecause(msg) => (StatusCode::FORBIDDEN, msg.clone()),
+            AppError::InsufficientScope(scope) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "error": "insufficient_scope", "required_scope": scope })),
+                )
+                    .into_response();
+            }
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::TooManyRequests(msg) => (StatusCode::TOO_MANY_REQUESTS, msg.clone()),
             AppError::DailyLimit(_) => (StatusCode::TOO_MANY_REQUESTS, "agent_daily_limit".into()),

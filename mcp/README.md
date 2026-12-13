@@ -26,7 +26,9 @@ Meeting changes require `meetings:write`. Without `meetings:read`, the response 
 
 `list_apps`, `describe_app` and `list_records` are unmetered reads for enabled installations that have synced to the connected account. Approve `apps:read` for discovery and `apps:records:read` for saved records; pass the installed `app_id`, not the directory slug. `describe_app` returns advisory schemas and the installation’s effective select options. Then pass a collection key to `list_records`, optionally with an exact `day` for daily collections. Records are paginated by ID (up to 20 per page; pass `next_after_id` as `after_id`). These tools do not write or run apps.
 
-App changes (`add_record`, `set_day`, `update_record`, `link_task`, `delete_record`) require `apps:write`; they run the shared manifest rules on the API server. Use the record revision from the previous read and always confirm cascade deletion. `app_values` evaluates selected computed keys and is metered, using `apps:records:read`.
+App changes (`add_record`, `set_day`, `update_record`, `link_task`, `delete_record`) require `apps:write`; they run the shared manifest rules on the API server. Also grant `apps:records:read` to look up the latest revision before editing or deleting existing records, and always confirm cascade deletion. `app_values` evaluates selected computed keys and is metered, using `apps:records:read`.
+
+These grants are selected individually in the browser for both `connect` and remote OAuth. Check the current grant with `whoami`; a 403 `insufficient_scope` identifies the missing permission (`required_scope` in the API response). Ask the user whether to reconnect and grant it.
 
 For local App writes/values, build `pnpm --filter @pomodoso/mcp build:app-engine` and set `AGENTS_APP_ENGINE_PATH` on the **Rust API** to the absolute `mcp/dist/app-engine.cjs` path. The API needs Node 22 on its PATH. This bundle is internal, not in the npm package or remote MCP image. The API fails closed when it is missing, crashes, times out, or returns an invalid/oversized result.
 
