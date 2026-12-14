@@ -17,4 +17,5 @@ export * from './types/project';
 export * from './types/sync-wire';
 export * from './types/task-schedule';
 export * from './types/task-status';
+export * from './types/task-ticket-id';
 export * from './types/text-format';

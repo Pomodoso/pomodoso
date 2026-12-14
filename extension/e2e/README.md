@@ -27,6 +27,7 @@ behaviour no cheaper test can see.
 |---|---|
 | dragging a task reorders it | the popup's phantom `resize` cancelling every drag |
 | a plain click still opens the task | the row is both a drag target and a click target |
+| a synced Task ID updates an open detail without a blur write | a stale snapshot hid remote edits and a blur could overwrite them |
 | a missed day offers keep-going / start-over | a missed day used to silently reset a run to day 0 |
 | the skip cost is on the button | learning at day 21 that the badge died on day 8 |
 | a run complete from history records it | completion was recomputed, so a rest day revoked the trophy |
