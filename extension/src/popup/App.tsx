@@ -1275,7 +1275,7 @@ function AppContent() {
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
-          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs } : selectedTask}
+          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs, ticketId: liveTask.ticketId } : selectedTask}
           projects={projects}
           workspaces={workspaces}
           activeWsId={activeWsId}

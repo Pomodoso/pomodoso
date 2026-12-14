@@ -201,17 +201,49 @@ test('client discovery exposes tools, and minutes are logged as independent stop
   assert.equal(requests.length, 2);
 });
 
+test('task writes send a free-text Task ID, with distinct omission and null on edit', async t => {
+  const revision = '2026-03-07T08:30:01.123456Z';
+  const receipt = { id: TASK, updated_at: revision };
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, JSON.parse(String(init?.body))]);
+    return Response.json(receipt);
+  });
+  const create = { id: TASK, workspace_id: FIRST, title: 'Review form' };
+  const patch = { task_id: TASK, expected_updated_at: revision };
+  const ticket_id = 'EMP-3543 / follow-up';
+  for (const [tool, input] of [
+    ['create_task', { ...create, ticket_id }],
+    ['create_task', create],
+    ['update_task', { ...patch, ticket_id }],
+    ['update_task', { ...patch, title: 'New title' }],
+    ['update_task', { ...patch, ticket_id: null }],
+  ] as const) assert.deepEqual((await session.call(tool, input)).structuredContent, receipt);
+  assert.equal((await session.call('create_task', { ...create, ticket_id: 42 })).isError, true);
+  assert.equal((await session.call('update_task', { ...patch, ticket_id: 'EMP\0-3543' })).isError, true);
+  assert.deepEqual(requests, [
+    ['POST', '/agent/v1/tasks', { ...create, ticket_id }],
+    ['POST', '/agent/v1/tasks', create],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { expected_updated_at: revision, ticket_id }],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { expected_updated_at: revision, title: 'New title' }],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { expected_updated_at: revision, ticket_id: null }],
+  ]);
+});
+
 test('task reference links preserve extra and use revision-guarded append and removal', async t => {
   const revision = '2026-03-07T08:30:01.123456Z';
   const next = '2026-03-07T08:30:02.123456Z';
-  const link = { url: 'https://example.com/forms/intake?draft=1#fields', label: 'Intake form' };
+  const latest = '2026-03-07T08:30:03.123456Z';
+  const link = { url: 'https://example.com/tickets/EMP-3543', label: 'Ticket' };
+  const pr = 'https://example.com/repo/pull/42';
   const args = { task_id: TASK, ...link, expected_updated_at: revision };
   const requests: unknown[] = [];
   const session = await connected(t, async (input, init) => {
     requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
     if (init?.method === 'GET') return Response.json({ id: TASK, project_id: FIRST, updated_at: next, links: [link], extra: { links: [link] } });
-    if (init?.method === 'DELETE') return Response.json({ id: TASK, updated_at: next });
+    if (init?.method === 'DELETE') return Response.json({ id: TASK, updated_at: latest });
     if (requests.length === 2) return Response.json({ id: TASK, updated_at: next }, { status: 201 });
+    if (requests.length === 4) return Response.json({ id: TASK, updated_at: latest }, { status: 201 });
     return Response.json({ error: 'task_changed' }, { status: 409 });
   });
   const tools = (await session.client.listTools()).tools;
@@ -222,18 +254,22 @@ test('task reference links preserve extra and use revision-guarded append and re
   assert.equal((await session.call('remove_task_link', { task_id: TASK, url: link.url })).isError, true);
   assert.deepEqual((await session.call('get_task', { task_id: TASK })).structuredContent,
     { id: TASK, project_id: FIRST, updated_at: next, links: [link], extra: { links: [link] } });
-  assert.deepEqual((await session.call('add_task_link', args)).structuredContent, { id: TASK, updated_at: next });
+  const appended = (await session.call('add_task_link', args)).structuredContent;
+  assert.deepEqual(appended, { id: TASK, updated_at: next });
   const conflict = await session.call('add_task_link', { ...args, url: 'https://example.com/doc' });
   assert.equal(conflict.isError, true);
   assert.match(conflict.content[0]?.text ?? '', /409: task_changed/);
+  assert.deepEqual((await session.call('add_task_link', { task_id: TASK, url: pr, expected_updated_at: appended?.updated_at })).structuredContent,
+    { id: TASK, updated_at: latest });
   const legacyUrl = ' mailto:intake@example.com ';
-  assert.deepEqual((await session.call('remove_task_link', { task_id: TASK, url: legacyUrl, expected_updated_at: next })).structuredContent,
-    { id: TASK, updated_at: next });
+  assert.deepEqual((await session.call('remove_task_link', { task_id: TASK, url: legacyUrl, expected_updated_at: latest })).structuredContent,
+    { id: TASK, updated_at: latest });
   assert.deepEqual(requests, [
     ['GET', `/agent/v1/tasks/${TASK}`, undefined],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, expected_updated_at: revision }],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, url: 'https://example.com/doc', expected_updated_at: revision }],
-    ['DELETE', `/agent/v1/tasks/${TASK}/links`, { url: legacyUrl, expected_updated_at: next }],
+    ['POST', `/agent/v1/tasks/${TASK}/links`, { url: pr, expected_updated_at: next }],
+    ['DELETE', `/agent/v1/tasks/${TASK}/links`, { url: legacyUrl, expected_updated_at: latest }],
   ]);
 });
 

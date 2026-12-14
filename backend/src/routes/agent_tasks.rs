@@ -196,6 +196,7 @@ struct CreateTask {
     title: String,
     description: Option<String>,
     project_id: Option<Uuid>,
+    ticket_id: Option<String>,
 }
 
 async fn create(
@@ -207,6 +208,7 @@ async fn create(
         return Err(AppError::BadRequest("a task id is required".into()));
     }
     let title = task_title(&body.title)?;
+    let ticket_id = task_ticket_id(body.ticket_id.as_deref())?;
     let description = body
         .description
         .as_deref()
@@ -237,11 +239,11 @@ async fn create(
         validate_project(&mut tx, workspace, body.project_id).await?;
         let inserted = sqlx::query_as!(TaskRow,
             "WITH stamp AS (SELECT clock_timestamp() AS ts)
-             INSERT INTO task (id, workspace_id, title, extra, project_id, created_at, updated_at, synced_at)
-             SELECT $1, $2, $3, $4, $5, ts, ts, ts FROM stamp
+             INSERT INTO task (id, workspace_id, title, extra, project_id, ticket_id, created_at, updated_at, synced_at)
+             SELECT $1, $2, $3, $4, $5, $6, ts, ts, ts FROM stamp
              ON CONFLICT (id) DO NOTHING
              RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-            body.id, workspace, title, extra, body.project_id,
+            body.id, workspace, title, extra, body.project_id, ticket_id,
         ).fetch_optional(&mut *tx).await?;
         match inserted {
             Some(task) => {
@@ -323,6 +325,16 @@ fn task_description(description: &str) -> Result<&str> {
     Ok(description)
 }
 
+fn task_ticket_id(text: Option<&str>) -> Result<Option<&str>> {
+    if text.is_some_and(|text| text.contains('\0')) {
+        return Err(AppError::BadRequest(
+            "ticket_id must not contain NUL".into(),
+        ));
+    }
+    // Like the task editor, store trimmed free text and treat blank as unset.
+    Ok(text.map(str::trim).filter(|text| !text.is_empty()))
+}
+
 async fn get_task(
     State(state): State<AppState>,
     agent: AgentAuth,
@@ -354,14 +366,16 @@ struct EditTask {
     // Omit to keep the current value; an empty string clears it.
     description: Option<String>,
     // Omission keeps the current project; an explicit null clears it.
-    #[serde(default, deserialize_with = "present_project")]
+    #[serde(default, deserialize_with = "present_nullable")]
     project_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present_nullable")]
+    ticket_id: Option<Option<String>>,
 }
 
-fn present_project<'de, D: serde::Deserializer<'de>>(
+fn present_nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> std::result::Result<Option<Option<Uuid>>, D::Error> {
-    Option::<Uuid>::deserialize(d).map(Some)
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 async fn update_task(
@@ -370,11 +384,20 @@ async fn update_task(
     Path(id): Path<Uuid>,
     Json(body): Json<EditTask>,
 ) -> Result<Response> {
-    if body.title.is_none() && body.description.is_none() && body.project_id.is_none() {
+    if body.title.is_none()
+        && body.description.is_none()
+        && body.project_id.is_none()
+        && body.ticket_id.is_none()
+    {
         return Err(AppError::BadRequest(
-            "specify a title, description or project_id to edit".into(),
+            "specify a title, description, project_id or ticket_id to edit".into(),
         ));
     }
+    let ticket_id = body
+        .ticket_id
+        .as_ref()
+        .map(|text| task_ticket_id(text.as_deref()))
+        .transpose()?;
     let title = body.title.as_deref().map(task_title).transpose()?;
     let description = body
         .description
@@ -402,8 +425,10 @@ async fn update_task(
     let title = title.unwrap_or(&current.title);
     let project = body.project_id.unwrap_or(current.project_id);
     // A grant with read access may retry a no-op with the old revision.
-    let unchanged =
-        title == current.title && extra == current.extra && project == current.project_id;
+    let unchanged = title == current.title
+        && extra == current.extra
+        && project == current.project_id
+        && ticket_id.unwrap_or(current.ticket_id.as_deref()) == current.ticket_id.as_deref();
     if !unchanged {
         require_write_revision(body.expected_updated_at, current.updated_at)?;
     }
@@ -416,8 +441,16 @@ async fn update_task(
         return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-    let task =
-        write_task_details(&mut tx, id, title, &extra, &current.notes, body.project_id).await?;
+    let task = write_task_details(
+        &mut tx,
+        id,
+        title,
+        &extra,
+        &current.notes,
+        body.project_id,
+        ticket_id,
+    )
+    .await?;
     let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
@@ -533,7 +566,7 @@ async fn update_task_details(
     extra: &Value,
     notes: &str,
 ) -> Result<TaskRow> {
-    write_task_details(conn, id, title, extra, notes, None).await
+    write_task_details(conn, id, title, extra, notes, None, None).await
 }
 
 async fn write_task_details(
@@ -543,12 +576,14 @@ async fn write_task_details(
     extra: &Value,
     notes: &str,
     project: Option<Option<Uuid>>,
+    ticket_id: Option<Option<&str>>,
 ) -> Result<TaskRow> {
     Ok(sqlx::query_as!(TaskRow,
         "UPDATE task SET title = $2, extra = $3, notes = $4, synced_at = clock_timestamp(),
-                         project_id = CASE WHEN $5 THEN $6::uuid ELSE project_id END
+                         project_id = CASE WHEN $5 THEN $6::uuid ELSE project_id END,
+                         ticket_id = CASE WHEN $7 THEN $8::text ELSE ticket_id END
          WHERE id = $1
          RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        id, title, extra, notes, project.is_some(), project.flatten(),
+        id, title, extra, notes, project.is_some(), project.flatten(), ticket_id.is_some(), ticket_id.flatten(),
     ).fetch_one(conn).await?)
 }

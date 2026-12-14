@@ -8,6 +8,7 @@ import { appRecords, describeApp } from './app-description.ts';
 import { registerContext } from './context.ts';
 
 const uuid = z.uuid();
+const ticketId = z.string().refine(text => !text.includes('\0'), 'Task ID must not contain NUL');
 const timestamp = z.iso.datetime({ offset: true });
 const pageSize = z.number().int().min(1).max(100).optional();
 const status = z.enum(['todo', 'in_progress', 'done', 'delayed', 'cancelled']);
@@ -106,13 +107,13 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ app_id, keys }) => call(api.request('GET', path(`apps/${app_id}/values`, { keys: keys.join(',') }))));
 
   server.registerTool('get_today', {
-    description: 'Read Today tasks and priorities in saved order, including project_id and links. Requires tasks:read. The current snapshot can also include due habits, focus entries and day totals with their respective grants. Meeting reads may use the selected date. Live timer status requires time:read and full sync. For past focus, use history or a report; past dates do not reconstruct board positions.',
+    description: 'Read Today tasks and priorities in saved order, including project_id, ticket_id and links. Requires tasks:read. The current snapshot can also include due habits, focus entries and day totals with their respective grants. Meeting reads may use the selected date. Live timer status requires time:read and full sync. For past focus, use history or a report; past dates do not reconstruct board positions.',
     annotations: readOnly,
     inputSchema: { workspace_id: uuid.optional(), date: z.iso.date().optional(), limit: pageSize },
   }, input => call(api.request('GET', path('today', input))));
 
   server.registerTool('get_pending', {
-    description: 'Read open priorities and Today tasks, due scheduled tasks, backlog count, and due unfinished habits if habits:read is granted. Task rows include project_id and links. Requires tasks:read. This does not move scheduled tasks.',
+    description: 'Read open priorities and Today tasks, due scheduled tasks, backlog count, and due unfinished habits if habits:read is granted. Task rows include project_id, ticket_id and links. Requires tasks:read. This does not move scheduled tasks.',
     annotations: readOnly,
     inputSchema: { workspace_id: uuid.optional(), limit: pageSize },
   }, input => call(api.request('GET', path('pending', input))));
@@ -158,13 +159,13 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, input => call(api.request('GET', path('projects', input))));
 
   server.registerTool('list_tasks', {
-    description: 'Search tasks by title or ticket key, optionally filtering by workspace, project or base status. Task rows include project_id and links; extra is unchanged. Pass both fields of next to continue. Requires tasks:read.', annotations: readOnly,
+    description: 'Search tasks by title or ticket key, optionally filtering by workspace, project or base status. Task rows include project_id, ticket_id and links; extra is unchanged. Pass both fields of next to continue. Requires tasks:read.', annotations: readOnly,
     inputSchema: { limit: pageSize, workspace_id: uuid.optional(), project_id: uuid.optional(), status: status.optional(),
       query: z.string().max(200).optional(), before_updated_at: timestamp.optional(), before_id: uuid.optional() },
   }, input => call(api.request('GET', path('tasks', input))));
 
   server.registerTool('get_task', {
-    description: 'Read one task and its latest revision (updated_at). Includes project_id and Related links as links: [{url, label}]. The original extra (including extra.links and extra.description when set) is unchanged. Requires tasks:read.', annotations: readOnly,
+    description: 'Read one task and its latest revision (updated_at). Includes project_id, ticket_id and Related links as links: [{url, label}]. The original extra (including extra.links and extra.description when set) is unchanged. Requires tasks:read.', annotations: readOnly,
     inputSchema: { task_id: uuid },
   }, ({ task_id }) => call(api.request('GET', path(`tasks/${task_id}`))));
 
@@ -173,13 +174,13 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, () => call(api.request('GET', path('task-statuses'))));
 
   server.registerTool('create_task', {
-    description: 'Create a task in the selected workspace, optionally assigning project_id from that workspace, without placing it in Today. Requires tasks:write. For “add to Today”, call move_task with to: today and verify membership with get_today. Use description for the task content (e.g. what the form should collect). Generate a UUID for id and reuse it for a retry.', annotations: write,
-    inputSchema: { id: uuid, workspace_id: uuid, title: z.string().trim().min(1).max(240), description: z.string().max(6000).optional(), project_id: uuid.optional() },
+    description: 'Create a task in the selected workspace, optionally assigning project_id from that workspace, without placing it in Today. Set optional ticket_id to the free-text Task ID (e.g. EMP-3543); use add_task_link separately for URLs. Requires tasks:write. For “add to Today”, call move_task with to: today and verify membership with get_today. Use description for the task content (e.g. what the form should collect). Generate a UUID for id and reuse it for a retry.', annotations: write,
+    inputSchema: { id: uuid, workspace_id: uuid, title: z.string().trim().min(1).max(240), description: z.string().max(6000).optional(), project_id: uuid.optional(), ticket_id: ticketId.optional() },
   }, input => call(api.request('POST', path('tasks'), input)));
 
   server.registerTool('update_task', {
-    description: 'Change title, description or project using the current revision from get_task or the latest write receipt. Omit project_id to keep it, pass a UUID from the task workspace to assign it, or null to clear it. An empty description clears it. Requires tasks:write.', annotations: write,
-    inputSchema: { task_id: uuid, expected_updated_at: timestamp, title: z.string().trim().min(1).max(240).optional(), description: z.string().max(6000).optional(), project_id: uuid.nullable().optional() },
+    description: 'Change title, description, project or the free-text Task ID (ticket_id) using the current revision from get_task or the latest write receipt. Omit project_id or ticket_id to keep it, or pass null to clear it. A project UUID must be from the task workspace. Blank Task ID or description text clears that field. Requires tasks:write.', annotations: write,
+    inputSchema: { task_id: uuid, expected_updated_at: timestamp, title: z.string().trim().min(1).max(240).optional(), description: z.string().max(6000).optional(), project_id: uuid.nullable().optional(), ticket_id: ticketId.nullable().optional() },
   }, ({ task_id, ...input }) => call(api.request('PATCH', path(`tasks/${task_id}`), input)));
 
   server.registerTool('set_task_status', {
@@ -194,7 +195,7 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/notes`), input)));
 
   server.registerTool('add_task_link', {
-    description: 'Append one HTTP(S) URL to a task’s Related links, e.g. a document, form or pull request. Never replaces existing links; does not open or fetch the URL. Label defaults to the URL. Pass the latest updated_at from get_task or a write receipt. An existing trimmed URL is a free no-op and keeps its original label. On task_changed, re-read before retrying; write-only connections always need the current revision. Requires tasks:write; only an actual append is metered.',
+    description: 'Append one HTTP(S) URL to a task’s Related links. Add the ticket URL and each pull request URL in separate calls, passing updated_at from each write receipt as expected_updated_at for the next call. Start with the latest revision from get_task or a write receipt. Never replaces existing links or changes ticket_id; does not open or fetch the URL. Label defaults to the URL. An existing trimmed URL is a free no-op and keeps its original label. On task_changed, re-read before retrying; write-only connections always need the current revision. Requires tasks:write; only an actual append is metered.',
     inputSchema: { task_id: uuid, url: z.string().trim().min(1), label: z.string().trim().optional(), expected_updated_at: timestamp },
     annotations: { ...write, idempotentHint: true },
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/links`), input)));

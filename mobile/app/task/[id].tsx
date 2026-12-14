@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { resolveTaskStatus } from '@pomodoso/types';
+import { resolveTaskStatus, taskTicketIdChange, type TaskTicketIdDraft } from '@pomodoso/types';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -23,6 +23,37 @@ import { useTasks } from '@/hooks/useTasks';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
 import { creditedStart, formatMinutes, secondsBetween } from '@/utils/time';
+
+function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: string | null) => void }) {
+  const [draft, setDraft] = useState<TaskTicketIdDraft | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  if (!saved && !draft && !adding) {
+    return (
+      <Pressable style={styles.addFieldBtn} onPress={() => setAdding(true)}>
+        <Ionicons name="add" size={14} color={colors.textTertiary} />
+        <Text style={styles.addFieldBtnText}>Add ticket ID</Text>
+      </Pressable>
+    );
+  }
+  return (
+    <TextInput
+      style={styles.ticketInput}
+      value={draft?.text ?? saved}
+      onChangeText={text => setDraft({ original: draft?.original ?? saved, text })}
+      onBlur={() => {
+        const next = taskTicketIdChange(draft, saved);
+        setDraft(null);
+        setAdding(false);
+        if (next !== undefined) onSave(next);
+      }}
+      placeholder="e.g. INT-455"
+      placeholderTextColor={colors.textTertiary}
+      autoCapitalize="characters"
+      autoCorrect={false}
+    />
+  );
+}
 
 // The extension's entry point for editing project/priority is its task
 // detail screen — mobile didn't have one (see #31's known gap), which also
@@ -48,15 +79,6 @@ export default function TaskDetailScreen() {
   useEffect(() => {
     if (task) setTitle(task.title);
   }, [task?.id, task?.title]);
-
-  const [ticketRef, setTicketRef] = useState(task?.ticketRef ?? '');
-  const [showTicketId, setShowTicketId] = useState(!!task?.ticketRef);
-  useEffect(() => {
-    if (task) {
-      setTicketRef(task.ticketRef ?? '');
-      setShowTicketId(!!task.ticketRef);
-    }
-  }, [task?.id, task?.ticketRef]);
 
   const [description, setDescription] = useState(task?.description ?? '');
   const [showDescription, setShowDescription] = useState(!!task?.description);
@@ -132,14 +154,6 @@ export default function TaskDetailScreen() {
     }
   }
 
-  function handleTicketRefBlur(): void {
-    if (!task) return;
-    const trimmed = ticketRef.trim();
-    if (trimmed !== (task.ticketRef ?? '')) {
-      updateTask(task.id, { ticketRef: trimmed || null });
-    }
-  }
-
   // Saved as typed, not trimmed: a format applied mid-edit commits too, and
   // trimming then would turn a fresh bullet's "- " into "-". Only a
   // description that is all whitespace is cleared.
@@ -203,23 +217,11 @@ export default function TaskDetailScreen() {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <TextInput style={styles.titleInput} value={title} onChangeText={setTitle} onBlur={handleTitleBlur} multiline />
 
-        {showTicketId ? (
-          <TextInput
-            style={styles.ticketInput}
-            value={ticketRef}
-            onChangeText={setTicketRef}
-            onBlur={handleTicketRefBlur}
-            placeholder="e.g. INT-455"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-        ) : (
-          <Pressable style={styles.addFieldBtn} onPress={() => setShowTicketId(true)}>
-            <Ionicons name="add" size={14} color={colors.textTertiary} />
-            <Text style={styles.addFieldBtnText}>Add ticket ID</Text>
-          </Pressable>
-        )}
+        <TaskTicketIdEditor
+          key={task.id}
+          saved={task.ticketRef ?? ''}
+          onSave={ticketRef => updateTask(task.id, { ticketRef })}
+        />
 
         {showDescription ? (
           <DescriptionEditor value={description} onChange={setDescription} onCommit={commitDescription} />

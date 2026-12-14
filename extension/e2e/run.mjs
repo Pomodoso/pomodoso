@@ -13,7 +13,8 @@
 // exists.
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 
 import { PopupClosedError, launch, openPopup, openTab, resetStorage, sleep } from './driver.mjs';
@@ -383,6 +384,84 @@ async function testCustomTaskStatus(browser) {
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 
+async function testSyncedTaskId(browser) {
+  const popup = await seedThenOpenPopup(browser, tab => seedTasks(tab, ['Synced ticket task']));
+  async function waitFor(condition) {
+    const deadline = Date.now() + 6000;
+    do {
+      if (await popup.js(condition)) return true;
+      await sleep(100);
+    } while (Date.now() < deadline);
+    return false;
+  }
+  if (!await waitFor(`document.body.innerText.includes('Synced ticket task')`)) {
+    throw new Error('Synced ticket task did not render');
+  }
+  await popup.js(`(() => {
+    const rows = [...document.querySelectorAll('[role="button"]')].filter(el => el.innerText.includes('Synced ticket task'));
+    rows.find(el => !rows.some(other => other !== el && el.contains(other)))?.click();
+  })()`);
+  const input = `document.querySelector('input[placeholder="e.g. INT-455"]')`;
+  if (!await waitFor(`document.body.innerText.includes('Task detail') && !(${input})`)) {
+    check('task ID: opens the detail without a Task ID', false);
+    await browser.send('Target.closeTarget', { targetId: popup.targetId });
+    return;
+  }
+
+  // Apply the same Dexie writes an incoming sync would make. Raw IndexedDB
+  // writes would not notify the live query in the already-open detail.
+  const dexieSource = readFileSync(createRequire(import.meta.url).resolve('dexie'), 'utf8');
+  await popup.js(`${dexieSource}\n;void 0`);
+  await popup.js(`(async () => {
+    const db = new Dexie('pomodoso');
+    await db.open();
+    const table = db.table('tasks');
+    const { id } = (await table.toArray()).find(t => t.title === 'Synced ticket task');
+    window.readTicket = async () => {
+      const { ticketId, updatedAt } = await table.get(id);
+      return JSON.stringify({ ticketId, updatedAt });
+    };
+    window.pullTicket = async (ticketId, withTimeLog = false) => {
+      const updatedAt = new Date().toISOString();
+      const timeLogs = [{ id: crypto.randomUUID(), startedAt: updatedAt, durationSeconds: 60, mode: 'stopwatch' }];
+      await table.update(id, { ticketId, updatedAt, syncedAt: updatedAt, ...(withTimeLog ? { timeLogs } : {}) });
+      return window.readTicket();
+    };
+  })()`);
+  const assigned = await popup.js(`pullTicket('EMP-3543')`);
+  check('task ID: assignment appears in the already-open detail',
+    await waitFor(`${input}?.value === 'EMP-3543'`));
+  await popup.js(`(() => { const field = ${input}; field?.focus(); field?.blur(); })()`);
+  check('task ID: focus/blur does not rewrite the synced assignment',
+    await popup.settled(`readTicket()`) === assigned);
+
+  await popup.js(`${input}?.focus()`);
+  const cleared = await popup.js(`pullTicket(null)`);
+  check('task ID: clearing removes the field without closing the detail',
+    await waitFor(`!(${input}) && document.body.innerText.includes('Add task ID')`));
+  await popup.clickButton('/Add task ID/i');
+  if (!await waitFor(`${input}?.value === ''`)) throw new Error('Blank Task ID input did not render');
+  await popup.js(`(() => { const field = ${input}; field.focus(); field.blur(); })()`);
+  check('task ID: focus/blur does not write after a synced clear',
+    await popup.settled(`readTicket()`) === cleared);
+
+  await popup.js(`pullTicket('EMP-3544')`);
+  if (!await waitFor(`${input}?.value === 'EMP-3544'`)) throw new Error('Draft starting value did not render');
+  await popup.js(`(() => { const field = ${input}; field.focus(); field.select(); })()`);
+  await popup.call('Input.insertText', { text: ' LOCAL-42 ' });
+  if (!await waitFor(`${input}?.value === ' LOCAL-42 '`)) throw new Error('Local Task ID draft did not render');
+  // Session history appears from the same live row, proving the detail has
+  // rendered the pull before we check that it kept the draft.
+  await popup.js(`pullTicket('EMP-3545', true)`);
+  if (!await waitFor(`/session history/i.test(document.body.innerText)`)) throw new Error('Draft sync did not render');
+  check('task ID: another sync does not replace a genuine draft',
+    await popup.settled(`${input}?.value`) === ' LOCAL-42 ');
+  await popup.js(`${input}.blur()`);
+  check('task ID: blur commits the genuine draft',
+    await waitFor(`readTicket().then(row => JSON.parse(row).ticketId === 'LOCAL-42')`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
 /**
  * A run completed by history alone records its completion and awards the medal.
  *
@@ -630,6 +709,7 @@ async function run(test, browser) {
 
 const browser = await launch(EXTENSION_DIR);
 try {
+  await run(testSyncedTaskId, browser);
   await run(testReorder, browser);
   await run(testChallengeDecision, browser);
   await run(testChallengeDecisionFromRow, browser);

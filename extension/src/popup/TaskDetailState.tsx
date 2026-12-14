@@ -6,7 +6,7 @@ import type { SelectedTask, TaskStatus, Project, TaskLink, TimeLogEntry, NoteEnt
 import { db, localDate, type RecurrenceRule, type TaskRow } from '../db';
 import { formatRecurrenceLabel } from '../recurrence';
 import type { RecurrenceFreq } from '@pomodoso/types';
-import { applyFormat, projectArchived, resolveTaskStatus, taskScheduleLabel, taskSchedulePresets, taskStatusOptions, type FormatKind } from '@pomodoso/types';
+import { applyFormat, projectArchived, resolveTaskStatus, taskScheduleLabel, taskSchedulePresets, taskStatusOptions, taskTicketIdChange, type FormatKind, type TaskTicketIdDraft } from '@pomodoso/types';
 import { useTaskStatusConfig } from './useTaskStatusConfig';
 import { LinkedApps } from './apps/LinkedApps';
 
@@ -91,7 +91,10 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
 
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? '');
-  const [ticketId, setTicketId] = useState(task.ticketId ?? '');
+  const savedTicketId = task.ticketId ?? '';
+  const [ticketDraft, setTicketDraft] = useState<TaskTicketIdDraft | null>(null);
+  const [addingTicketId, setAddingTicketId] = useState(false);
+  const ticketId = ticketDraft?.text ?? savedTicketId;
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [statusId, setStatusId] = useState<string | null>(task.statusId ?? null);
   const statusConfig = useTaskStatusConfig();
@@ -120,7 +123,6 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
   const [editLinkUrl, setEditLinkUrl] = useState('');
   const [editLinkLabel, setEditLinkLabel] = useState('');
   const [editLinkUrlError, setEditLinkUrlError] = useState('');
-  const [showTicketId, setShowTicketId] = useState((task.ticketId ?? '').length > 0);
   const [showDescription, setShowDescription] = useState((task.description ?? '').length > 0);
   const [showRecurrenceEditor, setShowRecurrenceEditor] = useState(false);
   const today = localDate(timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -298,15 +300,20 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
 
       {/* Task ID */}
       <div style={{ padding: '12px 14px 0' }}>
-        {!showTicketId ? (
-          <AddFieldButton label="Add task ID" onClick={() => setShowTicketId(true)} />
+        {!savedTicketId && !ticketDraft && !addingTicketId ? (
+          <AddFieldButton label="Add task ID" onClick={() => setAddingTicketId(true)} />
         ) : (
           <>
             <FieldLabel>Task ID</FieldLabel>
             <input
               value={ticketId}
-              onChange={e => setTicketId(e.target.value)}
-              onBlur={() => onUpdateTask?.({ ticketId: ticketId.trim() || null })}
+              onChange={e => setTicketDraft({ original: ticketDraft?.original ?? savedTicketId, text: e.target.value })}
+              onBlur={() => {
+                const next = taskTicketIdChange(ticketDraft, savedTicketId);
+                setTicketDraft(null);
+                setAddingTicketId(false);
+                if (next !== undefined) onUpdateTask?.({ ticketId: next });
+              }}
               placeholder="e.g. INT-455"
               style={{ ...inputBase, fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--color-info)' }}
             />
