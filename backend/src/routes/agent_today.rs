@@ -94,7 +94,7 @@ async fn overview(
             GROUP BY o.workspace_id, ranked.id
         ), task_view AS MATERIALIZED (
             SELECT t.id, t.workspace_id, t.title, t.status, t.extra ->> 'statusId' AS status_id, t.project_id,
-                   t.parent_id, t.updated_at, t.completed_at, p.priority_pos, p.today_pos,
+                   t.ticket_id, t.parent_id, t.updated_at, t.completed_at, p.priority_pos, p.today_pos,
                    CASE WHEN jsonb_typeof(t.extra -> 'links') = 'array' THEN t.extra -> 'links' ELSE '[]'::jsonb END AS links,
                    COALESCE(t.extra -> 'recurrence' <> 'null'::jsonb, false) AS recurring,
                    COALESCE((t.extra -> 'completedDates') ? $3, false)
@@ -118,7 +118,7 @@ async fn overview(
         ), lists AS (
             SELECT bucket, jsonb_agg(jsonb_build_object(
                 'id', id, 'workspace_id', workspace_id, 'title', title, 'status', status, 'status_id', status_id,
-                'project_id', project_id, 'links', links, 'parent_id', parent_id, 'updated_at', updated_at,
+                'project_id', project_id, 'ticket_id', ticket_id, 'links', links, 'parent_id', parent_id, 'updated_at', updated_at,
                 'scheduled_for', scheduled_for, 'resolved_on_date', resolved, 'recurring', recurring
             ) ORDER BY rn) FILTER (WHERE rn <= $6) AS items, count(*) AS total
             FROM ranked GROUP BY bucket

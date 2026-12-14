@@ -32,7 +32,7 @@ pub(super) async fn check_task_links(
     let legacy_url = " mailto:intake@example.com ";
     let original = json!({
         "table": "task", "id": task, "updated_at": Utc::now() - chrono::Duration::minutes(1),
-        "data": {"workspace_id": ws, "title": "Review intake form", "notes": "Legacy context", "extra": {
+        "data": {"workspace_id": ws, "title": "Review intake form", "ticket_id": "Old reference", "notes": "Legacy context", "extra": {
             "links": [{"url": "https://example.com/doc", "label": "Document"}, {"url": legacy_url, "label": "Email"}],
             "noteEntries": [{"id": Uuid::new_v4(), "content": "Waiting for approval", "createdAt": Utc::now()}],
             "description": "Check required fields", "unknownClientField": {"preserve": true}
@@ -77,8 +77,8 @@ pub(super) async fn check_task_links(
         .add_header("authorization", write)
         .await
         .assert_status(StatusCode::FORBIDDEN);
-    let url = "https://example.com/forms/intake?draft=1#fields";
-    let input = json!({"url":format!(" {url} "),"label":" Intake form ","expected_updated_at":before["updated_at"]});
+    let url = "https://example.com/tickets/EMP-3543";
+    let input = json!({"url":format!(" {url} "),"label":" Ticket ","expected_updated_at":before["updated_at"]});
     let add = |token: &str, body: &Value| {
         server
             .post(&links)
@@ -176,10 +176,26 @@ pub(super) async fn check_task_links(
         json!({"id":task,"updated_at":appended["updated_at"],"usage":appended["usage"]})
     );
 
+    let second_pr = "https://example.org/repo/pull/43";
+    let appended = {
+        let response = add(
+            write,
+            &json!({"url":second_pr,"expected_updated_at":appended["updated_at"]}),
+        )
+        .await;
+        response.assert_status(StatusCode::CREATED);
+        response.json::<Value>()
+    };
     let after_append = get().await.json::<Value>();
+    assert_eq!(after_append["ticket_id"], "Old reference");
     assert_eq!(
-        after_append["links"][2],
-        json!({"url":url,"label":"Intake form"})
+        after_append["links"],
+        json!([
+            original["data"]["extra"]["links"][0], original["data"]["extra"]["links"][1],
+            {"url":url,"label":"Ticket"},
+            {"url":other_link["url"],"label":other_link["url"]},
+            {"url":second_pr,"label":second_pr}
+        ])
     );
     let stale = json!({"url":url,"expected_updated_at":written["updated_at"]});
     for token in [both, write] {
@@ -242,7 +258,55 @@ pub(super) async fn check_task_links(
         json!({"id":task,"updated_at":legacy_removed["updated_at"],"usage":legacy_removed["usage"]})
     );
 
-    // Replaying the older device snapshot cannot undo the link edits (row-level LWW).
+    let edit = |token: &str, body: Value| {
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&body)
+    };
+    let assignment =
+        json!({"ticket_id":"  EMP-3543  ","expected_updated_at":legacy_removed["updated_at"]});
+    edit(read, assignment.clone())
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    edit(
+        both,
+        json!({"ticket_id":"invalid\0text","expected_updated_at":legacy_removed["updated_at"]}),
+    )
+    .await
+    .assert_status(StatusCode::BAD_REQUEST);
+    let changed = edit(write, assignment.clone()).await;
+    changed.assert_status_ok();
+    let changed = changed.json::<Value>();
+    assert_eq!(
+        changed,
+        json!({"id":task,"updated_at":changed["updated_at"],"usage":changed["usage"]})
+    );
+    assert_eq!(
+        changed["usage"]["used"].as_i64().unwrap(),
+        legacy_removed["usage"]["used"].as_i64().unwrap() + 1
+    );
+    let retry = edit(both, assignment.clone()).await;
+    retry.assert_status_ok();
+    assert_eq!(retry.json::<Value>()["updated_at"], changed["updated_at"]);
+    edit(write, assignment)
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    edit(
+        both,
+        json!({"ticket_id":null,"expected_updated_at":legacy_removed["updated_at"]}),
+    )
+    .await
+    .assert_status(StatusCode::CONFLICT);
+
+    let usage: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(json!(usage), changed["usage"]["used"]);
+
+    // Replaying the older snapshot cannot undo the ticket or link edits (row-level LWW).
     push(json!({"entities":[original]}))
         .await
         .assert_status_ok();
@@ -250,10 +314,11 @@ pub(super) async fn check_task_links(
     let expected_links = expected["links"].as_array_mut().unwrap();
     expected_links.remove(1);
     expected_links.push(json!({"url":other_link["url"],"label":other_link["url"]}));
+    expected_links.push(json!({"url":second_pr,"label":second_pr}));
     let saved = get().await.json::<Value>();
     assert_eq!(saved["extra"], expected);
     assert_eq!(saved["notes"], original["data"]["notes"]);
-    assert_eq!(saved["updated_at"], legacy_removed["updated_at"]);
+    assert_eq!(saved["updated_at"], changed["updated_at"]);
     assert_eq!(saved["links"], expected["links"]);
     let project = check_task_project(
         server,
@@ -267,9 +332,10 @@ pub(super) async fn check_task_links(
     .await;
     let saved = get().await.json::<Value>();
     assert_eq!(saved["project_id"], json!(project));
+    assert_eq!(saved["ticket_id"], "EMP-3543"); // Other edits omitted ticket_id.
     let listed = server
         .get(&format!(
-            "/agent/v1/tasks?workspace_id={ws}&project_id={project}"
+            "/agent/v1/tasks?workspace_id={ws}&project_id={project}&query=emp-3543"
         ))
         .add_header("authorization", read)
         .await;
@@ -288,6 +354,7 @@ pub(super) async fn check_task_links(
         let row = &response.json::<Value>()["task_view"]["tasks"][0];
         assert_eq!(row["id"], json!(task));
         assert_eq!(row["project_id"], saved["project_id"]);
+        assert_eq!(row["ticket_id"], "EMP-3543");
         assert_eq!(row["links"], saved["links"]);
         server
             .get(&path)
@@ -310,6 +377,40 @@ pub(super) async fn check_task_links(
         .unwrap();
     assert_eq!(synced["data"]["extra"], expected);
     assert_eq!(synced["data"]["project_id"], json!(project));
+    assert_eq!(synced["data"]["ticket_id"], "EMP-3543");
+
+    let before_clear = get().await.json::<Value>();
+    let cleared = edit(
+        both,
+        json!({"ticket_id":null,"expected_updated_at":before_clear["updated_at"]}),
+    )
+    .await;
+    cleared.assert_status_ok();
+    let cleared = cleared.json::<Value>();
+    assert_eq!(cleared["ticket_id"], Value::Null);
+    assert_eq!(cleared["extra"], expected);
+    let blank = edit(
+        write,
+        json!({"ticket_id":"  \t ","expected_updated_at":cleared["updated_at"]}),
+    )
+    .await;
+    blank.assert_status_ok();
+    blank.assert_json(&json!({"id":task,"updated_at":cleared["updated_at"]}));
+    let cursor = pull["server_time"].as_str().unwrap().replace('+', "%2B");
+    let pull = server
+        .get(&format!("/sync/pull?since={cursor}"))
+        .add_header("authorization", human)
+        .add_header("x-pomodoso-sync-epoch", &epoch)
+        .await;
+    pull.assert_status_ok();
+    let pull = pull.json::<Value>();
+    let synced = pull["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["table"] == "task" && e["id"] == json!(task))
+        .unwrap();
+    assert_eq!(synced["data"].get("ticket_id"), Some(&Value::Null));
 }
 
 async fn check_task_project(
@@ -382,7 +483,7 @@ async fn check_task_project(
         }
     }
     let created_id = Uuid::new_v4();
-    let create_body = json!({"id":created_id,"workspace_id":ws,"title":"Assigned at creation","project_id":create_project});
+    let create_body = json!({"id":created_id,"workspace_id":ws,"title":"Assigned at creation","project_id":create_project,"ticket_id":"  External reference / 42  "});
     let created = create(write, create_body.clone()).await;
     created.assert_status(StatusCode::CREATED);
     let created = created.json::<Value>();
@@ -390,20 +491,22 @@ async fn check_task_project(
         created,
         json!({"id":created_id,"updated_at":created["updated_at"],"usage":created["usage"]})
     );
-    assert_eq!(
-        server
-            .get(&format!("/agent/v1/tasks/{created_id}"))
-            .add_header("authorization", read)
-            .await
-            .json::<Value>()["project_id"],
-        json!(create_project)
-    );
+    let created_task = server
+        .get(&format!("/agent/v1/tasks/{created_id}"))
+        .add_header("authorization", read)
+        .await
+        .json::<Value>();
+    assert_eq!(created_task["project_id"], json!(create_project));
+    assert_eq!(created_task["ticket_id"], "External reference / 42");
+    assert_eq!(created_task["extra"], json!({}));
     sqlx::query("UPDATE project SET deleted_at = clock_timestamp() WHERE id = $1")
         .bind(create_project)
         .execute(pool)
         .await
         .unwrap();
-    let replay = create(write, create_body.clone()).await;
+    let mut replay_body = create_body.clone();
+    replay_body["ticket_id"] = json!("A different ticket");
+    let replay = create(write, replay_body).await;
     replay.assert_status_ok();
     replay.assert_json(&json!({"id":created_id,"updated_at":created["updated_at"]}));
     let usage: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
@@ -438,7 +541,9 @@ async fn check_task_project(
     denied.assert_json(&json!({"error":"task_changed"}));
     let replay = create(both, create_body.clone()).await;
     replay.assert_status_ok();
-    assert_eq!(replay.json::<Value>()["title"], "Edited after creation");
+    let replay = replay.json::<Value>();
+    assert_eq!(replay["title"], "Edited after creation");
+    assert_eq!(replay["ticket_id"], "External reference / 42");
     sqlx::query("UPDATE task SET deleted_at = clock_timestamp() WHERE id = $1")
         .bind(created_id)
         .execute(pool)
