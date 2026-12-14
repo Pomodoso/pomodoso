@@ -34,7 +34,10 @@ pub(super) fn router() -> Router<AppState> {
             get(get_task).patch(update_task).delete(delete::delete_task),
         )
         .route("/agent/v1/tasks/{id}/notes", post(append_note))
-        .route("/agent/v1/tasks/{id}/links", post(links::append_link))
+        .route(
+            "/agent/v1/tasks/{id}/links",
+            post(links::append_link).delete(links::remove_link),
+        )
         .route("/agent/v1/tasks/{id}/status", post(status::set_status))
         .route("/agent/v1/tasks/{id}/placement", post(placement::move_task))
         .route(
@@ -58,6 +61,16 @@ struct TaskRow {
     extra: Value,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+}
+
+impl TaskRow {
+    fn with_links(&self) -> Value {
+        let mut payload = json!(self);
+        payload["links"] = self.extra["links"]
+            .as_array()
+            .map_or_else(|| json!([]), |links| json!(links));
+        payload
+    }
 }
 
 /// Writes never grant a task read. The receipt is enough to address the task
@@ -166,6 +179,7 @@ async fn list(
             "before_id": row.id,
         })
     });
+    let tasks: Vec<_> = tasks.iter().map(TaskRow::with_links).collect();
     tx.commit().await?;
     Ok((
         [(CACHE_CONTROL, "no-store")],
@@ -181,6 +195,7 @@ struct CreateTask {
     workspace_id: Uuid,
     title: String,
     description: Option<String>,
+    project_id: Option<Uuid>,
 }
 
 async fn create(
@@ -213,13 +228,14 @@ async fn create(
     .await?
     .ok_or(AppError::NotFound)?;
     let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
+    validate_project(&mut tx, workspace, body.project_id).await?;
     let inserted = sqlx::query_as!(TaskRow,
         "WITH stamp AS (SELECT clock_timestamp() AS ts)
-         INSERT INTO task (id, workspace_id, title, extra, created_at, updated_at, synced_at)
-         SELECT $1, $2, $3, $4, ts, ts, ts FROM stamp
+         INSERT INTO task (id, workspace_id, title, extra, project_id, created_at, updated_at, synced_at)
+         SELECT $1, $2, $3, $4, $5, ts, ts, ts FROM stamp
          ON CONFLICT (id) DO NOTHING
          RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        body.id, workspace, title, extra,
+        body.id, workspace, title, extra, body.project_id,
     ).fetch_optional(&mut *tx).await?;
     let (status, task) = match inserted {
         Some(task) => {
@@ -251,6 +267,25 @@ async fn create(
     let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((status, [(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
+}
+
+async fn validate_project(
+    conn: &mut PgConnection,
+    workspace: Uuid,
+    project: Option<Uuid>,
+) -> Result<()> {
+    if let Some(id) = project {
+        // Only a live project in the already-authorized workspace can be assigned.
+        // Hold the row against concurrent workspace changes or soft deletion.
+        sqlx::query_scalar!(
+            "SELECT id FROM project WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR SHARE",
+            id, workspace,
+        )
+        .fetch_optional(conn)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    }
+    Ok(())
 }
 
 fn task_title(title: &str) -> Result<&str> {
@@ -293,7 +328,7 @@ async fn get_task(
     .await?
     .ok_or(AppError::NotFound)?;
     tx.commit().await?;
-    Ok(([(CACHE_CONTROL, "no-store")], Json(task)).into_response())
+    Ok(([(CACHE_CONTROL, "no-store")], Json(task.with_links())).into_response())
 }
 
 #[derive(Deserialize)]
@@ -303,6 +338,15 @@ struct EditTask {
     title: Option<String>,
     // Omit to keep the current value; an empty string clears it.
     description: Option<String>,
+    // Omission keeps the current project; an explicit null clears it.
+    #[serde(default, deserialize_with = "present_project")]
+    project_id: Option<Option<Uuid>>,
+}
+
+fn present_project<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
 }
 
 async fn update_task(
@@ -311,9 +355,9 @@ async fn update_task(
     Path(id): Path<Uuid>,
     Json(body): Json<EditTask>,
 ) -> Result<Response> {
-    if body.title.is_none() && body.description.is_none() {
+    if body.title.is_none() && body.description.is_none() && body.project_id.is_none() {
         return Err(AppError::BadRequest(
-            "specify a title or description to edit".into(),
+            "specify a title, description or project_id to edit".into(),
         ));
     }
     let title = body.title.as_deref().map(task_title).transpose()?;
@@ -341,15 +385,24 @@ async fn update_task(
         }
     }
     let title = title.unwrap_or(&current.title);
+    let project = body.project_id.unwrap_or(current.project_id);
     // A grant with read access may retry a no-op with the old revision.
-    if title == current.title && extra == current.extra {
+    let unchanged =
+        title == current.title && extra == current.extra && project == current.project_id;
+    if !unchanged {
+        require_write_revision(body.expected_updated_at, current.updated_at)?;
+    }
+    if let Some(project) = body.project_id {
+        validate_project(&mut tx, current.workspace_id, project).await?;
+    }
+    if unchanged {
         let payload = task_write_payload(can_read, current);
         tx.commit().await?;
         return Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response());
     }
-    require_write_revision(body.expected_updated_at, current.updated_at)?;
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-    let task = update_task_details(&mut tx, id, title, &extra, &current.notes).await?;
+    let task =
+        write_task_details(&mut tx, id, title, &extra, &current.notes, body.project_id).await?;
     let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
@@ -465,10 +518,22 @@ async fn update_task_details(
     extra: &Value,
     notes: &str,
 ) -> Result<TaskRow> {
+    write_task_details(conn, id, title, extra, notes, None).await
+}
+
+async fn write_task_details(
+    conn: &mut PgConnection,
+    id: Uuid,
+    title: &str,
+    extra: &Value,
+    notes: &str,
+    project: Option<Option<Uuid>>,
+) -> Result<TaskRow> {
     Ok(sqlx::query_as!(TaskRow,
-        "UPDATE task SET title = $2, extra = $3, notes = $4, synced_at = clock_timestamp()
+        "UPDATE task SET title = $2, extra = $3, notes = $4, synced_at = clock_timestamp(),
+                         project_id = CASE WHEN $5 THEN $6::uuid ELSE project_id END
          WHERE id = $1
          RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        id, title, extra, notes,
+        id, title, extra, notes, project.is_some(), project.flatten(),
     ).fetch_one(conn).await?)
 }

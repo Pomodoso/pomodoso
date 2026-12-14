@@ -25,6 +25,13 @@ pub(super) struct AddTaskLink {
     expected_updated_at: DateTime<Utc>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RemoveTaskLink {
+    url: String,
+    expected_updated_at: DateTime<Utc>,
+}
+
 fn link_url(raw: &str) -> Result<&str> {
     let url = raw.trim();
     let invalid = || {
@@ -54,37 +61,77 @@ pub(super) async fn append_link(
     Path(id): Path<Uuid>,
     Json(body): Json<AddTaskLink>,
 ) -> Result<Response> {
-    let (mut tx, features) = agent_tools::begin(&state, &agent, "tasks:write").await?;
-    let url = link_url(&body.url)?;
-    let label = body
-        .label
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(url);
-    if label.contains('\0') {
+    change_link(
+        &state,
+        &agent,
+        id,
+        &body.url,
+        Some(body.label.as_deref()),
+        body.expected_updated_at,
+    )
+    .await
+}
+
+pub(super) async fn remove_link(
+    State(state): State<AppState>,
+    agent: AgentAuth,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RemoveTaskLink>,
+) -> Result<Response> {
+    change_link(
+        &state,
+        &agent,
+        id,
+        &body.url,
+        None,
+        body.expected_updated_at,
+    )
+    .await
+}
+
+async fn change_link(
+    state: &AppState,
+    agent: &AgentAuth,
+    id: Uuid,
+    raw_url: &str,
+    // Outer Some appends, inner None uses the URL as the label.
+    append: Option<Option<&str>>,
+    expected: DateTime<Utc>,
+) -> Result<Response> {
+    let (mut tx, features) = agent_tools::begin(state, agent, "tasks:write").await?;
+    let url = link_url(raw_url)?;
+    let label = append.map(|label| {
+        label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(url)
+    });
+    if label.is_some_and(|s| s.contains('\0')) {
         return Err(AppError::BadRequest(
             "link label must not contain NUL".into(),
         ));
     }
     let task = lock_task(&mut tx, agent.user_id, id).await?;
-    let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
-    // Like other task writes, only a read-authorized grant may use a stale
-    // revision to recognize an already-applied no-op and get a newer receipt.
+    let can_read = agent_tools::optional_scope(&mut tx, agent, "tasks:read").await?;
+    // Only read-authorized grants can recognize an already-applied no-op
+    // with an old revision and get a newer receipt.
     if !can_read {
-        require_write_revision(body.expected_updated_at, task.updated_at)?;
+        require_write_revision(expected, task.updated_at)?;
     }
-    let existing = task.extra["links"]
+    let matches_url = |link: &Value| link["url"].as_str() == Some(url);
+    let saved = &task.extra["links"];
+    let exists = saved
         .as_array()
-        .and_then(|links| links.iter().find(|link| link["url"].as_str() == Some(url)));
-    if existing.is_some_and(|link| link["label"].as_str() == Some(label)) {
+        .is_some_and(|links| links.iter().any(matches_url));
+    let unchanged = match label {
+        Some(_) => exists,
+        None => !exists && task.extra.is_object() && (saved.is_array() || saved.is_null()),
+    };
+    if unchanged {
         tx.commit().await?;
         return Ok(receipt(StatusCode::OK, id, task.updated_at));
     }
-    require_write_revision(body.expected_updated_at, task.updated_at)?;
-    if existing.is_some() {
-        return Err(AppError::Conflict("task_link_url_already_used".into()));
-    }
+    require_write_revision(expected, task.updated_at)?;
 
     let mut extra = task.extra;
     let fields = extra
@@ -97,11 +144,17 @@ pub(super) async fn append_link(
     let links = links
         .as_array_mut()
         .ok_or_else(|| AppError::Conflict("task links are not editable".into()))?;
-    links.push(json!({"url": url, "label": label}));
+    let status = if let Some(label) = label {
+        links.push(json!({"url": url, "label": label}));
+        StatusCode::CREATED
+    } else {
+        links.retain(|link| !matches_url(link));
+        StatusCode::OK
+    };
     agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
     let updated = update_task_details(&mut tx, id, &task.title, &extra, &task.notes).await?;
     tx.commit().await?;
-    Ok(receipt(StatusCode::CREATED, id, updated.updated_at))
+    Ok(receipt(status, id, updated.updated_at))
 }
 
 fn receipt(status: StatusCode, id: Uuid, updated_at: DateTime<Utc>) -> Response {

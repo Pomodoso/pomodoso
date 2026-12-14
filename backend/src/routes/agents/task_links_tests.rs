@@ -84,14 +84,35 @@ pub(super) async fn check_task_links(
             .add_header("authorization", token)
             .json(body)
     };
-    let denied = add(read, &input).await;
-    denied.assert_status(StatusCode::FORBIDDEN);
-    denied.assert_json(&json!({"error":"insufficient_scope","required_scope":"tasks:write"}));
-    for inaccessible in [foreign_task, Uuid::new_v4()] {
+    let remove = |token: &str, body: &Value| {
         server
-            .post(&format!("/agent/v1/tasks/{inaccessible}/links"))
+            .delete(&links)
+            .add_header("authorization", token)
+            .json(body)
+    };
+    for denied in [
+        add(read, &input).await,
+        remove(
+            read,
+            &json!({"url": url, "expected_updated_at": before["updated_at"]}),
+        )
+        .await,
+    ] {
+        denied.assert_status(StatusCode::FORBIDDEN);
+        denied.assert_json(&json!({"error":"insufficient_scope","required_scope":"tasks:write"}));
+    }
+    for inaccessible in [foreign_task, Uuid::new_v4()] {
+        let path = format!("/agent/v1/tasks/{inaccessible}/links");
+        server
+            .post(&path)
             .add_header("authorization", both)
             .json(&input)
+            .await
+            .assert_status_not_found();
+        server
+            .delete(&path)
+            .add_header("authorization", both)
+            .json(&json!({"url": url, "expected_updated_at": before["updated_at"]}))
             .await
             .assert_status_not_found();
     }
@@ -107,10 +128,17 @@ pub(super) async fn check_task_links(
         let mut bad = input.clone();
         bad["url"] = json!(invalid);
         add(both, &bad).await.assert_status(StatusCode::BAD_REQUEST);
+        bad.as_object_mut().unwrap().remove("label");
+        remove(both, &bad)
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
     }
-    add(both, &json!({"url":url}))
-        .await
-        .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    for missing in [
+        add(both, &json!({"url":url})).await,
+        remove(both, &json!({"url":url})).await,
+    ] {
+        missing.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let other_link =
         json!({"url":"http://example.org/repo/pull/42","expected_updated_at":before["updated_at"]});
     let (a, b) = tokio::join!(add(both, &input), add(both, &input));
@@ -129,13 +157,13 @@ pub(super) async fn check_task_links(
         result.assert_status(StatusCode::CONFLICT);
         result.assert_json(&json!({"error":"task_changed"}));
     }
-    let rename = add(
+    let duplicate = add(
         both,
-        &json!({"url":url,"label":"New label","expected_updated_at":written["updated_at"]}),
+        &json!({"url":url,"label":"New label","expected_updated_at":before["updated_at"]}),
     )
     .await;
-    rename.assert_status(StatusCode::CONFLICT);
-    rename.assert_json(&json!({"error":"task_link_url_already_used"}));
+    duplicate.assert_status_ok();
+    duplicate.assert_json(&json!({"id":task,"updated_at":written["updated_at"]}));
     let mut other_link = other_link;
     other_link["expected_updated_at"] = written["updated_at"].clone();
     let appended = add(write, &other_link).await;
@@ -150,19 +178,101 @@ pub(super) async fn check_task_links(
         json!({"id":task,"updated_at":appended["updated_at"],"usage":appended["usage"]})
     );
 
-    // Replaying the older device snapshot cannot undo either append (row-level LWW).
+    let after_append = get().await.json::<Value>();
+    assert_eq!(
+        after_append["links"][1],
+        json!({"url":url,"label":"Intake form"})
+    );
+    let stale = json!({"url":format!(" {url} "),"expected_updated_at":written["updated_at"]});
+    for token in [both, write] {
+        let rejected = remove(token, &stale).await;
+        rejected.assert_status(StatusCode::CONFLICT);
+        rejected.assert_json(&json!({"error":"task_changed"}));
+    }
+    let removed = remove(
+        write,
+        &json!({"url":format!(" {url} "),"expected_updated_at":appended["updated_at"]}),
+    )
+    .await;
+    removed.assert_status_ok();
+    let removed = removed.json::<Value>();
+    assert_eq!(
+        removed,
+        json!({"id":task,"updated_at":removed["updated_at"],"usage":removed["usage"]})
+    );
+    assert_eq!(
+        removed["usage"]["used"].as_i64().unwrap(),
+        appended["usage"]["used"].as_i64().unwrap() + 1
+    );
+    assert_ne!(removed["updated_at"], appended["updated_at"]);
+    let retry = remove(both, &stale).await;
+    retry.assert_status_ok();
+    retry.assert_json(&json!({"id":task,"updated_at":removed["updated_at"]}));
+    remove(write, &stale)
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    let retry = remove(
+        write,
+        &json!({"url":url,"expected_updated_at":removed["updated_at"]}),
+    )
+    .await;
+    retry.assert_status_ok();
+    retry.assert_json(&json!({"id":task,"updated_at":removed["updated_at"]}));
+
+    // Replaying the older device snapshot cannot undo the link edits (row-level LWW).
     push(json!({"entities":[original]}))
         .await
         .assert_status_ok();
     let mut expected = original["data"]["extra"].clone();
-    expected["links"].as_array_mut().unwrap().extend([
-        json!({"url":url,"label":"Intake form"}),
-        json!({"url":other_link["url"],"label":other_link["url"]}),
-    ]);
+    expected["links"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"url":other_link["url"],"label":other_link["url"]}));
     let saved = get().await.json::<Value>();
     assert_eq!(saved["extra"], expected);
     assert_eq!(saved["notes"], original["data"]["notes"]);
-    assert_eq!(saved["updated_at"], appended["updated_at"]);
+    assert_eq!(saved["updated_at"], removed["updated_at"]);
+    assert_eq!(saved["links"], expected["links"]);
+    let project = check_task_project(
+        server,
+        pool,
+        user,
+        ws,
+        task,
+        foreign_task,
+        [both, read, write],
+    )
+    .await;
+    let saved = get().await.json::<Value>();
+    assert_eq!(saved["project_id"], json!(project));
+    let listed = server
+        .get(&format!(
+            "/agent/v1/tasks?workspace_id={ws}&project_id={project}"
+        ))
+        .add_header("authorization", read)
+        .await;
+    listed.assert_status_ok();
+    assert_eq!(listed.json::<Value>()["tasks"], json!([saved]));
+    server
+        .post(&format!("{path}/placement"))
+        .add_header("authorization", both)
+        .json(&json!({"to":"today"}))
+        .await
+        .assert_status_ok();
+    for view in ["today", "pending"] {
+        let path = format!("/agent/v1/{view}?workspace_id={ws}");
+        let response = server.get(&path).add_header("authorization", read).await;
+        response.assert_status_ok();
+        let row = &response.json::<Value>()["task_view"]["tasks"][0];
+        assert_eq!(row["id"], json!(task));
+        assert_eq!(row["project_id"], saved["project_id"]);
+        assert_eq!(row["links"], saved["links"]);
+        server
+            .get(&path)
+            .add_header("authorization", write)
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+    }
     let pull = server
         .get(&format!("/sync/pull?since={cursor}"))
         .add_header("authorization", human)
@@ -177,4 +287,142 @@ pub(super) async fn check_task_links(
         .find(|e| e["table"] == "task" && e["id"] == json!(task))
         .unwrap();
     assert_eq!(synced["data"]["extra"], expected);
+    assert_eq!(synced["data"]["project_id"], json!(project));
+}
+
+async fn check_task_project(
+    server: &TestServer,
+    pool: &sqlx::PgPool,
+    user: Uuid,
+    ws: Uuid,
+    task: Uuid,
+    foreign_task: Uuid,
+    [both, read, write]: [&str; 3],
+) -> Uuid {
+    let path = format!("/agent/v1/tasks/{task}");
+    let create = |token: &str, body: Value| {
+        server
+            .post("/agent/v1/tasks")
+            .add_header("authorization", token)
+            .json(&body)
+    };
+    let edit = |token: &str, body: Value| {
+        server
+            .patch(&path)
+            .add_header("authorization", token)
+            .json(&body)
+    };
+    let foreign_ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM task WHERE id = $1")
+        .bind(foreign_task)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let owned_other_ws = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO workspace (id, owner_id, name) VALUES ($1,$2,'Other owned workspace')",
+    )
+    .bind(owned_other_ws)
+    .bind(user)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO workspace_member (workspace_id, user_id) VALUES ($1,$2)")
+        .bind(owned_other_ws)
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+    let [project, create_project, deleted, foreign, wrong_workspace] =
+        std::array::from_fn(|_| Uuid::new_v4());
+    for (id, workspace) in [
+        (project, ws),
+        (create_project, ws),
+        (deleted, ws),
+        (foreign, foreign_ws),
+        (wrong_workspace, owned_other_ws),
+    ] {
+        sqlx::query("INSERT INTO project (id, workspace_id, name, deleted_at) VALUES ($1,$2,'Project fixture', CASE WHEN $1 = $3 THEN now() END)")
+            .bind(id).bind(workspace).bind(deleted).execute(pool).await.unwrap();
+    }
+    let before = server
+        .get(&path)
+        .add_header("authorization", read)
+        .await
+        .json::<Value>();
+    let revision = &before["updated_at"];
+    let mut not_found = None;
+    for id in [Uuid::new_v4(), foreign, wrong_workspace, deleted] {
+        for response in [create(both, json!({"id":Uuid::new_v4(),"workspace_id":ws,"title":"Invalid project","project_id":id})).await,
+                         edit(both, json!({"project_id":id,"expected_updated_at":revision})).await] {
+            response.assert_status_not_found();
+            let missing = not_found.get_or_insert_with(|| response.json::<Value>());
+            response.assert_json(missing);
+        }
+    }
+    let created_id = Uuid::new_v4();
+    let created = create(write, json!({"id":created_id,"workspace_id":ws,"title":"Assigned at creation","project_id":create_project})).await;
+    created.assert_status(StatusCode::CREATED);
+    let created = created.json::<Value>();
+    assert_eq!(
+        created,
+        json!({"id":created_id,"updated_at":created["updated_at"],"usage":created["usage"]})
+    );
+    assert_eq!(
+        server
+            .get(&format!("/agent/v1/tasks/{created_id}"))
+            .add_header("authorization", read)
+            .await
+            .json::<Value>()["project_id"],
+        json!(create_project)
+    );
+    let assignment = json!({"project_id":project,"expected_updated_at":revision});
+    edit(read, assignment.clone())
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    let assigned = edit(both, assignment.clone()).await;
+    assigned.assert_status_ok();
+    let assigned = assigned.json::<Value>();
+    assert_eq!(assigned["project_id"], json!(project));
+    edit(write, assignment)
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    edit(
+        both,
+        json!({"project_id":null,"expected_updated_at":revision}),
+    )
+    .await
+    .assert_status(StatusCode::CONFLICT);
+    let omitted = edit(
+        both,
+        json!({"title":"Review the intake form","expected_updated_at":assigned["updated_at"]}),
+    )
+    .await;
+    omitted.assert_status_ok();
+    let omitted = omitted.json::<Value>();
+    assert_eq!(omitted["project_id"], json!(project));
+    let cleared = edit(
+        write,
+        json!({"project_id":null,"expected_updated_at":omitted["updated_at"]}),
+    )
+    .await;
+    cleared.assert_status_ok();
+    let cleared = cleared.json::<Value>();
+    assert_eq!(
+        cleared,
+        json!({"id":task,"updated_at":cleared["updated_at"],"usage":cleared["usage"]})
+    );
+    let unassigned = server
+        .get(&path)
+        .add_header("authorization", read)
+        .await
+        .json::<Value>();
+    assert_eq!(unassigned["project_id"], Value::Null);
+    assert_eq!(unassigned["extra"], before["extra"]);
+    edit(
+        both,
+        json!({"project_id":project,"expected_updated_at":cleared["updated_at"]}),
+    )
+    .await
+    .assert_status_ok();
+    project
 }
