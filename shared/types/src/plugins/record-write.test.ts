@@ -99,27 +99,31 @@ test('resolveSelectInputs: unambiguous label is translated to its value (Kanban 
 test('resolveSelectInputs: value-and-label cross-match is rejected (Kanban real case)', () => {
   // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
   //
-  // "done" (lowercase) hits value 'done' (label "In progress") AND the normalised label
-  // of 'backlog' (label "Done" normalised → "done"). Two different options → error.
+  // "done" (lowercase) hits value 'done' (In progress) AND the normalised label
+  // of 'backlog' (Done→done). Two different options → error ambiguous.
   const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'done' });
   assert.ok(!r.ok, 'expected error for cross-match, got ok');
-  assert.ok(r.issues[0]!.message.includes('ambiguous'), r.issues[0]!.message);
-  assert.ok(r.issues[0]!.message.includes('todo (Backlog)'), r.issues[0]!.message);
+  assert.equal(r.errors[0]!.kind, 'ambiguous');
+  assert.equal(r.errors[0]!.field, 'status');
+  assert.equal(r.errors[0]!.input, 'done');
+  assert.ok(r.errors[0]!.options.some(o => o.value === 'todo' && o.label === 'Backlog'));
 
-  // "Done" (capitalised) does NOT match the value 'done' (values are case-sensitive),
-  // so only the label of 'backlog' matches → unambiguous, resolves to 'backlog'.
+  // "Done" (capitalised) does NOT match any value (case-sensitive),
+  // only the label of 'backlog' → unambiguous, resolves to 'backlog'.
   assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Done' }),
     { ok: true, patch: { status: 'backlog' } });
 
-  // "in progress" matches label of 'done' only → unambiguous, resolves to value 'done'.
+  // "in progress" matches label of 'done' only → unambiguous, resolves to 'done'.
   assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'in progress' }),
     { ok: true, patch: { status: 'done' } });
 });
 
-test('resolveSelectInputs: unrecognised input is rejected with options list', () => {
+test('resolveSelectInputs: unrecognised input returns structured error with options', () => {
   const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'wip' });
   assert.ok(!r.ok);
-  assert.ok(r.issues[0]!.message.includes('todo (Backlog)'), r.issues[0]!.message);
+  assert.equal(r.errors[0]!.kind, 'unknown');
+  assert.equal(r.errors[0]!.field, 'status');
+  assert.ok(r.errors[0]!.options.some(o => o.value === 'todo' && o.label === 'Backlog'));
 });
 
 test('resolveSelectInputs: non-select fields are passed through', () => {

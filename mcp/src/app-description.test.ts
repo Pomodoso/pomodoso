@@ -97,13 +97,22 @@ test('appRecords enriches select fields with effective labels in a separate labe
   assert.deepEqual((r1!.labels as Record<string, unknown>).tags, ['A', 'B']);
 });
 
-test('appRecords: without option_overrides uses manifest options for labels', () => {
-  const withoutOverrides = { ...recordsApp, option_overrides: {} };
-  const result = appRecords(withoutOverrides);
+test('appRecords: without option_overrides key, labels are omitted entirely', () => {
+  // If the backend did not send option_overrides we can't know the user's labels,
+  // so we must not emit labels at all (old backend compat).
+  const { option_overrides: _o, ...noOverrides } = recordsApp;
+  const result = appRecords(noOverrides);
   const [r1] = result.records as Array<Record<string, unknown>>;
-  // data unchanged
   assert.equal((r1!.data as Record<string, unknown>).state, 'ready');
-  // labels uses manifest defaults: humanize('ready') = 'Ready'
+  assert.equal(r1!.labels, undefined);
+});
+
+test('appRecords: option_overrides: {} (empty) still emits labels via manifest defaults', () => {
+  // Empty overrides = no user customisation; falls back to manifest option labels.
+  const withEmptyOverrides = { ...recordsApp, option_overrides: {} };
+  const result = appRecords(withEmptyOverrides);
+  const [r1] = result.records as Array<Record<string, unknown>>;
+  // humanize('ready') = 'Ready'
   assert.equal((r1!.labels as Record<string, unknown>).state, 'Ready');
 });
 

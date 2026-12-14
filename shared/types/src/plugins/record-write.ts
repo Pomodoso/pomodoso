@@ -15,9 +15,21 @@ export type PreparedRecordData =
   | { ok: true; data: Data; links: RecordLink[] }
   | { ok: false; issues: PluginIssue[] };
 
+/** A single option as seen by the caller (value + label only). */
+export type OptionRef = { value: string; label: string };
+
+/** Error detail for a single select/multiselect field that could not be resolved. */
+export type SelectError = {
+  /** 'ambiguous' when the input matches both a value and a different label (or several labels). */
+  kind: 'ambiguous' | 'unknown';
+  field: string;
+  input: string;
+  options: OptionRef[];
+};
+
 export type ResolveSelectResult =
   | { ok: true; patch: Data }
-  | { ok: false; issues: PluginIssue[] };
+  | { ok: false; errors: SelectError[] };
 
 /**
  * Translates label inputs to their canonical values for every select and
@@ -37,7 +49,7 @@ export function resolveSelectInputs(
 ): ResolveSelectResult {
   const c = manifest.collections.find(row => row.key === collection);
   if (!c) return { ok: true, patch };
-  const issues: PluginIssue[] = [];
+  const selectErrors: SelectError[] = [];
   const resolved: Data = {};
   for (const [k, v] of Object.entries(patch)) {
     const field = c.fields.find(f => f.key === k);
@@ -47,54 +59,51 @@ export function resolveSelectInputs(
     }
     const options = fieldOptions(collection, field, ctx.settings);
     if (field.type === 'select') {
-      resolved[k] = resolveOne(k, v, options, issues);
+      resolved[k] = resolveOne(k, v, options, selectErrors);
     } else {
       // multiselect: each element is resolved independently
       if (!Array.isArray(v)) { resolved[k] = v; continue; }
       const items: string[] = [];
       let hadError = false;
       for (let i = 0; i < v.length; i++) {
-        const r = resolveOne(`${k}[${i}]`, v[i], options, issues);
-        if (issues.length > 0 && !hadError) hadError = true;
+        const r = resolveOne(k, v[i], options, selectErrors);
+        if (selectErrors.length > 0 && !hadError) hadError = true;
         if (!hadError) items.push(r as string);
       }
       if (!hadError) resolved[k] = items;
     }
   }
-  if (issues.length) return { ok: false, issues };
+  if (selectErrors.length) return { ok: false, errors: selectErrors };
   return { ok: true, patch: resolved };
 }
 
 function resolveOne(
-  path: string,
+  field: string,
   input: unknown,
   options: ReturnType<typeof fieldOptions>,
-  issues: PluginIssue[],
+  errors: SelectError[],
 ): unknown {
   if (typeof input !== 'string') return input;
 
   // Collect every option whose value or normalised label matches the input.
   // Resolution is unambiguous only when every match points to the same option.
   // Example: values todo/doing/done/backlog, labels Backlog/To do/In progress/Done.
-  //   input="done"  → value match on 'done' (label "In progress") AND label match
-  //                   on 'backlog' (label "Done") → different options → ERROR.
-  //   input="todo"  → value match on 'todo' (label "Backlog") only → OK, keeps 'todo'.
-  //   input="Backlog" → no value match; label match on 'todo' only → OK, returns 'todo'.
-  const normalised = input.trim().toLowerCase();
+  //   input="done"  → value match on 'done' (In progress) AND label match on
+  //                   'backlog' (Done→done) → different options → ERROR ambiguous.
+  //   input="todo"  → value match on 'todo' only → OK.
+  //   input="Backlog" → no value match (case-sensitive); label match on 'todo' only → OK.
+  const trimmed = input.trim();
+  const normalised = trimmed.toLowerCase();
   const matches = options.filter(
-    o => o.value === input || o.label.trim().toLowerCase() === normalised,
+    o => o.value === trimmed || o.label.trim().toLowerCase() === normalised,
   );
 
   // All matches must resolve to the same value.
   const uniqueValues = new Set(matches.map(o => o.value));
   if (uniqueValues.size === 1) return matches[0]!.value;
 
-  const optList = options.map(o => `${o.value} (${o.label})`).join(', ');
-  if (uniqueValues.size > 1) {
-    issues.push({ path, message: `"${input}" is ambiguous: matches multiple options. Use an unambiguous value or label. Options: ${optList}` });
-  } else {
-    issues.push({ path, message: `"${input}" is not a valid value or label for this field. Options: ${optList}` });
-  }
+  const opts: OptionRef[] = options.map(o => ({ value: o.value, label: o.label }));
+  errors.push({ kind: uniqueValues.size > 1 ? 'ambiguous' : 'unknown', field, input, options: opts });
   return input;
 }
 

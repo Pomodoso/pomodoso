@@ -103,25 +103,29 @@ test('app engine write: accepts exact value regardless of label mismatch', () =>
   assert.deepEqual((result.data as Record<string, unknown>).status, 'todo');
 });
 
-test('app engine write: rejects unrecognised label with options list', () => {
+test('app engine write: rejects unrecognised label with structured error (unknown_select_option)', () => {
   const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'wip' } };
   const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
   assert.ok(!result.ok);
-  assert.equal(result.code, 'invalid_record_data');
-  const issues = result.issues as Array<{ path: string; message: string }>;
-  assert.ok(issues[0]!.message.includes('todo (Backlog)'), issues[0]!.message);
+  assert.equal(result.code, 'unknown_select_option');
+  assert.equal(result.field, 'status');
+  assert.equal(result.input, 'wip');
+  const opts = result.options as Array<{ value: string; label: string }>;
+  assert.ok(opts.some(o => o.value === 'todo' && o.label === 'Backlog'));
 });
 
-test('app engine write: rejects "done" (lowercase) as ambiguous (value ∧ label cross-match)', () => {
+test('app engine write: rejects "done" (lowercase) as ambiguous_select_option (value ∧ label cross-match)', () => {
   // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
-  // "done" (lowercase) hits value 'done' (In progress) AND the normalised label of
-  // 'backlog' ("Done" normalised → "done"). Must error, not silently store value 'done'.
+  // "done" hits value 'done' (In progress) AND normalised label of 'backlog' (Done→done).
+  // Must error with ambiguous_select_option, not store 'done' (which is In progress).
   const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'done' } };
   const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
   assert.ok(!result.ok, 'expected error for ambiguous status="done"');
-  assert.equal(result.code, 'invalid_record_data');
-  const issues = result.issues as Array<{ path: string; message: string }>;
-  assert.ok(issues[0]!.message.toLowerCase().includes('ambiguous'), issues[0]!.message);
+  assert.equal(result.code, 'ambiguous_select_option');
+  assert.equal(result.field, 'status');
+  assert.equal(result.input, 'done');
+  const opts = result.options as Array<{ value: string; label: string }>;
+  assert.ok(opts.some(o => o.value === 'todo' && o.label === 'Backlog'));
 });
 
 test('app engine write: "Done" (capitalised) resolves unambiguously to value backlog', () => {

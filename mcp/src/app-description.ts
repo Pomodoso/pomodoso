@@ -79,11 +79,16 @@ export function appRecords(data: AgentData): AgentData {
   const manifest = installedManifest(data);
   const collection = manifest.collections.find(c => c.key === data.collection);
   if (!collection || !Array.isArray(data.records)) throw new AgentApiError('Invalid app records response.');
-  const options = typeof data.option_overrides === 'object' && data.option_overrides !== null && !Array.isArray(data.option_overrides)
+  // Only emit labels when the backend sent option_overrides. Without it we
+  // can't distinguish "no user overrides" from "old backend that never sends
+  // the field" — in the latter case fieldOptions would fall back to manifest
+  // defaults and emit labels that might not match what the user configured.
+  const hasOverrides = Object.hasOwn(data, 'option_overrides');
+  const options = hasOverrides && typeof data.option_overrides === 'object' && data.option_overrides !== null && !Array.isArray(data.option_overrides)
     ? data.option_overrides as AgentData : {};
   // Build a lookup map: for each select/multiselect field, value → label.
   const selectFields = new Map<string, Map<string, string>>();
-  for (const f of collection.fields) {
+  if (hasOverrides) for (const f of collection.fields) {
     if (f.type === 'select' || f.type === 'multiselect') {
       const opts: PluginOption[] = fieldOptions(collection.key, f, options);
       selectFields.set(f.key, new Map(opts.map(o => [o.value, o.label])));
@@ -107,7 +112,14 @@ export function appRecords(data: AgentData): AgentData {
           const lbl = lookup.get(v);
           if (lbl !== undefined) labels[f.key] = lbl;
         } else if (f.type === 'multiselect' && Array.isArray(v)) {
-          labels[f.key] = v.map(item => (typeof item === 'string' ? (lookup.get(item) ?? item) : item));
+          // Omit items whose value has no label (retired or unknown) rather than
+          // returning the raw id as if it were a label — mirrors select behaviour.
+          const resolved = v.flatMap(item => {
+            if (typeof item !== 'string') return [];
+            const l = lookup.get(item);
+            return l !== undefined ? [l] : [];
+          });
+          if (resolved.length > 0) labels[f.key] = resolved;
         }
       }
     }

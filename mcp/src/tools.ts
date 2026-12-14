@@ -62,13 +62,13 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, input => call(api.request('GET', path('apps', input))));
 
   server.registerTool('describe_app', {
-    description: 'Read an installed app’s collections, options and advisory record JSON Schemas. Use app_id from list_apps. Requires apps:read.',
+    description: 'Read an installed app’s collections, options and advisory record JSON Schemas. Use app_id from list_apps. Each select/multiselect field lists its options as {value, label}: the value is an immutable internal id; the label is the human-readable name the user chose (which may differ from the value if the user renamed the option). Requires apps:read.',
     annotations: readOnly,
     inputSchema: { app_id: uuid },
   }, ({ app_id }) => call(api.request('GET', path(`apps/${app_id}`)).then(describeApp)));
 
   server.registerTool('list_records', {
-    description: 'Read one collection from an installed app. Get app_id from list_apps and collection from describe_app. Sorted by record ID; pass next_after_id as after_id. day optionally filters a daily collection. Requires apps:records:read.',
+    description: 'Read one collection from an installed app. Get app_id from list_apps and collection from describe_app. Sorted by record ID; pass next_after_id as after_id. day optionally filters a daily collection. Each record includes a labels object alongside data: for every select field it maps the field key to its effective label string; for multiselect fields it maps to an array of labels. Labels live outside data to avoid name conflicts and are omitted when the collection has no select/multiselect fields. The label is the human name the user chose; the value in data is the immutable id. Requires apps:records:read.',
     annotations: readOnly,
     inputSchema: { app_id: uuid, collection: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
       limit: z.number().int().min(1).max(20).optional(), after_id: uuid.optional(), day: z.iso.date().optional() },
@@ -77,17 +77,17 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   const appFields = { app_id: uuid, data: z.record(z.string(), z.unknown()) };
   const collectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
   server.registerTool('add_record', {
-    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. Requires apps:write; metered.',
+    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. For select/multiselect fields supply either the immutable value id or the user-visible label (case-insensitive, trimmed). Input that matches both a value and a different option’s label, or several labels, is rejected with error app_record_select_ambiguous listing options as "value (label)". Requires apps:write; metered.',
     inputSchema: { ...appFields, id: uuid, collection: collectionKey, occurred_at: timestamp.optional() },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'add', ...input })));
   server.registerTool('set_day', {
-    description: 'Set fields on one deterministic daily App record. Pass null expected_updated_at only for a new day; otherwise get the latest revision via list_records. Requires apps:write; metered.',
+    description: 'Set fields on one deterministic daily App record. Pass null expected_updated_at only for a new day; otherwise get the latest revision via list_records. For select/multiselect fields, see add_record for value-vs-label rules. Requires apps:write; metered.',
     inputSchema: { ...appFields, collection: collectionKey, day: z.iso.date(), expected_updated_at: timestamp.nullable() },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'set_day', ...input })));
   server.registerTool('update_record', {
-    description: 'Patch fields on an App record using its latest revision from list_records. Null clears an optional field. Requires apps:write; metered.',
+    description: 'Patch fields on an App record using its latest revision from list_records. Null clears an optional field. For select/multiselect fields, see add_record for value-vs-label rules. Requires apps:write; metered.',
     inputSchema: { ...appFields, id: uuid, expected_updated_at: timestamp }, annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'update', ...input })));
   server.registerTool('link_task', {
