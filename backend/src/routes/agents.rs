@@ -467,6 +467,10 @@ async fn revoke_agent(
 }
 
 #[cfg(test)]
+#[path = "agents/task_links_tests.rs"]
+mod task_links_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1139,6 +1143,7 @@ mod tests {
         check_oauth_consent(consent_state, *other_id, other, owner).await;
         check_task_write_receipts(&server, &pool, *other_id).await;
         check_local_day_allowance(&pool, *other_id).await;
+        task_links_tests::check_task_links(&server, &pool, *other_id, other, task_id).await;
     }
 
     async fn learned_zone(conn: &mut sqlx::PgConnection, user: Uuid) -> Option<String> {

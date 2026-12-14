@@ -201,6 +201,34 @@ test('client discovery exposes tools, and minutes are logged as independent stop
   assert.equal(requests.length, 2);
 });
 
+test('task reference links use the existing read field and a revision-guarded append', async t => {
+  const revision = '2026-03-07T08:30:01.123456Z';
+  const next = '2026-03-07T08:30:02.123456Z';
+  const link = { url: 'https://example.com/forms/intake?draft=1#fields', label: 'Intake form' };
+  const args = { task_id: TASK, ...link, expected_updated_at: revision };
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
+    if (init?.method === 'GET') return Response.json({ id: TASK, updated_at: next, extra: { links: [link] } });
+    if (requests.length === 2) return Response.json({ id: TASK, updated_at: next }, { status: 201 });
+    return Response.json({ error: 'task_changed' }, { status: 409 });
+  });
+  const tools = (await session.client.listTools()).tools;
+  assert.match(tools.find(t => t.name === 'get_task')?.description ?? '', /extra\.links/);
+  assert.equal(tools.find(t => t.name === 'add_task_link')?.annotations?.destructiveHint, false);
+  assert.equal((await session.call('add_task_link', { task_id: TASK, ...link })).isError, true);
+  assert.deepEqual((await session.call('get_task', { task_id: TASK })).structuredContent?.extra, { links: [link] });
+  assert.deepEqual((await session.call('add_task_link', args)).structuredContent, { id: TASK, updated_at: next });
+  const conflict = await session.call('add_task_link', { ...args, url: 'https://example.com/doc' });
+  assert.equal(conflict.isError, true);
+  assert.match(conflict.content[0]?.text ?? '', /409: task_changed/);
+  assert.deepEqual(requests, [
+    ['GET', `/agent/v1/tasks/${TASK}`, undefined],
+    ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, expected_updated_at: revision }],
+    ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, url: 'https://example.com/doc', expected_updated_at: revision }],
+  ]);
+});
+
 test('habit writes keep the explicit log revision and deletions advertise the destructive work', async t => {
   const requests: Array<{ url: string; method: string | undefined; body: BodyInit | null | undefined }> = [];
   const session = await connected(t, async (input, init) => {

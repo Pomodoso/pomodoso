@@ -527,6 +527,7 @@ async function testBackupRoundTrip(browser) {
 
 async function testDeleteTimeEntry(browser) {
   const entryId = '9717abb6-de10-4074-804e-f38c20591510';
+  const links = [{ url: 'https://example.com/forms/intake?draft=1#fields', label: 'Intake form' }];
   const popup = await seedThenOpenPopup(browser, async tab => {
     await seedTasks(tab, ['Logged task']);
     await tab.js(`new Promise(resolve => {
@@ -537,7 +538,7 @@ async function testDeleteTimeEntry(browser) {
         const q = store.getAll();
         q.onsuccess = () => {
           const task = q.result.find(t => t.title === 'Logged task');
-          store.put({ ...task, timeLogs: [{ id: '${entryId}', startedAt: new Date().toISOString(), durationSeconds: 300, mode: 'stopwatch' }] });
+          store.put({ ...task, links: ${JSON.stringify(links)}, timeLogs: [{ id: '${entryId}', startedAt: new Date().toISOString(), durationSeconds: 300, mode: 'stopwatch' }] });
         };
         tx.oncomplete = () => resolve(true);
       };
@@ -570,6 +571,7 @@ async function testDeleteTimeEntry(browser) {
     task?.timeLogs?.length === 0 && task.deletedTimeLogs?.length === 1 &&
     task.deletedTimeLogs[0].id === entryId && Boolean(task.deletedTimeLogs[0].deletedAt) &&
     !('syncedAt' in task.deletedTimeLogs[0]));
+  check('backup: export carries the task’s reference links', JSON.stringify(task?.links) === JSON.stringify(links));
   const dir = mkdtempSync(join(tmpdir(), 'pomodoso-time-backup-'));
   try {
     const file = join(dir, 'backup.json');
@@ -588,6 +590,8 @@ async function testDeleteTimeEntry(browser) {
     const restored = JSON.parse(await fresh.js(EXPORT_VIA_UI)).data.tasks.find(t => t.title === 'Logged task');
     check('time: restoring into a fresh browser preserves the deletion', confirmed &&
       JSON.stringify(restored?.deletedTimeLogs) === JSON.stringify(task?.deletedTimeLogs) && restored?.timeLogs?.length === 0);
+    check('backup: restoring into a fresh browser preserves reference links', confirmed &&
+      JSON.stringify(restored?.links) === JSON.stringify(links));
     await browser.send('Target.closeTarget', { targetId: fresh.targetId });
   } finally {
     rmSync(dir, { recursive: true, force: true });
