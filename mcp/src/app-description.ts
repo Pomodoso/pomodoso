@@ -94,6 +94,8 @@ export function appRecords(data: AgentData): AgentData {
     if (typeof id !== 'string' || typeof created_at !== 'string') throw new AgentApiError('Invalid app record.');
     const row = object(input);
     const fields: Record<string, unknown> = {};
+    // labels lives in a separate top-level key so it can never clash with a
+    // manifest field that happens to be named e.g. "status_label".
     const labels: Record<string, unknown> = {};
     for (const f of collection.fields) {
       if (!Object.hasOwn(row, f.key)) continue;
@@ -103,13 +105,14 @@ export function appRecords(data: AgentData): AgentData {
       if (lookup) {
         if (f.type === 'select' && typeof v === 'string') {
           const lbl = lookup.get(v);
-          if (lbl !== undefined) labels[`${f.key}_label`] = lbl;
+          if (lbl !== undefined) labels[f.key] = lbl;
         } else if (f.type === 'multiselect' && Array.isArray(v)) {
-          labels[`${f.key}_labels`] = v.map(item => (typeof item === 'string' ? (lookup.get(item) ?? item) : item));
+          labels[f.key] = v.map(item => (typeof item === 'string' ? (lookup.get(item) ?? item) : item));
         }
       }
     }
-    return { id, day, occurred_at, created_at, updated_at, data: { ...fields, ...labels },
+    return { id, day, occurred_at, created_at, updated_at, data: fields,
+      ...(Object.keys(labels).length > 0 ? { labels } : {}),
       title: recordTitle(manifest, { id, collection: collection.key, created_at, data: fields }) };
   });
   return { app_id: data.app_id, collection: collection.key, records, next_after_id: data.next_after_id };

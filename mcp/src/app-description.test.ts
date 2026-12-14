@@ -82,26 +82,38 @@ const recordsApp = {
   ],
 };
 
-test('appRecords enriches select fields with effective labels from option_overrides', () => {
+test('appRecords enriches select fields with effective labels in a separate labels object', () => {
   const result = appRecords(recordsApp);
   assert.ok(Array.isArray(result.records));
   const [r1, r2] = result.records as Array<Record<string, unknown>>;
-  // select: value is preserved, label added
+  // data is unchanged: value only, no injected _label keys that could clash with real fields
   assert.equal((r1!.data as Record<string, unknown>).state, 'ready');
-  assert.equal((r1!.data as Record<string, unknown>).state_label, 'Set');
-  assert.equal((r2!.data as Record<string, unknown>).state, 'done');
-  assert.equal((r2!.data as Record<string, unknown>).state_label, 'Finished');
-  // multiselect: values preserved, labels array added
+  assert.equal((r1!.data as Record<string, unknown>).state_label, undefined);
   assert.deepEqual((r1!.data as Record<string, unknown>).tags, ['a', 'b']);
-  // no overrides for tags, so options are the manifest strings humanized: 'a'→'A', 'b'→'B'
-  assert.deepEqual((r1!.data as Record<string, unknown>).tags_labels, ['A', 'B']);
+  // labels live in a separate top-level key
+  assert.equal((r1!.labels as Record<string, unknown>).state, 'Set');
+  assert.equal((r2!.labels as Record<string, unknown>).state, 'Finished');
+  // multiselect: array of labels; tags have no overrides so humanized manifest labels
+  assert.deepEqual((r1!.labels as Record<string, unknown>).tags, ['A', 'B']);
 });
 
 test('appRecords: without option_overrides uses manifest options for labels', () => {
   const withoutOverrides = { ...recordsApp, option_overrides: {} };
   const result = appRecords(withoutOverrides);
   const [r1] = result.records as Array<Record<string, unknown>>;
-  // Falls back to field options (ready, done as strings → humanized labels)
+  // data unchanged
   assert.equal((r1!.data as Record<string, unknown>).state, 'ready');
-  assert.equal((r1!.data as Record<string, unknown>).state_label, 'Ready'); // humanize('ready') = 'Ready'
+  // labels uses manifest defaults: humanize('ready') = 'Ready'
+  assert.equal((r1!.labels as Record<string, unknown>).state, 'Ready');
+});
+
+test('appRecords: labels key is absent when there are no select/multiselect fields', () => {
+  const textOnly = { ...recordsApp,
+    manifest: { ...recordsApp.manifest, collections: [{ key: 'items', kind: 'item',
+      fields: [{ key: 'name', type: 'text' }] }] },
+    records: [{ id: 'r1', created_at: '2028-01-01T00:00:00Z', updated_at: '2028-01-01T00:00:00Z', data: { name: 'x' } }],
+  };
+  const result = appRecords(textOnly);
+  const [r] = result.records as Array<Record<string, unknown>>;
+  assert.equal(r!.labels, undefined);
 });

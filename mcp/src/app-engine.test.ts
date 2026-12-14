@@ -111,3 +111,23 @@ test('app engine write: rejects unrecognised label with options list', () => {
   const issues = result.issues as Array<{ path: string; message: string }>;
   assert.ok(issues[0]!.message.includes('todo (Backlog)'), issues[0]!.message);
 });
+
+test('app engine write: rejects "done" (lowercase) as ambiguous (value ∧ label cross-match)', () => {
+  // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
+  // "done" (lowercase) hits value 'done' (In progress) AND the normalised label of
+  // 'backlog' ("Done" normalised → "done"). Must error, not silently store value 'done'.
+  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'done' } };
+  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
+  assert.ok(!result.ok, 'expected error for ambiguous status="done"');
+  assert.equal(result.code, 'invalid_record_data');
+  const issues = result.issues as Array<{ path: string; message: string }>;
+  assert.ok(issues[0]!.message.toLowerCase().includes('ambiguous'), issues[0]!.message);
+});
+
+test('app engine write: "Done" (capitalised) resolves unambiguously to value backlog', () => {
+  // "Done" does not match any value (case-sensitive), only the label of 'backlog' → OK.
+  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'Done' } };
+  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal((result.data as Record<string, unknown>).status, 'backlog');
+});

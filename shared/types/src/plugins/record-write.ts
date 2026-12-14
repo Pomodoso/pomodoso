@@ -73,19 +73,25 @@ function resolveOne(
 ): unknown {
   if (typeof input !== 'string') return input;
 
-  // 1. Exact value match — keep as-is.
-  if (options.some(o => o.value === input)) return input;
-
-  // 2. Label match (trimmed, case-insensitive).
+  // Collect every option whose value or normalised label matches the input.
+  // Resolution is unambiguous only when every match points to the same option.
+  // Example: values todo/doing/done/backlog, labels Backlog/To do/In progress/Done.
+  //   input="done"  → value match on 'done' (label "In progress") AND label match
+  //                   on 'backlog' (label "Done") → different options → ERROR.
+  //   input="todo"  → value match on 'todo' (label "Backlog") only → OK, keeps 'todo'.
+  //   input="Backlog" → no value match; label match on 'todo' only → OK, returns 'todo'.
   const normalised = input.trim().toLowerCase();
-  const byLabel = options.filter(o => o.label.trim().toLowerCase() === normalised);
+  const matches = options.filter(
+    o => o.value === input || o.label.trim().toLowerCase() === normalised,
+  );
 
-  if (byLabel.length === 1) return byLabel[0]!.value;
+  // All matches must resolve to the same value.
+  const uniqueValues = new Set(matches.map(o => o.value));
+  if (uniqueValues.size === 1) return matches[0]!.value;
 
-  // 3. Ambiguous or not found.
   const optList = options.map(o => `${o.value} (${o.label})`).join(', ');
-  if (byLabel.length > 1) {
-    issues.push({ path, message: `"${input}" matches multiple option labels. Use a value instead: ${optList}` });
+  if (uniqueValues.size > 1) {
+    issues.push({ path, message: `"${input}" is ambiguous: matches multiple options. Use an unambiguous value or label. Options: ${optList}` });
   } else {
     issues.push({ path, message: `"${input}" is not a valid value or label for this field. Options: ${optList}` });
   }

@@ -84,24 +84,34 @@ test('resolveSelectInputs: exact value match passes through unchanged', () => {
   assert.deepEqual(r, { ok: true, patch: { status: 'todo' } });
 });
 
-test('resolveSelectInputs: label is translated to its value (Kanban real-world case)', () => {
-  // "Backlog" is the label for value "todo" in the user's settings
+test('resolveSelectInputs: unambiguous label is translated to its value (Kanban real-world case)', () => {
+  // "Backlog" is the label for value "todo"; no other option shares this label or value.
   assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Backlog' }),
     { ok: true, patch: { status: 'todo' } });
-  // "Done" is the label for value "backlog"
-  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Done' }),
-    { ok: true, patch: { status: 'backlog' } });
   // case-insensitive, trimmed
   assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: '  to do  ' }),
     { ok: true, patch: { status: 'doing' } });
+  // "In progress" is the label for value "done" — unambiguous (no value is "In progress").
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'In progress' }),
+    { ok: true, patch: { status: 'done' } });
 });
 
-test('resolveSelectInputs: ambiguous input (value of one option = label of another) is rejected', () => {
-  // "done" is a value, but it is also the label "Done" lowercased.
-  // "done" matches value "done" exactly → kept as-is (exact value wins before label lookup).
-  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'done' }),
-    { ok: true, patch: { status: 'done' } });
-  // "in progress" matches no value exactly, but matches label "In progress" → resolves to "done"
+test('resolveSelectInputs: value-and-label cross-match is rejected (Kanban real case)', () => {
+  // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
+  //
+  // "done" (lowercase) hits value 'done' (label "In progress") AND the normalised label
+  // of 'backlog' (label "Done" normalised → "done"). Two different options → error.
+  const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'done' });
+  assert.ok(!r.ok, 'expected error for cross-match, got ok');
+  assert.ok(r.issues[0]!.message.includes('ambiguous'), r.issues[0]!.message);
+  assert.ok(r.issues[0]!.message.includes('todo (Backlog)'), r.issues[0]!.message);
+
+  // "Done" (capitalised) does NOT match the value 'done' (values are case-sensitive),
+  // so only the label of 'backlog' matches → unambiguous, resolves to 'backlog'.
+  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Done' }),
+    { ok: true, patch: { status: 'backlog' } });
+
+  // "in progress" matches label of 'done' only → unambiguous, resolves to value 'done'.
   assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'in progress' }),
     { ok: true, patch: { status: 'done' } });
 });
