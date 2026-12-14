@@ -1,6 +1,6 @@
 {
   "name": "pomodoso",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Connect Claude Code to Pomodoso tasks, focus history and habits.",
   "author": { "name": "Pomodoso", "url": "https://pomodoso.com" },
   "homepage": "https://pomodoso.com/mcp",
