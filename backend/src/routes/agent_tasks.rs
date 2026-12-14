@@ -20,6 +20,7 @@ use crate::{
 use super::agent_tools;
 
 mod delete;
+mod links;
 mod placement;
 mod recurrence;
 mod schedule;
@@ -33,6 +34,7 @@ pub(super) fn router() -> Router<AppState> {
             get(get_task).patch(update_task).delete(delete::delete_task),
         )
         .route("/agent/v1/tasks/{id}/notes", post(append_note))
+        .route("/agent/v1/tasks/{id}/links", post(links::append_link))
         .route("/agent/v1/tasks/{id}/status", post(status::set_status))
         .route("/agent/v1/tasks/{id}/placement", post(placement::move_task))
         .route(
