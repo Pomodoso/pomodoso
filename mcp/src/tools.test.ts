@@ -201,7 +201,7 @@ test('client discovery exposes tools, and minutes are logged as independent stop
   assert.equal(requests.length, 2);
 });
 
-test('task reference links use the existing read field and a revision-guarded append', async t => {
+test('task reference links preserve extra and use revision-guarded append and removal', async t => {
   const revision = '2026-03-07T08:30:01.123456Z';
   const next = '2026-03-07T08:30:02.123456Z';
   const link = { url: 'https://example.com/forms/intake?draft=1#fields', label: 'Intake form' };
@@ -209,7 +209,8 @@ test('task reference links use the existing read field and a revision-guarded ap
   const requests: unknown[] = [];
   const session = await connected(t, async (input, init) => {
     requests.push([init?.method, new URL(String(input)).pathname, init?.body && JSON.parse(String(init.body))]);
-    if (init?.method === 'GET') return Response.json({ id: TASK, updated_at: next, extra: { links: [link] } });
+    if (init?.method === 'GET') return Response.json({ id: TASK, project_id: FIRST, updated_at: next, links: [link], extra: { links: [link] } });
+    if (init?.method === 'DELETE') return Response.json({ id: TASK, updated_at: next });
     if (requests.length === 2) return Response.json({ id: TASK, updated_at: next }, { status: 201 });
     return Response.json({ error: 'task_changed' }, { status: 409 });
   });
@@ -217,15 +218,48 @@ test('task reference links use the existing read field and a revision-guarded ap
   assert.match(tools.find(t => t.name === 'get_task')?.description ?? '', /extra\.links/);
   assert.equal(tools.find(t => t.name === 'add_task_link')?.annotations?.destructiveHint, false);
   assert.equal((await session.call('add_task_link', { task_id: TASK, ...link })).isError, true);
-  assert.deepEqual((await session.call('get_task', { task_id: TASK })).structuredContent?.extra, { links: [link] });
+  assert.ok(tools.find(t => t.name === 'remove_task_link')?.annotations?.destructiveHint);
+  assert.equal((await session.call('remove_task_link', { task_id: TASK, url: link.url })).isError, true);
+  assert.deepEqual((await session.call('get_task', { task_id: TASK })).structuredContent,
+    { id: TASK, project_id: FIRST, updated_at: next, links: [link], extra: { links: [link] } });
   assert.deepEqual((await session.call('add_task_link', args)).structuredContent, { id: TASK, updated_at: next });
   const conflict = await session.call('add_task_link', { ...args, url: 'https://example.com/doc' });
   assert.equal(conflict.isError, true);
   assert.match(conflict.content[0]?.text ?? '', /409: task_changed/);
+  const legacyUrl = ' mailto:intake@example.com ';
+  assert.deepEqual((await session.call('remove_task_link', { task_id: TASK, url: legacyUrl, expected_updated_at: next })).structuredContent,
+    { id: TASK, updated_at: next });
   assert.deepEqual(requests, [
     ['GET', `/agent/v1/tasks/${TASK}`, undefined],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, expected_updated_at: revision }],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, url: 'https://example.com/doc', expected_updated_at: revision }],
+    ['DELETE', `/agent/v1/tasks/${TASK}/links`, { url: legacyUrl, expected_updated_at: next }],
+  ]);
+});
+
+test('task project edits transmit UUID, explicit null, and omission distinctly', async t => {
+  const revision = '2026-03-07T08:30:01.123456Z';
+  const requests: unknown[] = [];
+  const session = await connected(t, async (input, init) => {
+    requests.push([init?.method, new URL(String(input)).pathname, JSON.parse(String(init?.body))]);
+    return Response.json({ id: TASK, updated_at: revision });
+  });
+  const create = { id: TASK, workspace_id: FIRST, title: 'Review form' };
+  const update = { expected_updated_at: revision };
+  for (const [tool, input] of [
+    ['create_task', { ...create, project_id: SECOND }],
+    ['create_task', create],
+    ['update_task', { task_id: TASK, ...update, project_id: SECOND }],
+    ['update_task', { task_id: TASK, ...update, project_id: null }],
+    ['update_task', { task_id: TASK, ...update, title: 'New title' }],
+  ] as const) assert.equal((await session.call(tool, input)).isError, undefined);
+  assert.equal((await session.call('update_task', { task_id: TASK, ...update, project_id: 'not-a-uuid' })).isError, true);
+  assert.deepEqual(requests, [
+    ['POST', '/agent/v1/tasks', { ...create, project_id: SECOND }],
+    ['POST', '/agent/v1/tasks', create],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { ...update, project_id: SECOND }],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { ...update, project_id: null }],
+    ['PATCH', `/agent/v1/tasks/${TASK}`, { ...update, title: 'New title' }],
   ]);
 });
 
