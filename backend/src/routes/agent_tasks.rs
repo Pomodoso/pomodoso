@@ -228,45 +228,60 @@ async fn create(
     .await?
     .ok_or(AppError::NotFound)?;
     let can_read = agent_tools::optional_scope(&mut tx, &agent, "tasks:read").await?;
-    validate_project(&mut tx, workspace, body.project_id).await?;
-    let inserted = sqlx::query_as!(TaskRow,
-        "WITH stamp AS (SELECT clock_timestamp() AS ts)
-         INSERT INTO task (id, workspace_id, title, extra, project_id, created_at, updated_at, synced_at)
-         SELECT $1, $2, $3, $4, $5, ts, ts, ts FROM stamp
-         ON CONFLICT (id) DO NOTHING
-         RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
-        body.id, workspace, title, extra, body.project_id,
-    ).fetch_optional(&mut *tx).await?;
-    let (status, task) = match inserted {
-        Some(task) => {
-            agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
-            (StatusCode::CREATED, task)
-        }
-        None => {
-            // A retry is free and does not undo a user's edit. An id from a
-            // different workspace or a deleted record is not a replay.
-            let existing = sqlx::query_as!(
-                TaskRow,
-                "SELECT id, workspace_id, title, status, notes, project_id, parent_id,
-                        ticket_id, extra, created_at, updated_at
-                 FROM task WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
-                body.id,
-                workspace,
-            )
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(AppError::NotFound)?;
-            // A creation retry is not a way to acquire someone else's edit
-            // revision without read permission. Only replay the original revision.
-            if !can_read {
-                require_write_revision(existing.created_at, existing.updated_at)?;
+    // A replay doesn't assign a project. Check it before validating the
+    // requested project, which may have been deleted since the original write.
+    let (status, task) = if let Some(task) = find_create_replay(&mut tx, body.id, workspace).await?
+    {
+        (StatusCode::OK, task)
+    } else {
+        validate_project(&mut tx, workspace, body.project_id).await?;
+        let inserted = sqlx::query_as!(TaskRow,
+            "WITH stamp AS (SELECT clock_timestamp() AS ts)
+             INSERT INTO task (id, workspace_id, title, extra, project_id, created_at, updated_at, synced_at)
+             SELECT $1, $2, $3, $4, $5, ts, ts, ts FROM stamp
+             ON CONFLICT (id) DO NOTHING
+             RETURNING id, workspace_id, title, status, notes, project_id, parent_id, ticket_id, extra, created_at, updated_at",
+            body.id, workspace, title, extra, body.project_id,
+        ).fetch_optional(&mut *tx).await?;
+        match inserted {
+            Some(task) => {
+                agent_tools::charge(&mut tx, agent.user_id, features.agent_uses_per_day).await?;
+                (StatusCode::CREATED, task)
             }
-            (StatusCode::OK, existing)
+            // A concurrent insert can take the UUID, but another workspace
+            // or a tombstone must never be treated as a replay.
+            None => (
+                StatusCode::OK,
+                find_create_replay(&mut tx, body.id, workspace)
+                    .await?
+                    .ok_or(AppError::NotFound)?,
+            ),
         }
     };
+    // Write-only retries cannot get a new revision after someone edits the task.
+    if status == StatusCode::OK && !can_read {
+        require_write_revision(task.created_at, task.updated_at)?;
+    }
     let payload = task_write_payload(can_read, task);
     tx.commit().await?;
     Ok((status, [(CACHE_CONTROL, "no-store")], Json(payload)).into_response())
+}
+
+async fn find_create_replay(
+    conn: &mut PgConnection,
+    id: Uuid,
+    workspace: Uuid,
+) -> Result<Option<TaskRow>> {
+    Ok(sqlx::query_as!(
+        TaskRow,
+        "SELECT id, workspace_id, title, status, notes, project_id, parent_id,
+                        ticket_id, extra, created_at, updated_at
+                 FROM task WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+        id,
+        workspace,
+    )
+    .fetch_optional(conn)
+    .await?)
 }
 
 async fn validate_project(

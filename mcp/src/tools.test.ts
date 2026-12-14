@@ -226,13 +226,14 @@ test('task reference links preserve extra and use revision-guarded append and re
   const conflict = await session.call('add_task_link', { ...args, url: 'https://example.com/doc' });
   assert.equal(conflict.isError, true);
   assert.match(conflict.content[0]?.text ?? '', /409: task_changed/);
-  assert.deepEqual((await session.call('remove_task_link', { task_id: TASK, url: ` ${link.url} `, expected_updated_at: next })).structuredContent,
+  const legacyUrl = ' mailto:intake@example.com ';
+  assert.deepEqual((await session.call('remove_task_link', { task_id: TASK, url: legacyUrl, expected_updated_at: next })).structuredContent,
     { id: TASK, updated_at: next });
   assert.deepEqual(requests, [
     ['GET', `/agent/v1/tasks/${TASK}`, undefined],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, expected_updated_at: revision }],
     ['POST', `/agent/v1/tasks/${TASK}/links`, { ...link, url: 'https://example.com/doc', expected_updated_at: revision }],
-    ['DELETE', `/agent/v1/tasks/${TASK}/links`, { url: link.url, expected_updated_at: next }],
+    ['DELETE', `/agent/v1/tasks/${TASK}/links`, { url: legacyUrl, expected_updated_at: next }],
   ]);
 });
 

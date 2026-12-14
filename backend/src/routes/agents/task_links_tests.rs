@@ -29,10 +29,11 @@ pub(super) async fn check_task_links(
     let task = Uuid::new_v4();
     let path = format!("/agent/v1/tasks/{task}");
     let links = format!("{path}/links");
+    let legacy_url = " mailto:intake@example.com ";
     let original = json!({
         "table": "task", "id": task, "updated_at": Utc::now() - chrono::Duration::minutes(1),
         "data": {"workspace_id": ws, "title": "Review intake form", "notes": "Legacy context", "extra": {
-            "links": [{"url": "https://example.com/doc", "label": "Document"}],
+            "links": [{"url": "https://example.com/doc", "label": "Document"}, {"url": legacy_url, "label": "Email"}],
             "noteEntries": [{"id": Uuid::new_v4(), "content": "Waiting for approval", "createdAt": Utc::now()}],
             "description": "Check required fields", "unknownClientField": {"preserve": true}
         }}
@@ -119,6 +120,7 @@ pub(super) async fn check_task_links(
     for invalid in [
         "javascript:alert(1)",
         "data:text/html,test",
+        "mailto:intake@example.com",
         "//example.com/doc",
         "https:///example.com",
         "https://user:pass@example.com/doc",
@@ -128,10 +130,6 @@ pub(super) async fn check_task_links(
         let mut bad = input.clone();
         bad["url"] = json!(invalid);
         add(both, &bad).await.assert_status(StatusCode::BAD_REQUEST);
-        bad.as_object_mut().unwrap().remove("label");
-        remove(both, &bad)
-            .await
-            .assert_status(StatusCode::BAD_REQUEST);
     }
     for missing in [
         add(both, &json!({"url":url})).await,
@@ -180,10 +178,10 @@ pub(super) async fn check_task_links(
 
     let after_append = get().await.json::<Value>();
     assert_eq!(
-        after_append["links"][1],
+        after_append["links"][2],
         json!({"url":url,"label":"Intake form"})
     );
-    let stale = json!({"url":format!(" {url} "),"expected_updated_at":written["updated_at"]});
+    let stale = json!({"url":url,"expected_updated_at":written["updated_at"]});
     for token in [both, write] {
         let rejected = remove(token, &stale).await;
         rejected.assert_status(StatusCode::CONFLICT);
@@ -191,7 +189,7 @@ pub(super) async fn check_task_links(
     }
     let removed = remove(
         write,
-        &json!({"url":format!(" {url} "),"expected_updated_at":appended["updated_at"]}),
+        &json!({"url":url,"expected_updated_at":appended["updated_at"]}),
     )
     .await;
     removed.assert_status_ok();
@@ -219,19 +217,43 @@ pub(super) async fn check_task_links(
     retry.assert_status_ok();
     retry.assert_json(&json!({"id":task,"updated_at":removed["updated_at"]}));
 
+    // Removal uses the precise stored text, without applying the append policy.
+    let legacy_miss = remove(
+        write,
+        &json!({"url":legacy_url.trim(),"expected_updated_at":removed["updated_at"]}),
+    )
+    .await;
+    legacy_miss.assert_status_ok();
+    legacy_miss.assert_json(&json!({"id":task,"updated_at":removed["updated_at"]}));
+    let legacy_removed = remove(
+        write,
+        &json!({"url":legacy_url,"expected_updated_at":removed["updated_at"]}),
+    )
+    .await;
+    legacy_removed.assert_status_ok();
+    let legacy_removed = legacy_removed.json::<Value>();
+    assert_ne!(legacy_removed["updated_at"], removed["updated_at"]);
+    assert_eq!(
+        legacy_removed["usage"]["used"].as_i64().unwrap(),
+        removed["usage"]["used"].as_i64().unwrap() + 1
+    );
+    assert_eq!(
+        legacy_removed,
+        json!({"id":task,"updated_at":legacy_removed["updated_at"],"usage":legacy_removed["usage"]})
+    );
+
     // Replaying the older device snapshot cannot undo the link edits (row-level LWW).
     push(json!({"entities":[original]}))
         .await
         .assert_status_ok();
     let mut expected = original["data"]["extra"].clone();
-    expected["links"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"url":other_link["url"],"label":other_link["url"]}));
+    let expected_links = expected["links"].as_array_mut().unwrap();
+    expected_links.remove(1);
+    expected_links.push(json!({"url":other_link["url"],"label":other_link["url"]}));
     let saved = get().await.json::<Value>();
     assert_eq!(saved["extra"], expected);
     assert_eq!(saved["notes"], original["data"]["notes"]);
-    assert_eq!(saved["updated_at"], removed["updated_at"]);
+    assert_eq!(saved["updated_at"], legacy_removed["updated_at"]);
     assert_eq!(saved["links"], expected["links"]);
     let project = check_task_project(
         server,
@@ -360,7 +382,8 @@ async fn check_task_project(
         }
     }
     let created_id = Uuid::new_v4();
-    let created = create(write, json!({"id":created_id,"workspace_id":ws,"title":"Assigned at creation","project_id":create_project})).await;
+    let create_body = json!({"id":created_id,"workspace_id":ws,"title":"Assigned at creation","project_id":create_project});
+    let created = create(write, create_body.clone()).await;
     created.assert_status(StatusCode::CREATED);
     let created = created.json::<Value>();
     assert_eq!(
@@ -375,6 +398,54 @@ async fn check_task_project(
             .json::<Value>()["project_id"],
         json!(create_project)
     );
+    sqlx::query("UPDATE project SET deleted_at = clock_timestamp() WHERE id = $1")
+        .bind(create_project)
+        .execute(pool)
+        .await
+        .unwrap();
+    let replay = create(write, create_body.clone()).await;
+    replay.assert_status_ok();
+    replay.assert_json(&json!({"id":created_id,"updated_at":created["updated_at"]}));
+    let usage: i32 = sqlx::query_scalar("SELECT used FROM agent_daily_usage WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(json!(usage), created["usage"]["used"]);
+    for (id, workspace) in [
+        (created_id, owned_other_ws),
+        (foreign_task, ws),
+        (created_id, foreign_ws),
+    ] {
+        create(
+            write,
+            json!({"id":id,"workspace_id":workspace,"title":"Not a replay"}),
+        )
+        .await
+        .assert_status_not_found();
+    }
+    let created_path = format!("/agent/v1/tasks/{created_id}");
+    let changed = server
+        .patch(&created_path)
+        .add_header("authorization", write)
+        .json(
+            &json!({"title":"Edited after creation","expected_updated_at": created["updated_at"]}),
+        )
+        .await;
+    changed.assert_status_ok();
+    let denied = create(write, create_body.clone()).await;
+    denied.assert_status(StatusCode::CONFLICT);
+    denied.assert_json(&json!({"error":"task_changed"}));
+    let replay = create(both, create_body.clone()).await;
+    replay.assert_status_ok();
+    assert_eq!(replay.json::<Value>()["title"], "Edited after creation");
+    sqlx::query("UPDATE task SET deleted_at = clock_timestamp() WHERE id = $1")
+        .bind(created_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    create(write, create_body).await.assert_status_not_found();
+
     let assignment = json!({"project_id":project,"expected_updated_at":revision});
     edit(read, assignment.clone())
         .await

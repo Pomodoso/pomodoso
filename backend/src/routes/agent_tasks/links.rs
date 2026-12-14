@@ -99,7 +99,13 @@ async fn change_link(
     expected: DateTime<Utc>,
 ) -> Result<Response> {
     let (mut tx, features) = agent_tools::begin(state, agent, "tasks:write").await?;
-    let url = link_url(raw_url)?;
+    // Only new links must satisfy the HTTP(S) policy. Removal matches the
+    // exact stored text, including legacy values we would not append today.
+    let url = if append.is_some() {
+        link_url(raw_url)?
+    } else {
+        raw_url
+    };
     let label = append.map(|label| {
         label
             .map(str::trim)

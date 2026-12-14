@@ -200,8 +200,8 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   }, ({ task_id, ...input }) => call(api.request('POST', path(`tasks/${task_id}/links`), input)));
 
   server.registerTool('remove_task_link', {
-    description: 'Remove a task’s Related link by its exact trimmed HTTP(S) URL. Other links are unchanged. Pass the latest updated_at from get_task or a write receipt. An absent URL is a free no-op; write-only connections always need the current revision. On task_changed, re-read before retrying. Requires tasks:write; only an actual removal is metered.',
-    inputSchema: { task_id: uuid, url: z.string().trim().min(1), expected_updated_at: timestamp },
+    description: 'Remove a task’s Related link by its exact saved URL text, including legacy links such as mailto:. Copy it as shown in the task read; it is not opened, normalized, or validated as a new link. Other links are unchanged. Pass the latest updated_at from get_task or a write receipt. An absent URL is a free no-op; write-only connections always need the current revision. On task_changed, re-read before retrying. Requires tasks:write; only an actual removal is metered.',
+    inputSchema: { task_id: uuid, url: z.string(), expected_updated_at: timestamp },
     annotations: { ...destructive, idempotentHint: true },
   }, ({ task_id, ...input }) => call(api.request('DELETE', path(`tasks/${task_id}/links`), input)));
 
