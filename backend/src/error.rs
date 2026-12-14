@@ -71,7 +71,10 @@ impl IntoResponse for AppError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, self.to_string()),
             AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
-            AppError::BadRequestData(_) => (StatusCode::BAD_REQUEST, String::new()),
+            // BadRequestData is handled by the early-return above and never reaches here.
+            AppError::BadRequestData(_) => {
+                unreachable!("BadRequestData must be handled before the match")
+            }
             AppError::ForbiddenBecause(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             AppError::InsufficientScope(scope) => {
                 return (

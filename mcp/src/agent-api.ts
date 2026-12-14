@@ -76,8 +76,8 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
               .join(', ')
           : '';
         const prefix = data.error === 'app_record_select_ambiguous'
-          ? `"${field}" is ambiguous`
-          : `"${field}" is not a valid option`;
+          ? `Value for field "${field}" is ambiguous`
+          : `Value for field "${field}" is not a valid option`;
         const suffix = opts ? ` Valid options: ${opts}.` : '';
         throw new AgentApiError(
           `Pomodoso API error (400: ${data.error}). ${prefix}.${suffix}`,

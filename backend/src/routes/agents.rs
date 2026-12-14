@@ -1873,7 +1873,9 @@ mod tests {
                 .assert_status(StatusCode::SERVICE_UNAVAILABLE);
             return;
         }
-        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 9 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+        // The original flow makes 9 metered writes; the select-label block below
+        // makes 2 more (by_label + by_value). Give exact margin: used + 11.
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 11 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
             .bind(user).execute(pool).await.unwrap();
         let invalid = json!({"action":"add","id":parent,"collection":"books","data":{"name":123}});
         server
