@@ -1,6 +1,12 @@
 # Pomodoso MCP changelog
 
-## 0.1.3 (unreleased)
+## 0.1.4
+
+- Set the app’s Task ID field with `ticket_id` in `create_task` and `update_task`. On update, omit it to keep the value or pass `null` to clear it.
+- Read Task ID in `get_today` and `get_pending`, as well as `get_task` and `list_tasks`.
+- Use the existing `add_task_link` tool once per ticket or PR URL to add references without replacing earlier links.
+
+## 0.1.3
 
 - Assign a same-workspace project when creating or updating a task. Pass `null` on update to clear the assignment.
 - Read task project IDs and Related links from `get_task`, `list_tasks`, `get_today`, and `get_pending` without changing the existing `extra` payload.
