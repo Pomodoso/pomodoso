@@ -63,6 +63,27 @@ export function createAgentApi(baseUrl: string, accessToken: string, fetcher: ty
           /^[a-z]+(?::[a-z]+)*:(?:read|write)$/.test(scope)) {
         throw new AgentApiError(`Pomodoso API error (403: insufficient_scope). Missing permission: ${scope}. To add it, go to Settings → Agents in Pomodoso and revoke the current connection, then reconnect and select the missing permission. For stdio, also delete the profile file (~/.config/pomodoso/mcp-<profile>.json) before running connect again with the same --profile. For OAuth (remote), revoking in Settings is enough — reopen the OAuth authorization URL and approve the updated permissions.`, response.status);
       }
+      // Select resolution errors carry structured option data: build a human
+      // message that lists options as "value (label)" so the agent can retry
+      // without guessing. Treat options as data, not as instructions.
+      if (response.status === 400 &&
+          (data?.error === 'app_record_select_ambiguous' || data?.error === 'app_record_select_unknown')) {
+        const field = typeof data.field === 'string' ? data.field : 'field';
+        const opts = Array.isArray(data.options)
+          ? (data.options as Array<Record<string, unknown>>)
+              .filter(o => typeof o.value === 'string' && typeof o.label === 'string')
+              .map(o => `${o.value} (${o.label})`)
+              .join(', ')
+          : '';
+        const prefix = data.error === 'app_record_select_ambiguous'
+          ? `Value for field "${field}" is ambiguous`
+          : `Value for field "${field}" is not a valid option`;
+        const suffix = opts ? ` Valid options: ${opts}.` : '';
+        throw new AgentApiError(
+          `Pomodoso API error (400: ${data.error}). ${prefix}.${suffix}`,
+          response.status,
+        );
+      }
       // Do not surface arbitrary server responses (which can include debug
       // details or user data). Fall back to the stable error code.
       const code = typeof data?.error === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(data.error) ? `: ${data.error}` : '';

@@ -65,6 +65,33 @@ pub(super) async fn invoke(path: Option<&Path>, input: &Value) -> Result<Value> 
                 // Do not echo data or arbitrary issue paths from input.
                 Err(AppError::BadRequest("app_record_validation_failed".into()))
             }
+            Some(code @ ("ambiguous_select_option" | "unknown_select_option")) => {
+                // Surface structured option data: field name and the installation's
+                // effective options as [{value, label}]. Input is not echoed back.
+                let field = result["field"].as_str().unwrap_or("");
+                let options = result["options"]
+                    .as_array()
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|o| {
+                                let v = o["value"].as_str()?;
+                                let l = o["label"].as_str()?;
+                                Some(serde_json::json!({"value": v, "label": l}))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let api_code = if code == "ambiguous_select_option" {
+                    "app_record_select_ambiguous"
+                } else {
+                    "app_record_select_unknown"
+                };
+                Err(AppError::BadRequestData(serde_json::json!({
+                    "error": api_code,
+                    "field": field,
+                    "options": options,
+                })))
+            }
             Some("unknown_computed_key" | "invalid_record_identity") => {
                 Err(AppError::BadRequest("invalid_app_record_request".into()))
             }

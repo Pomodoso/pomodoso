@@ -135,9 +135,9 @@ In Pomodoso, open **Settings → Agents** to review scopes or revoke a connectio
 
 For installed Apps, whether you connect locally or over OAuth, choose the permissions you want to grant:
 
-- **View installed Apps and their collection schemas** (`apps:read`) to find an App and see what its collections accept.
-- **Read saved App records** (`apps:records:read`) to see records (such as Kanban cards) and get their latest revision before editing or deleting them.
-- **Create, edit and delete App records** (`apps:write`) to make changes. This does not grant read access; choose it separately if needed.
+- **View installed Apps and their collection schemas** (`apps:read`) to find an App and see what its collections accept. For select fields, the response includes each option's `value` (immutable internal id) and `label` (the name shown to the user, which may differ if the user renamed it).
+- **Read saved App records** (`apps:records:read`) to see records (such as Kanban cards) and get their latest revision before editing or deleting them. Each record includes a `labels` object alongside `data`: for every select field it maps the field key to its effective label; for multiselect fields it maps to an array of labels. Labels live outside `data` so they can never clash with a manifest field named e.g. `status_label`.
+- **Create, edit and delete App records** (`apps:write`) to make changes. This does not grant read access; choose it separately if needed. For select fields, you can supply the value or the user-visible label; ambiguous input is rejected with a list of valid options.
 
 If a tool reports a missing permission, check the current grant in **Settings → Agents** or ask the agent to call `whoami`. To add a permission to an existing connection, revoke it in **Settings → Agents** and reconnect:
 

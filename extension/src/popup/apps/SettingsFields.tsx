@@ -182,11 +182,17 @@ function OptionList({ title, options: stored, disabled, onChange }: {
               aria-label={`${o.label} color`}
               style={{ width: 26, height: 26, padding: 0, border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', cursor: 'pointer' }}
             />
-            <input
-              type="text" value={o.label} disabled={disabled} maxLength={80}
-              onChange={(e) => patch(i, { label: e.target.value || humanize(o.value) })}
-              style={{ ...input, flex: 1 }}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 2 }}>
+              <input
+                type="text" value={o.label} disabled={disabled} maxLength={80}
+                onChange={(e) => patch(i, { label: e.target.value || humanize(o.value) })}
+                style={{ ...input, width: '100%', boxSizing: 'border-box' }}
+              />
+              <span
+                title="Internal id — cannot be changed"
+                style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--color-text-faint)', userSelect: 'all', paddingLeft: 2 }}
+              >{o.value}</span>
+            </div>
             <button
               type="button" disabled={disabled || options.length <= 1} aria-label={`Remove ${o.label}`}
               onClick={() => commit(options.filter((_, k) => k !== i))}

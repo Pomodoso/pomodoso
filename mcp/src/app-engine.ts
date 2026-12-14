@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { cascadeIds, createEvaluator, dailyRecordId, prepareRecordData, reportLines, validatePluginData, type EvalContext } from '@pomodoso/types/plugins';
+import { cascadeIds, createEvaluator, dailyRecordId, prepareRecordData, resolveSelectInputs, reportLines, validatePluginData, type EvalContext } from '@pomodoso/types/plugins';
+import type { SelectError } from '@pomodoso/types/plugins';
 
 // Private process protocol, not an MCP tool or public HTTP endpoint. The Rust
 // caller supplies the authorized snapshot, identity, clock and account settings.
@@ -38,7 +39,9 @@ export function runAppEngine(input: unknown): unknown {
     const { id, day, occurred_at } = op.identity;
     if (!c || (c.kind === 'daily') !== Boolean(day) || (c.kind === 'event') !== Boolean(occurred_at)
       || (day && id !== dailyRecordId(req.app_id, c.key, day))) return { ok: false, code: 'invalid_record_identity' };
-    const result = prepareRecordData(m, ctx, op.identity, op.patch, op.previous);
+    const resolved = resolveSelectInputs(m, ctx, op.identity.collection, op.patch);
+    if (!resolved.ok) return selectErrorResult(resolved.errors);
+    const result = prepareRecordData(m, ctx, op.identity, resolved.patch, op.previous);
     return result.ok ? result : { ...result, code: 'invalid_record_data' };
   }
   if (op.type === 'delete') {
@@ -49,4 +52,21 @@ export function runAppEngine(input: unknown): unknown {
   if (op.type === 'report') return { ok: true, lines: reportLines(m, op.hook, evaluator, ctx.now) };
   if (op.keys.some(key => !Object.hasOwn(m.computed ?? {}, key))) return { ok: false, code: 'unknown_computed_key' };
   return { ok: true, values: Object.fromEntries(op.keys.map(key => [key, evaluator.computed(key)])) };
+}
+
+/**
+ * Maps a list of select resolution errors to the engine output format.
+ * Uses a specific code per error kind so engine.rs can surface structured
+ * option data to the caller (field + options as [{value, label}]).
+ */
+function selectErrorResult(errors: SelectError[]): unknown {
+  // Report the first field error; subsequent fields would be follow-on confusion.
+  const first = errors[0]!;
+  return {
+    ok: false,
+    code: first.kind === 'ambiguous' ? 'ambiguous_select_option' : 'unknown_select_option',
+    field: first.field,
+    input: first.input,
+    options: first.options,
+  };
 }

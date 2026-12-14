@@ -21,6 +21,12 @@ pub enum AppError {
     #[error("bad request: {0}")]
     BadRequest(String),
 
+    /// A 400 with a structured JSON body supplied by the caller.
+    /// Use only for cases where the client needs machine-readable fields
+    /// beyond a plain error code (e.g. select option lists).
+    #[error("bad request (structured)")]
+    BadRequestData(serde_json::Value),
+
     /// Forbidden, with the reason shown to the user (a paid feature, say).
     #[error("forbidden: {0}")]
     ForbiddenBecause(String),
@@ -57,11 +63,18 @@ impl IntoResponse for AppError {
             )
                 .into_response();
         }
+        if let AppError::BadRequestData(body) = self {
+            return (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        }
         let (status, message) = match &self {
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, self.to_string()),
             AppError::Forbidden => (StatusCode::FORBIDDEN, self.to_string()),
             AppError::NotFound => (StatusCode::NOT_FOUND, self.to_string()),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            // BadRequestData is handled by the early-return above and never reaches here.
+            AppError::BadRequestData(_) => {
+                unreachable!("BadRequestData must be handled before the match")
+            }
             AppError::ForbiddenBecause(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             AppError::InsufficientScope(scope) => {
                 return (

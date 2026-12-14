@@ -1873,7 +1873,9 @@ mod tests {
                 .assert_status(StatusCode::SERVICE_UNAVAILABLE);
             return;
         }
-        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 9 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
+        // The original flow makes 9 metered writes; the select-label block below
+        // makes 2 more (by_label + by_value). Give exact margin: used + 11.
+        sqlx::query("UPDATE subscription SET feature_overrides = jsonb_build_object('agent_uses_per_day',(SELECT used + 11 FROM agent_daily_usage WHERE user_id = $1)) WHERE user_id=$1")
             .bind(user).execute(pool).await.unwrap();
         let invalid = json!({"action":"add","id":parent,"collection":"books","data":{"name":123}});
         server
@@ -1882,6 +1884,89 @@ mod tests {
             .json(&invalid)
             .await
             .assert_status(StatusCode::BAD_REQUEST);
+
+        // ── select label resolution ─────────────────────────────────────────
+        // Install a minimal app with a user_editable select whose labels don't
+        // match the values (the Kanban production scenario).
+        let kanban_id = Uuid::new_v4();
+        let card_id = Uuid::new_v4();
+        let kanban_manifest = json!({
+            "schema_version": 1, "id": "kanban-test", "name": "Kanban", "version": "1.0.0",
+            "collections": [{"key":"card","kind":"item","fields":[
+                {"key":"title","type":"text"},
+                {"key":"status","type":"select","user_editable":true,
+                 "options":[{"value":"todo","label":"To do"},{"value":"doing","label":"In progress"},{"value":"done","label":"Done"}],
+                 "default":"todo"}
+            ]}],
+            "views":[{"id":"main","blocks":[{"type":"text","text":"x"}]}]
+        });
+        // User renamed labels: todo→Backlog, doing→To do, done→In progress, backlog→Done
+        let kanban_settings = json!({
+            "options:card.status": [
+                {"value":"todo","label":"Backlog"},
+                {"value":"doing","label":"To do"},
+                {"value":"done","label":"In progress"},
+                {"value":"backlog","label":"Done"}
+            ]
+        });
+        sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,settings,installed_on) VALUES ($1,$2,'kanban-test',$3,$4,'2026-01-01')")
+            .bind(kanban_id).bind(user).bind(kanban_manifest).bind(kanban_settings)
+            .execute(pool).await.unwrap();
+        let kpath = format!("/agent/v1/apps/{kanban_id}/records");
+
+        // Write by label: "Backlog" should map to value "todo".
+        let by_label = json!({"action":"add","id":card_id,"collection":"card","data":{"title":"Task","status":"Backlog"}});
+        let saved_label = server
+            .post(&kpath)
+            .add_header("authorization", token)
+            .json(&by_label)
+            .await;
+        saved_label.assert_status(StatusCode::CREATED);
+        let persisted_label: Value =
+            sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
+                .bind(user)
+                .bind(card_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            persisted_label["status"],
+            json!("todo"),
+            "label 'Backlog' must store value 'todo'"
+        );
+
+        // Write by value: "todo" passes through unchanged.
+        let by_value = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"Task2","status":"todo"}});
+        server
+            .post(&kpath)
+            .add_header("authorization", token)
+            .json(&by_value)
+            .await
+            .assert_status(StatusCode::CREATED);
+
+        // Ambiguous input: "done" (lowercase) matches value 'done' AND label of 'backlog'.
+        let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"done"}});
+        let amb_resp = server
+            .post(&kpath)
+            .add_header("authorization", token)
+            .json(&ambiguous)
+            .await;
+        amb_resp.assert_status(StatusCode::BAD_REQUEST);
+        let amb_body = amb_resp.json::<Value>();
+        assert_eq!(
+            amb_body["error"],
+            json!("app_record_select_ambiguous"),
+            "expected select ambiguous error"
+        );
+        assert_eq!(amb_body["field"], json!("status"));
+        assert!(
+            amb_body["options"]
+                .as_array()
+                .is_some_and(|v| !v.is_empty()),
+            "expected options array in error body"
+        );
+        // ── end select label resolution ─────────────────────────────────────
+
         // Match a connection that approved discovery and writing, but not reading records.
         sqlx::query("UPDATE agent SET scopes=array_remove(scopes,'apps:records:read') WHERE id=$1")
             .bind(agent)
