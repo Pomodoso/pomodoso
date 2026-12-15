@@ -93,6 +93,45 @@ export function statusPlacement(status: string): StatusPlacement {
   }
 }
 
+/** Insert before the first closed task without sorting the user's existing rows. */
+export function insertTodayTask(ids: string[], id: string, statusOf: (id: string) => string | undefined): string[] {
+  return insertBeforeClosed(ids, [id], statusOf);
+}
+
+/** Persist additions in arrival order, not workspace order. Pass the union before the add. */
+export function insertSavedTodayTask(
+  ids: string[], saved: string[], id: string, statusOf: (id: string) => string | undefined,
+): string[] {
+  const effective = effectiveTodayOrder(ids, saved, statusOf);
+  if (effective) return insertTodayTask(effective, id, statusOf);
+  // Don't create an All order, but invalidate a stale position on re-add.
+  return saved.includes(id) ? saved.filter(other => other !== id) : saved;
+}
+
+/** A device-local manual order may not yet know tasks added on another device. */
+export function applySavedTodayOrder(ids: string[], saved: string[], statusOf: (id: string) => string | undefined): string[] {
+  return effectiveTodayOrder(ids, saved, statusOf) ?? ids;
+}
+
+function effectiveTodayOrder(
+  ids: string[], saved: string[], statusOf: (id: string) => string | undefined,
+): string[] | undefined {
+  const known = new Set(saved);
+  // All can exist solely for a Backlog or Priorities drag.
+  if (!ids.some(id => known.has(id))) return undefined;
+  const incoming = ids.filter(id => !known.has(id) && statusPlacement(statusOf(id) ?? '') !== 'end');
+  const ordered = applySavedOrder(ids, saved);
+  return incoming.length ? insertBeforeClosed(ordered, incoming, statusOf) : ordered;
+}
+
+function insertBeforeClosed(ids: string[], incoming: string[], statusOf: (id: string) => string | undefined): string[] {
+  const added = new Set(incoming);
+  const rest = ids.filter(id => !added.has(id));
+  const closed = rest.findIndex(id => statusPlacement(statusOf(id) ?? '') === 'end');
+  rest.splice(closed < 0 ? rest.length : closed, 0, ...incoming);
+  return rest;
+}
+
 /**
  * Move `id` within `ids` according to its new status.
  *

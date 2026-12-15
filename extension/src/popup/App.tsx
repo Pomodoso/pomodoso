@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TimerMode, TicketRef, TimerStartPayload, TimerAttachPayload, SoundSettings, TimerSettings } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applyStatusPlacement, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applySavedTodayOrder, applyStatusPlacement, insertSavedTodayTask, insertTodayTask, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
 import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
@@ -491,12 +491,11 @@ function AppContent() {
     const todayIds    = fromWorkspaces(o => o.todayIds);
     const backlogIds  = fromWorkspaces(o => o.backlogIds);
     // Apply any user-defined ordering from the 'all' key (drag-drop in 'all' mode).
-    // Tasks added in workspace-specific views are appended at the end.
     const saved = wsOrders['all'];
     if (!saved) return { priorityIds, todayIds, backlogIds };
     return {
       priorityIds: applySavedOrder(priorityIds, saved.priorityIds),
-      todayIds:    applySavedOrder(todayIds, saved.todayIds),
+      todayIds:    applySavedTodayOrder(todayIds, saved.todayIds, id => allTasks[id]?.status),
       backlogIds:  applySavedOrder(backlogIds, saved.backlogIds),
     };
   };
@@ -652,7 +651,26 @@ function AppContent() {
       else if (existing.scheduledFor) await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
       const targetWsId = orderWsFor(task, existing);
       const cur = await db.taskOrders.get(targetWsId);
-      await putWsOrder(targetWsId, { todayIds: [...(cur?.todayIds ?? []), task.id] });
+      const ids = cur?.todayIds ?? [];
+      if (ids.includes(task.id)) return;
+      const all = await db.taskOrders.get('all');
+      // Read the same union as mergedAllOrder, before either order includes this add.
+      const union = all?.todayIds.length
+        ? [...new Set((await db.taskOrders.toArray()).filter(o => o.wsId !== 'all').flatMap(o => o.todayIds))]
+        : ids;
+      const rows = await db.tasks.bulkGet(union);
+      const statuses = new Map<string, string>();
+      for (const row of rows) if (row && !row.deletedAt) statuses.set(row.id, row.status);
+      const statusOf = (id: string) => statuses.get(id);
+      if (all?.todayIds.length) {
+        const todayIds = insertSavedTodayTask(union, all.todayIds, task.id, statusOf);
+        if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
+      }
+      await putWsOrder(targetWsId, {
+        todayIds: insertTodayTask(ids, task.id, statusOf),
+        // Mobile applies backlog positions last; don't let one override Today.
+        backlogIds: cur?.backlogIds?.filter(id => id !== task.id) ?? [],
+      });
     });
     triggerSync();
   }, [isInToday, orderWsFor]);
