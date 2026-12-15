@@ -93,6 +93,27 @@ export function statusPlacement(status: string): StatusPlacement {
   }
 }
 
+/** Insert before the first closed task without sorting the user's existing rows. */
+export function insertTodayTask(ids: string[], id: string, statusOf: (id: string) => string | undefined): string[] {
+  return insertBeforeClosed(ids, [id], statusOf);
+}
+
+/** A device-local manual order may not yet know tasks added on another device. */
+export function applySavedTodayOrder(ids: string[], saved: string[], statusOf: (id: string) => string | undefined): string[] {
+  const known = new Set(saved);
+  const incoming = ids.filter(id => !known.has(id) && statusPlacement(statusOf(id) ?? '') !== 'end');
+  const ordered = applySavedOrder(ids, saved);
+  return incoming.length ? insertBeforeClosed(ordered, incoming, statusOf) : ordered;
+}
+
+function insertBeforeClosed(ids: string[], incoming: string[], statusOf: (id: string) => string | undefined): string[] {
+  const added = new Set(incoming);
+  const rest = ids.filter(id => !added.has(id));
+  const closed = rest.findIndex(id => statusPlacement(statusOf(id) ?? '') === 'end');
+  rest.splice(closed < 0 ? rest.length : closed, 0, ...incoming);
+  return rest;
+}
+
 /**
  * Move `id` within `ids` according to its new status.
  *

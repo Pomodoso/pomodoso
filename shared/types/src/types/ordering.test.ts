@@ -3,7 +3,9 @@ import { test } from 'node:test';
 
 import {
   applySavedOrder,
+  applySavedTodayOrder,
   applyStatusPlacement,
+  insertTodayTask,
   reorderSubset,
   statusPlacement,
 } from './ordering.ts';
@@ -59,6 +61,29 @@ test('reorderSubset always returns a permutation of the full list', () => {
 
 test('reorderSubset with an empty subset changes nothing', () => {
   assert.deepEqual(reorderSubset(['a', 'b'], []), ['a', 'b']);
+});
+
+test('Today inserts after open tasks and before Done and Cancelled, even after reload', () => {
+  const add = (ids: string[], id: string) => insertTodayTask(ids, id, key => key);
+  assert.deepEqual(add([], 'a'), ['a']);
+  assert.deepEqual(add(['b', 'a'], 'c'), ['b', 'a', 'c']);
+  assert.deepEqual(add(['done', 'cancelled'], 'a'), ['a', 'done', 'cancelled']);
+  const ids = ['delayed', 'todo', 'in_progress', 'cancelled', 'done'];
+  const saved = JSON.stringify(add(ids, 'a'));
+  assert.deepEqual(add(JSON.parse(saved), 'b'),
+    ['delayed', 'todo', 'in_progress', 'a', 'b', 'cancelled', 'done']);
+});
+
+test('All respects its manual order when another device adds tasks', () => {
+  const ids = ['a', 'x', 'b', 'y', 'done', 'cancelled'];
+  assert.deepEqual(applySavedTodayOrder(ids, ['b', 'gone', 'a', 'done'], key => key),
+    ['b', 'a', 'x', 'y', 'done', 'cancelled']);
+});
+
+test('Today keeps manually interleaved rows in place and does not duplicate a stale id', () => {
+  const ids = ['b', 'done', 'a', 'new', 'cancelled'];
+  assert.deepEqual(insertTodayTask(ids, 'new', key => key), ['b', 'new', 'done', 'a', 'cancelled']);
+  assert.deepEqual(ids, ['b', 'done', 'a', 'new', 'cancelled']);
 });
 
 // ─── statusPlacement / applyStatusPlacement ───────────────────────────────────

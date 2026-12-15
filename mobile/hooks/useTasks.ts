@@ -1,5 +1,5 @@
 import type { RecurrenceRule } from '@pomodoso/types';
-import { applyStatusPlacement, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { applyStatusPlacement, insertTodayTask, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -18,6 +18,26 @@ import { creditedStart, secondsBetween } from '@/utils/time';
 import { useSettings } from './useSettings';
 import { useTodayDate } from './useTodayDate';
 import { useWorkspace } from './useWorkspace';
+
+// Read inside the write transaction: consecutive adds can precede the next live query.
+function addToToday(wsId: string, id: string, write: (sortOrder: number) => void): void {
+  db.transaction(() => {
+    const rows = db.select({ id: task.id, status: task.status, sortOrder: task.sortOrder })
+      .from(task)
+      .where(and(eq(task.workspaceId, wsId), eq(task.isToday, true), isNull(task.deletedAt)))
+      .orderBy(asc(task.sortOrder))
+      .all();
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const next = insertTodayTask([...byId.keys()], id, key => byId.get(key)?.status);
+    next.forEach((key, index) => {
+      if (key === id) write(index);
+      else if (byId.get(key)?.sortOrder !== index) {
+        db.update(task).set({ sortOrder: index }).where(eq(task.id, key)).run();
+      }
+    });
+    markTaskOrderDirty(wsId);
+  });
+}
 
 function formatDuration(totalSeconds: number): string {
   const totalMinutes = Math.round(totalSeconds / 60);
@@ -216,12 +236,12 @@ export function useTasks() {
   ): void {
     const trimmed = title.trim();
     if (!trimmed) return;
-    const maxSortOrder = (tasks ?? []).reduce((max, t) => Math.max(max, t.sortOrder), -1);
     const now = new Date().toISOString();
     const wsId = targetWorkspaceId ?? workspaceId;
-    db.insert(task)
+    const id = uid();
+    const insert = (sortOrder: number) => db.insert(task)
       .values({
-        id: uid(),
+        id,
         workspaceId: wsId,
         title: trimmed,
         ticketRef: null,
@@ -232,14 +252,13 @@ export function useTasks() {
         projectId,
         isPriority: false,
         isToday: intoToday,
-        sortOrder: maxSortOrder + 1,
+        sortOrder,
         createdAt: now,
         updatedAt: now,
       })
       .run();
-    // Today membership travels as its own per-workspace record, so the task
-    // row alone becoming dirty isn't enough for it to reach other devices.
-    if (intoToday) markTaskOrderDirty(wsId);
+    if (intoToday) addToToday(wsId, id, insert);
+    else insert((tasks ?? []).reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1);
     triggerSync();
   }
 
@@ -481,11 +500,12 @@ export function useTasks() {
       return true;
     }
     if (isResolvedStatus(current.status)) return false;
-    db.update(task)
-      .set({ isToday: true, isPriority: false, ...clearedSchedule(current) })
-      .where(eq(task.id, id))
-      .run();
-    markTaskOrderDirty(current.workspaceId);
+    addToToday(current.workspaceId, id, sortOrder => {
+      db.update(task)
+        .set({ isToday: true, isPriority: false, sortOrder, ...clearedSchedule(current) })
+        .where(eq(task.id, id))
+        .run();
+    });
     triggerSync();
     return true;
   }
