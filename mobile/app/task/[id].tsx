@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { resolveTaskStatus, taskTicketIdChange, type TaskTicketIdDraft } from '@pomodoso/types';
+import { recurringToday, resolveTaskStatus, taskTicketIdChange, type TaskTicketIdDraft } from '@pomodoso/types';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -117,6 +117,7 @@ export default function TaskDetailScreen() {
   // see useTasks.ts's togglePriority/toggleToday for why). Removal (already
   // a member) stays allowed regardless of status.
   const taskResolved = isResolvedStatus(task.status);
+  const pending = task.recurrenceRule && recurringToday(task.recurrenceRule, task.completedOccurrences, today).find(row => !row.resolved);
   const priorityRowDisabled = !task.isPriority && taskResolved;
   const todayRowDisabled = !task.isToday && taskResolved;
   // Same inclusion rule as useTasks.ts's stats/useTaskHistory's loggedFor —
@@ -232,12 +233,14 @@ export default function TaskDetailScreen() {
           </Pressable>
         )}
 
+        {(!task.recurrenceRule || pending) && <>
         <Text style={styles.sectionLabel}>Status</Text>
-        <Pressable style={styles.row} onPress={() => requestStatus(task.id, task.title, task.status, task.statusId)}>
+        <Pressable style={styles.row} onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, pending?.occurrence)}>
           <View style={[styles.dot, { backgroundColor: STATUS_DOT_COLOR[task.status] }]} />
           <Text style={styles.rowText}>{resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
         </Pressable>
+        </>}
 
         {workspaces.length > 1 && (
           <>
@@ -274,6 +277,7 @@ export default function TaskDetailScreen() {
           <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
         </Pressable>
 
+        {!task.recurrenceRule && <>
         <Text style={styles.sectionLabel}>Priority</Text>
         <Pressable
           style={[styles.row, (priorityLimitReached || priorityRowDisabled) && styles.rowDisabled]}
@@ -312,6 +316,7 @@ export default function TaskDetailScreen() {
           </Text>
         </Pressable>
 
+        </>}
         {/* A one-off day the task moves into Today. Recurring tasks have
             their own days, and a finished task has nowhere to go. */}
         {!task.recurrenceRule && !taskResolved && (

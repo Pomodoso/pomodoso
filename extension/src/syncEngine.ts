@@ -581,7 +581,7 @@ function taskExtra(t: TaskRow): Record<string, unknown> {
   writeExtra(extra, 'links', t.links);
   writeExtra(extra, 'noteEntries', t.noteEntries);
   writeExtra(extra, 'preferredMode', t.preferredMode);
-  writeExtra(extra, 'recurrence', t.recurrence);
+  writeExtra(extra, 'recurrence', t.recurrence ?? null);
   writeExtra(extra, 'completedDates', t.completedDates);
   writeExtra(extra, 'statusId', t.statusId);
   // Null when unset so a cleared date (it arrived, or was removed) travels.
@@ -785,7 +785,7 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
         ...(links !== undefined ? { links } : {}),
         ...(noteEntries !== undefined ? { noteEntries } : {}),
         ...(preferredMode !== undefined ? { preferredMode } : {}),
-        ...(recurrence !== undefined ? { recurrence } : {}),
+        recurrence: recurrence ?? undefined,
         ...(completedDates !== undefined ? { completedDates } : {}),
         ...(statusId !== undefined ? { statusId } : {}),
         // Explicitly undefined when cleared: the row spreads `existing`, which

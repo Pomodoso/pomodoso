@@ -1,5 +1,5 @@
 import type { RecurrenceRule } from '@pomodoso/types';
-import { applyStatusPlacement, insertTodayTask, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { activeOccurrence, applyStatusPlacement, changeOccurrence, insertTodayTask, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -10,7 +10,6 @@ import { pomodoroSession, task } from '@/db/schema';
 import type { NoteEntry, TaskLink, TaskStatus } from '@/db/schema';
 import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
-import { activeOccurrence } from '@/utils/recurrence';
 import { playSound } from '@/utils/sounds';
 import { markTaskOrderDirty, triggerSync } from '@/utils/sync';
 import { creditedStart, secondsBetween } from '@/utils/time';
@@ -22,11 +21,11 @@ import { useWorkspace } from './useWorkspace';
 // Read inside the write transaction: consecutive adds can precede the next live query.
 function addToToday(wsId: string, id: string, write: (sortOrder: number) => void): void {
   db.transaction(() => {
-    const rows = db.select({ id: task.id, status: task.status, sortOrder: task.sortOrder })
+    const rows = db.select({ id: task.id, status: task.status, sortOrder: task.sortOrder, recurrence: task.recurrence })
       .from(task)
       .where(and(eq(task.workspaceId, wsId), eq(task.isToday, true), isNull(task.deletedAt)))
       .orderBy(asc(task.sortOrder))
-      .all();
+      .all().filter(row => !parseRecurrence(row.recurrence));
     const byId = new Map(rows.map(row => [row.id, row]));
     const next = insertTodayTask([...byId.keys()], id, key => byId.get(key)?.status);
     next.forEach((key, index) => {
@@ -115,40 +114,6 @@ export function useTasks() {
     [scopeId],
   );
 
-  // Mirrors extension's "Add recurring tasks to Today" effect (App.tsx) —
-  // runs whenever tasks/today change, materializing each recurring task's
-  // active occurrence (if any, and not already completed for that
-  // occurrence) into Today. Never touches isPriority — auto-materialization
-  // only ever adds to Today, matching the extension exactly. Idempotent:
-  // each pass skips tasks already isToday/isPriority, so it converges
-  // immediately rather than looping.
-  useEffect(() => {
-    // Which workspaces were actually touched, not just whether any were.
-    // Under "All workspaces" this loop sees tasks from several at once, and
-    // each one's order is its own synced record.
-    const touched = new Set<string>();
-    for (const t of tasks ?? []) {
-      if (!t.recurrence || t.isToday || t.isPriority) continue;
-      const rule = parseRecurrence(t.recurrence);
-      if (!rule) continue;
-      const occ = activeOccurrence(rule, today);
-      if (!occ) continue;
-      if (parseCompletedDates(t.completedDates).includes(occ)) continue;
-      db.update(task).set({ isToday: true }).where(eq(task.id, t.id)).run();
-      touched.add(t.workspaceId);
-    }
-    // Auto-materialization changes Today membership just as much as tapping
-    // the row does, so it has to travel too — the extension's equivalent
-    // writes straight into the synced todayIds. Guarded on having actually
-    // changed something: the effect is idempotent and re-runs on every
-    // tasks/today change, so stamping unconditionally would keep the order
-    // permanently dirty and re-push it forever.
-    if (touched.size > 0) {
-      for (const ws of touched) markTaskOrderDirty(ws);
-      triggerSync();
-    }
-  }, [tasks, today]);
-
   // Scheduled tasks move into Today when their day arrives (or after, if the
   // app wasn't opened that day), and the date is cleared, so taking the task
   // back out of Today sticks. Mirrors the extension's effect in App.tsx.
@@ -213,6 +178,8 @@ export function useTasks() {
   const withMeta = ordered.map(t => {
     const stats = statsByTask.get(t.id);
     const recurrenceRule = parseRecurrence(t.recurrence);
+    // Old orders can still place templates in either section after a pull.
+    if (recurrenceRule) t = { ...t, isPriority: false, isToday: false };
     const completedOccurrences = parseCompletedDates(t.completedDates);
     const links = parseLinks(t.links);
     const noteEntries = parseNoteEntries(t.noteEntries);
@@ -262,27 +229,19 @@ export function useTasks() {
     triggerSync();
   }
 
-  // Mirrors extension's updateTask intercept (App.tsx), extended to cover
-  // 'cancelled' too (extension only special-cases 'done', but its own
-  // recurring tasks never reach 'cancelled' via that path either — its
-  // separate daily cleanup effect, which mobile doesn't replicate, is what
-  // actually keeps a cancelled recurring task from getting stuck there). A
-  // recurring task never reaches a resolved status permanently: resolving
-  // today's occurrence (done OR cancelled) records it in completedDates and
-  // resets status/isToday/isPriority to a clean slate — otherwise isToday
-  // stays true forever and the materialization effect (which skips any task
-  // already isToday) would never re-evaluate it for its next occurrence.
-  //
   // statusId is the custom status picked alongside `status` (null = the
   // default). Omitted means the app is moving the task, not the user: a custom
   // status that still fits is kept, and a hidden default gets a stand-in.
-  function setTaskStatus(id: string, status: TaskStatus, statusId?: string | null): void {
-    const current = (tasks ?? []).find(t => t.id === id);
+  function setTaskStatus(id: string, status: TaskStatus, statusId?: string | null, occurrence?: string): void {
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (!current || current.deletedAt) return;
+    const rule = parseRecurrence(current.recurrence);
+    if (occurrence && !rule) return;
     const nextStatusId = statusId !== undefined
       ? statusId
       : statusIdForSystemChange(status, current?.statusId, settingsValue.taskStatuses);
-    if ((status === 'done' || status === 'cancelled') && current?.recurrence) {
-      resolveRecurringOccurrence(id);
+    if ((status === 'done' || status === 'cancelled') && rule) {
+      if (!changeRecurring(id, status, occurrence)) return;
     } else {
       const nowIso = new Date().toISOString();
       // Stamped when the task reaches a resolved status and cleared when it
@@ -300,7 +259,7 @@ export function useTasks() {
     if (status === 'done') playSound('task-done', settingsValue.soundSettings);
     // Only when the built-in status moves: switching between two custom
     // statuses on the same base must not undo a manual order.
-    if (current?.status !== status) autoSortAfterStatus(id, status);
+    if (!rule && current.status !== status) autoSortAfterStatus(id, status);
     triggerSync();
   }
 
@@ -316,7 +275,7 @@ export function useTasks() {
       ? (t: typeof current) => t.isPriority
       : (t: typeof current) => t.isToday;
     const section = (tasks ?? [])
-      .filter(t => t.workspaceId === current.workspaceId && inSection(t))
+      .filter(t => t.workspaceId === current.workspaceId && !parseRecurrence(t.recurrence) && inSection(t))
       .slice()
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map(t => t.id);
@@ -324,27 +283,32 @@ export function useTasks() {
     if (next !== section) reorderTasks(next);
   }
 
-  function resolveRecurringOccurrence(id: string): void {
-    const current = (tasks ?? []).find(t => t.id === id);
-    const rule = current ? parseRecurrence(current.recurrence) : null;
-    if (!current || !rule) return;
-    // Record the occurrence being resolved, not the calendar day — a
-    // carry-over task may be resolved on a later day than its (missed)
-    // occurrence date; activeOccurrence resolves which one that was.
-    const occ = activeOccurrence(rule, today) ?? today;
-    const completed = new Set(parseCompletedDates(current.completedDates));
-    completed.add(occ);
-    db.update(task)
-      .set({
-        status: 'todo',
-        statusId: statusIdForSystemChange('todo', current.statusId, settingsValue.taskStatuses),
-        isPriority: false,
-        isToday: false,
-        completedDates: JSON.stringify([...completed]),
+  function changeRecurring(id: string, action: 'done' | 'cancelled' | 'undo', occurrence?: string): boolean {
+    return db.transaction(tx => {
+      const current = tx.select().from(task).where(eq(task.id, id)).get();
+      if (!current || current.deletedAt) return false;
+      const rule = parseRecurrence(current.recurrence);
+      if (!rule) return false;
+      const day = new Date().toLocaleDateString('en-CA');
+      const date = occurrence ?? activeOccurrence(rule, day);
+      if (!date) return false;
+      const change = changeOccurrence(rule, parseCompletedDates(current.completedDates), day, date, action);
+      if (!change) return false;
+      tx.update(task).set({
+        ...(action !== 'undo' && {
+          status: 'todo' as const,
+          statusId: statusIdForSystemChange('todo', current.statusId, settingsValue.taskStatuses),
+        }),
+        recurrence: JSON.stringify(change.recurrence),
+        completedDates: JSON.stringify(change.completedDates),
         updatedAt: new Date().toISOString(),
-      })
-      .where(eq(task.id, id))
-      .run();
+      }).where(eq(task.id, id)).run();
+      return true;
+    });
+  }
+
+  function undoOccurrence(id: string, date: string): void {
+    if (changeRecurring(id, 'undo', date)) triggerSync();
   }
 
   // Resets completedDates whenever the rule changes (including clearing
@@ -354,20 +318,23 @@ export function useTasks() {
   // happened to have completed, silently suppressing it from Today. But
   // wiping unconditionally on every save (even a no-op re-save of the same
   // rule) would make a completed carry-over occurrence reappear, forcing
-  // the user to resolve it again — so only clear when the stored JSON
-  // actually differs.
+  // the user to resolve it again. Ignore resolution metadata and key order.
   function setRecurrence(id: string, rule: RecurrenceRule | null): void {
-    const current = (tasks ?? []).find(t => t.id === id);
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (!current || current.deletedAt) return;
+    const previous = parseRecurrence(current.recurrence);
+    if (previous && rule && sameRecurrenceSchedule(previous, rule)) return;
     const nextRecurrence = rule ? JSON.stringify(rule) : null;
-    const ruleChanged = (current?.recurrence ?? null) !== nextRecurrence;
     db.update(task)
       .set({
         recurrence: nextRecurrence,
-        ...(ruleChanged && { completedDates: '[]' }),
+        ...(rule && { isPriority: false, isToday: false, scheduledFor: null }),
+        completedDates: '[]',
         updatedAt: new Date().toISOString(),
       })
       .where(eq(task.id, id))
       .run();
+    if (rule && (current.isToday || current.isPriority)) markTaskOrderDirty(current.workspaceId);
     triggerSync();
   }
 
@@ -468,7 +435,7 @@ export function useTasks() {
   // needs pushing, and triggerSync sends it.
   function togglePriority(id: string, maxPriorities: number): boolean {
     const current = (tasks ?? []).find(t => t.id === id);
-    if (!current) return false;
+    if (!current || parseRecurrence(current.recurrence)) return false;
     if (current.isPriority) {
       db.update(task).set({ isPriority: false }).where(eq(task.id, id)).run();
       markTaskOrderDirty(current.workspaceId);
@@ -477,7 +444,7 @@ export function useTasks() {
     }
     if (isResolvedStatus(current.status)) return false;
     const priorityCount = (tasks ?? []).filter(
-      t => t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)),
+      t => !parseRecurrence(t.recurrence) && t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)),
     ).length;
     if (priorityCount >= maxPriorities) return false;
     db.update(task)
@@ -492,7 +459,7 @@ export function useTasks() {
   // Returns false (no-op) if the task is resolved (see togglePriority).
   function toggleToday(id: string): boolean {
     const current = (tasks ?? []).find(t => t.id === id);
-    if (!current) return false;
+    if (!current || parseRecurrence(current.recurrence)) return false;
     if (current.isToday) {
       db.update(task).set({ isToday: false }).where(eq(task.id, id)).run();
       markTaskOrderDirty(current.workspaceId);
@@ -514,7 +481,7 @@ export function useTasks() {
   // of Today: it's planned for then, not now. Today or earlier puts it in now.
   function scheduleTask(id: string, date: string | null): void {
     const current = (tasks ?? []).find(t => t.id === id);
-    if (!current) return;
+    if (!current || parseRecurrence(current.recurrence)) return;
     const now = new Date().toISOString();
     if (date && date <= today) {
       const intoToday = !current.isToday && !current.isPriority && !isResolvedStatus(current.status);
@@ -606,7 +573,7 @@ export function useTasks() {
     const next = new Map<string, number>();
     orderedIds.forEach(id => {
       const current = byId.get(id);
-      if (!current) return;
+      if (!current || parseRecurrence(current.recurrence)) return;
       const index = next.get(current.workspaceId) ?? 0;
       next.set(current.workspaceId, index + 1);
       if (current.sortOrder === index) return;
@@ -629,6 +596,7 @@ export function useTasks() {
     toggleToday,
     scheduleTask,
     setRecurrence,
+    undoOccurrence,
     setLinks,
     setNoteEntries,
     addManualTime,

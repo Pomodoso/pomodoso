@@ -16,11 +16,12 @@ interface TaskRowProps {
   onPress?: () => void;
   /** Long-press: picks the row up to move it (ReorderableSection). */
   onLongPress?: () => void;
+  onUndo?: () => void;
   onPlayPress?: () => void;
   onStatusPress?: () => void;
 }
 
-export function TaskRow({ title, ticket, meta, status, projectColor, scheduledLabel, onPress, onLongPress, onPlayPress, onStatusPress }: TaskRowProps) {
+export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, scheduledLabel, onPress, onLongPress, onPlayPress, onStatusPress }: TaskRowProps) {
   const resolved = isResolvedStatus(status);
   const dotColor = STATUS_DOT_COLOR[status];
 
@@ -61,6 +62,11 @@ export function TaskRow({ title, ticket, meta, status, projectColor, scheduledLa
           <Text style={styles.meta}>{meta}</Text>
         </View>
       </Pressable>
+      {onUndo && (
+        <Pressable onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Undo ${title}`} hitSlop={8}>
+          <Text style={{ color: colors.info, fontWeight: '600' }}>Undo</Text>
+        </Pressable>
+      )}
       {onPlayPress && (
         <Pressable style={styles.playBtn} onPress={onPlayPress} hitSlop={8}>
           <Ionicons name="play" size={13} color={colors.accent} />
@@ -103,7 +109,7 @@ const styles = StyleSheet.create({
   ticketPillText: { fontFamily: fontMono, fontSize: 10.5, fontWeight: '700', color: colors.info },
   schedulePill: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   schedulePillText: { fontSize: 11, fontWeight: '700', color: colors.info },
-  meta: { fontSize: 12, color: colors.textTertiary },
+  meta: { flexShrink: 1, fontSize: 12, color: colors.textTertiary },
   playBtn: {
     width: 30,
     height: 30,

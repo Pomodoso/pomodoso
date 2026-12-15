@@ -62,8 +62,8 @@ export interface TaskRow extends SyncMeta {
   // and a full reupload after the server mirror changes epoch.
   deletedTimeLogs?: { id: string; deletedAt: string; syncedAt?: string }[] | undefined;
   parentId?: string | null;
-  recurrence?: RecurrenceRule;    // rule that makes this task repeat
-  completedDates?: string[];      // YYYY-MM-DD list of days this recurring task was completed
+  recurrence?: RecurrenceRule | undefined; // undefined clears the schedule
+  completedDates?: string[] | undefined;   // occurrence dates, not resolution days
   // A user-defined status shown in place of `status`, which it maps to (see
   // @pomodoso/types task-status.ts). null/absent = the default label.
   statusId?: string | null;

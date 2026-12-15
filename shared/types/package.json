@@ -8,6 +8,10 @@
       "import": "./src/index.ts",
       "types": "./src/index.ts"
     },
+    "./recurrence": {
+      "import": "./src/recurrence.ts",
+      "types": "./src/recurrence.ts"
+    },
     "./agent-usage": {
       "import": "./src/types/agent-usage.ts",
       "types": "./src/types/agent-usage.ts"
