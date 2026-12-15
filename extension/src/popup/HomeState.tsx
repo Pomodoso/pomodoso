@@ -2765,6 +2765,8 @@ interface TaskRowProps {
 
 function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPage = false, timerRunning, timerHasTask, focusSeconds, onSelect, onPlay, onDone, onDetach, onStatusChange }: TaskRowProps) {
   const isDone = task.status === 'done';
+  const isCancelled = task.status === 'cancelled';
+  const resolved = isDone || isCancelled;
   const statusConfig = useTaskStatusConfig();
   const current = resolveTaskStatus(task.status, task.statusId, statusConfig);
   const [showStatusPicker, setShowStatusPicker] = useState(false);
@@ -2843,20 +2845,23 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
       {(() => {
         const isWip = task.status === 'in_progress' && !isActiveTask;
         const isDelayed = task.status === 'delayed';
-        const btnColor = isDone ? 'var(--color-success)' : isWip ? '#E6B800' : isDelayed ? '#7B5DB4' : 'var(--color-accent)';
+        const btnColor = resolved ? STATUS_CHIP_COLORS[task.status].color : isWip ? '#E6B800' : isDelayed ? '#7B5DB4' : 'var(--color-accent)';
+        const label = current.statusId ? `${current.label} (${STATUS_LABELS[task.status]})` : current.label;
         return index !== undefined ? (
           <button
+            aria-label={`Change status: ${label}`}
             onClick={(e) => { e.stopPropagation(); setShowStatusPicker(v => !v); }}
             style={{ width: 20, height: 20, borderRadius: 5, flexShrink: 0, background: btnColor, color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', cursor: 'pointer', padding: 0 }}
           >
-            {isDone ? '✓' : index}
+            {resolved ? '✓' : index}
           </button>
         ) : (
           <button
+            aria-label={`Change status: ${label}`}
             onClick={(e) => { e.stopPropagation(); setShowStatusPicker(v => !v); }}
-            style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, border: `1.5px solid ${isDone || isWip || isDelayed ? btnColor : 'var(--color-border-strong)'}`, background: isDone ? btnColor : 'transparent', color: '#fff', fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
+            style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, border: `1.5px solid ${resolved || isWip || isDelayed ? btnColor : 'var(--color-border-strong)'}`, background: resolved ? btnColor : 'transparent', color: '#fff', fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}
           >
-            {isDone ? '✓' : ''}
+            {resolved ? '✓' : ''}
           </button>
         );
       })()}
@@ -2873,12 +2878,15 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
         onMouseLeave={() => { clearTimeout(tooltipTimer.current); setTooltipAnchor(null); }}
         style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
       >
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text)', textDecoration: isDone ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text)', textDecoration: resolved ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
           {task.recurrence && (
             <span title={formatRecurrenceLabel(task.recurrence)} style={{ fontSize: 10, color: 'var(--color-info)', marginRight: 4, verticalAlign: 'middle' }}>↺</span>
           )}
           {task.title || <span style={{ color: 'var(--color-text-faint)', fontStyle: 'italic' }}>(untitled)</span>}
         </span>
+        {isCancelled && (
+          <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{STATUS_LABELS.cancelled}</span>
+        )}
         {workspaceBadge && (
           <span style={{ width: 7, height: 7, borderRadius: '50%', background: workspaceBadge.color, flexShrink: 0 }} title={workspaceBadge.name} />
         )}
