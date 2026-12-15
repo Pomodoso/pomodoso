@@ -5,7 +5,7 @@ import {
   applySavedOrder,
   applySavedTodayOrder,
   applyStatusPlacement,
-  forgetTodayPosition,
+  insertSavedTodayTask,
   insertTodayTask,
   reorderSubset,
   statusPlacement,
@@ -79,17 +79,30 @@ test('All without an applicable Today order preserves interleaved manual positio
   const ids = ['a', 'done', 'b'];
   for (const saved of [[], ['gone']]) {
     assert.deepEqual(applySavedTodayOrder(ids, saved, key => key), ['a', 'done', 'b']);
+    assert.equal(insertSavedTodayTask(ids, saved, 'x', key => key), saved);
   }
 });
 
 test('re-adding a task forgets only its old All position across reloads', () => {
   const saved = ['a', 'b', 'done'];
   const workspace = insertTodayTask(['b', 'done'], 'a', key => key);
-  const updated = forgetTodayPosition(saved, 'a');
-  assert.deepEqual(updated, ['b', 'done']);
-  assert.equal(forgetTodayPosition(updated, 'a'), updated);
+  const updated = insertSavedTodayTask(['b', 'done'], saved, 'a', key => key);
+  assert.deepEqual(updated, ['b', 'a', 'done']);
+  assert.deepEqual(insertSavedTodayTask(['b'], ['a'], 'a', key => key), []);
   assert.deepEqual(applySavedTodayOrder(workspace, JSON.parse(JSON.stringify(updated)), key => key),
     ['b', 'a', 'done']);
+});
+
+test('All persists consecutive W2 then W1 additions in arrival order across reloads', () => {
+  const statusOf = (key: string) => key;
+  const w1 = ['a', 'done'];
+  const afterX = insertSavedTodayTask(w1, ['a', 'done'], 'x', statusOf);
+  const w2 = ['x'];
+  const afterY = insertSavedTodayTask([...w1, ...w2], afterX, 'y', statusOf);
+  const union = [...insertTodayTask(w1, 'y', statusOf), ...w2];
+  assert.deepEqual(union, ['a', 'y', 'done', 'x']);
+  assert.deepEqual(applySavedTodayOrder(union, JSON.parse(JSON.stringify(afterY)), statusOf),
+    ['a', 'x', 'y', 'done']);
 });
 
 test('All respects its manual order when another device adds tasks', () => {

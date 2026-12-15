@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TimerMode, TicketRef, TimerStartPayload, TimerAttachPayload, SoundSettings, TimerSettings } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applySavedTodayOrder, applyStatusPlacement, forgetTodayPosition, insertTodayTask, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applySavedTodayOrder, applyStatusPlacement, insertSavedTodayTask, insertTodayTask, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
 import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
@@ -646,15 +646,20 @@ function AppContent() {
       const ids = cur?.todayIds ?? [];
       if (ids.includes(task.id)) return;
       const all = await db.taskOrders.get('all');
-      if (all) {
-        const todayIds = forgetTodayPosition(all.todayIds, task.id);
-        if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
-      }
-      const rows = await db.tasks.bulkGet(ids);
+      // Read the same union as mergedAllOrder, before either order includes this add.
+      const union = all?.todayIds.length
+        ? [...new Set((await db.taskOrders.toArray()).filter(o => o.wsId !== 'all').flatMap(o => o.todayIds))]
+        : ids;
+      const rows = await db.tasks.bulkGet(union);
       const statuses = new Map<string, string>();
       for (const row of rows) if (row && !row.deletedAt) statuses.set(row.id, row.status);
+      const statusOf = (id: string) => statuses.get(id);
+      if (all?.todayIds.length) {
+        const todayIds = insertSavedTodayTask(union, all.todayIds, task.id, statusOf);
+        if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
+      }
       await putWsOrder(targetWsId, {
-        todayIds: insertTodayTask(ids, task.id, id => statuses.get(id)),
+        todayIds: insertTodayTask(ids, task.id, statusOf),
         // Mobile applies backlog positions last; don't let one override Today.
         backlogIds: cur?.backlogIds?.filter(id => id !== task.id) ?? [],
       });
