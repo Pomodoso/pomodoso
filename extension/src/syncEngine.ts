@@ -5,7 +5,7 @@ import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRe
 import { readHabitTimer, rebaseHabitTimer, stopHabitTimer } from './habitTimer';
 import { ensureFreshSession, getExtensionSupabase } from './supabaseClient';
 import {
-  clearPendingSyncChoice, CONTENT_TABLES, getPendingSyncChoice, replaceLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
+  clearPendingSyncChoice, CONTENT_TABLES, getPendingSyncChoice, getSyncChoice, hasLocalData, replaceLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
   type SyncChoice,
 } from './syncChoice';
 import type {
@@ -155,7 +155,7 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
   // mutation sites' debounce, popup open, the background alarm) funnels
   // through this one function, and any of them merging while the dialog is
   // still open would decide the question for the user.
-  if (await needsSyncChoice(scope)) {
+  async function ask() {
     // Only a sync that's still live asks: the popup's open-sync can be
     // cancelled (clearSync: signed out, or fresh entitlements without sync)
     // while this await runs, and a question opened after that has no sync to
@@ -165,11 +165,15 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
       const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
       if (await needsSyncChoice(scope) && _config === config) requestSyncChoice(scope, available);
     }
-    return;
   }
 
-  await push(client, scope, epoch, deviceId);
-  await pull(client, scope, epoch, deviceId ? { deviceId, apiUrl } : undefined);
+  const choice = await getSyncChoice(scope);
+  if (!choice && await hasLocalData()) return ask();
+  // An empty profile has no workspace to push. Don't let a seed arriving
+  // after the check above slip into either push of this unconfirmed cycle.
+  if (choice) await push(client, scope, epoch, deviceId);
+  await pull(client, scope, epoch, deviceId ? { deviceId, apiUrl } : undefined, choice ? undefined : ask);
+  if (!choice) return;
   // Same-named workspaces/habits from other installs / imports converge into
   // one canonical id; if either moved anything, push the result right away.
   const workspacesChanged = await normalizeWorkspaces();
@@ -655,6 +659,7 @@ async function followRunningClock(entities: SyncEntity[]): Promise<void> {
 
 async function pull(
   client: IApiClient, scope: string, epoch: number, limited?: { deviceId: string; apiUrl: string; full?: boolean },
+  onLocalData?: () => Promise<void>,
 ): Promise<PullResponse> {
   const sinceRow = await db.settings.get(SYNC_LAST_PULL_KEY);
   const since = limited?.full ? undefined : readPullCursor(sinceRow?.value as string | undefined, scope);
@@ -668,11 +673,19 @@ async function pull(
   // landed. Local to the pull: the popup and the background can each be in
   // the middle of one, and a shared list could be cleared under the other.
   const clockStops = new Set<string>();
-  await db.transaction('rw', [...CONTENT_TABLES.map(t => db.table(t)), db.settings], async () => {
+  const applied = await db.transaction('rw', [...CONTENT_TABLES.map(t => db.table(t)), db.settings], async () => {
     if (await localSyncEpoch(scope) !== epoch) throw new Error('The sync mirror changed. Try again.');
+    // A popup can finish bootstrapping during the download. Don't combine
+    // its data with the account before the user answers, even locally.
+    if (onLocalData && await needsSyncChoice(scope)) return false;
     await applyPullRows(response, clockStops);
     await db.settings.put({ key: SYNC_LAST_PULL_KEY, value: writePullCursor(scope, response.server_time) });
+    return true;
   });
+  if (!applied) {
+    await onLocalData?.();
+    return response;
+  }
   for (const habitId of clockStops) await stopHabitTimer(habitId);
   await followRunningClock(response.entities);
 

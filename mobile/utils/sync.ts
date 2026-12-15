@@ -17,6 +17,8 @@ import {
 } from '@/utils/syncedSettings';
 import {
   getPendingSyncChoice,
+  getSyncChoice,
+  hasLocalData,
   getSyncMode,
   replaceLocalData,
   needsSyncChoice,
@@ -610,7 +612,10 @@ async function recoverDroppedFields(client: IApiClient, scope: string, epoch: nu
 
 // ─── Pull ─────────────────────────────────────────────────────────────────────
 
-async function pull(client: IApiClient, scope: string, epoch: number, deviceId?: string, full = false): Promise<PullResponse> {
+async function pull(
+  client: IApiClient, scope: string, epoch: number, deviceId?: string, full = false,
+  onLocalData?: () => Promise<void>,
+): Promise<PullResponse> {
   // One full pull the first time a build that stores apps syncs: older
   // builds ignored plugin rows but still advanced the cursor past them, so an
   // incremental pull would never bring back apps saved before the upgrade.
@@ -620,6 +625,12 @@ async function pull(client: IApiClient, scope: string, epoch: number, deviceId?:
   if (deviceId) {
     const { data: { session } } = await getMobileSupabase().auth.getSession();
     if (!session || !API_URL || pullScope(session.user.id, API_URL) !== scope) throw new Error('The active sync account changed.');
+  }
+
+  // Don't install a merge if local data appeared during the first download.
+  if (onLocalData && needsSyncChoice(scope)) {
+    await onLocalData();
+    return response;
   }
 
   // Habits whose clock this pull found it must stop, stopped once it has all landed.
@@ -1196,20 +1207,25 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   // (mutation debounce, foreground, cold start, 60s poll, background fetch)
   // funnels through this one function, and any of them merging while the
   // dialog is still open would decide the question for the user.
-  if (needsSyncChoice(scope)) {
+  async function ask() {
     if (getPendingSyncChoice()?.scope !== scope) {
       const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
       const current = (await getMobileSupabase().auth.getSession()).data.session;
       if (current?.user.id === userId && needsSyncChoice(scope)) requestSyncChoice(scope, available);
     }
-    return;
   }
 
+  const choice = getSyncChoice(scope);
+  if (!choice && hasLocalData()) return ask();
   // Before anything is pushed: rows still holding migration defaults for the
   // fields older builds dropped get their real values (utils/recovery.ts).
   await recoverDroppedFields(client, scope, epoch, deviceId);
+  // Recovery yields even when there's nothing to recover. Recheck just
+  // before push builds its batch synchronously (including device settings).
+  if (!choice && hasLocalData()) return ask();
   await push(client, scope, epoch, deviceId);
-  await pull(client, scope, epoch, deviceId);
+  await pull(client, scope, epoch, deviceId, false, choice ? undefined : ask);
+  if (!choice) return;
   // Same-named workspaces from other installs/devices converge into one
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).

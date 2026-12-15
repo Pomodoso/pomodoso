@@ -85,7 +85,11 @@ function AppContent() {
   useEffect(() => {
     if (!migrated || workspacesArr === undefined) return;
     if (workspacesArr.length === 0) {
-      void db.workspaces.put({ ...DEFAULT_WORKSPACE, updatedAt: now() });
+      // A live query can predate a cloud replacement (or another popup's seed).
+      void db.transaction('rw', db.workspaces, async () => {
+        if (await db.workspaces.filter(w => !w.deletedAt).first()) return;
+        await db.workspaces.put({ ...DEFAULT_WORKSPACE, updatedAt: now() });
+      });
     }
   }, [migrated, workspacesArr]);
 
@@ -109,8 +113,11 @@ function AppContent() {
         const orphanOrder = await db.taskOrders.get('default');
         if (orphans === 0 && !orphanOrder) return;
       }
-      await db.transaction('rw', [db.workspaces, db.tasks, db.habits, db.meetings, db.taskOrders], async () => {
-        if (defaultWs) await db.workspaces.put({ ...defaultWs, id: targetId, syncedAt: undefined });
+      const migratedDefault = await db.transaction('rw', [db.workspaces, db.tasks, db.habits, db.meetings, db.taskOrders], async () => {
+        // Never recreate a sentinel discarded by a concurrent cloud replacement.
+        const current = await db.workspaces.get(defaultWs ? 'default' : targetId);
+        if (!current || current.deletedAt) return false;
+        if (defaultWs) await db.workspaces.put({ ...current, id: targetId, syncedAt: undefined });
         await db.tasks.filter(t => t.workspaceId === 'default').modify({ workspaceId: targetId, syncedAt: undefined });
         await db.habits.filter(h => h.workspaceId === 'default').modify({ workspaceId: targetId, syncedAt: undefined });
         await db.meetings.filter(m => m.workspaceId === 'default').modify({ workspaceId: targetId });
@@ -125,8 +132,9 @@ function AppContent() {
           await db.taskOrders.delete('default');
         }
         if (defaultWs) await db.workspaces.delete('default');
+        return Boolean(defaultWs);
       });
-      if (defaultWs) setActiveWsId(targetId);
+      if (migratedDefault) setActiveWsId(targetId);
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [migrated, workspacesArr]);
