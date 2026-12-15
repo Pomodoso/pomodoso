@@ -14,12 +14,15 @@ import { buttonStyle, inputStyle, labelStyle } from './styles.js';
 export interface FieldChoice {
   value: string;
   label: string;
+  displayOnly?: boolean;
 }
 
 interface RecordFormProps {
   collection: PluginCollection;
   /** What a `ref` or `task` field can be set to (records of its collection, the user's tasks). */
-  choices?: ((field: PluginField) => FieldChoice[] | undefined) | undefined;
+  choices?: ((field: PluginField, linked?: unknown) => FieldChoice[] | undefined) | undefined;
+  /** Persisted links can be retained; defaults and prefills are new choices. */
+  saved?: Record<string, unknown> | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -36,20 +39,27 @@ interface RecordFormProps {
 }
 
 /** One input per field of a collection. Submitting is blocked until required fields are filled. */
-export function RecordForm({ collection, settings, initial, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps) {
+export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps) {
   const isEvent = collection.kind === 'event';
   const [when, setWhen] = useState(() => toLocalInput(occurredAt ?? new Date().toISOString()));
   // Untouched, a new event happens when it's saved, not when the form opened.
   const [whenTouched, setWhenTouched] = useState(false);
   // A checkbox has no "unanswered" look: an unset boolean starts as its
   // default (a record may predate it), else as the false it shows.
-  const [data, setData] = useState<Record<string, unknown>>(() => {
+  const [draft, setData] = useState<Record<string, unknown>>(() => {
     const out = { ...initial };
     for (const f of collection.fields) if (f.type === 'boolean' && out[f.key] === undefined) out[f.key] = f.default ?? false;
     return out;
   });
   // Blocks a second submit while the first write is in flight (it would add a duplicate).
   const [pending, setPending] = useState(false);
+  const data = { ...draft };
+  const options = collection.fields.map((f) => {
+    const linked = saved?.[f.key];
+    const items = choices?.(f, linked);
+    if (f.where && data[f.key] !== linked && !items?.some((o) => o.value === data[f.key])) delete data[f.key];
+    return items;
+  });
   const missing = missingFields(collection, data);
   const set = (key: string, v: unknown) => setData((d) => ({ ...d, [key]: v }));
 
@@ -84,14 +94,14 @@ export function RecordForm({ collection, settings, initial, occurredAt, choices,
         </label>
       ) : null}
       {collection.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 13 }}>{collection.description}</span> : null}
-      {collection.fields.map((f) => (
+      {collection.fields.map((f, index) => (
         <label key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={labelStyle}>
             {fieldLabel(f)}
             {f.optional ? <span style={{ color: 'var(--color-text-faint)', fontWeight: 400 }}> · optional</span> : null}
           </span>
           {f.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>{f.description}</span> : null}
-          <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={choices?.(f)} onChange={(v) => set(f.key, v)} />
+          <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={(v) => set(f.key, v)} />
         </label>
       ))}
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -298,7 +308,7 @@ function SearchSelect({ value, choices, optional, disabled, gone, empty, onChang
   const [open, setOpen] = useState(false);
   const picked = choices.find((c) => c.value === value);
   const needle = q.trim().toLowerCase();
-  const matches = (needle ? choices.filter((c) => c.label.toLowerCase().includes(needle)) : choices).slice(0, 8);
+  const matches = choices.filter((c) => !c.displayOnly && (!needle || c.label.toLowerCase().includes(needle))).slice(0, 8);
   const pick = (v: string | undefined) => {
     onChange(v);
     setQ('');

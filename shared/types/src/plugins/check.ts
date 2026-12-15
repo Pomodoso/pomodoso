@@ -243,6 +243,12 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
     }
   }
 
+  m.collections.forEach((c, i) => c.fields.forEach((f, j) => {
+    if (f.type === 'ref' && f.collection && f.where) {
+      where(['collections', i, 'fields', j, 'where'], collections.get(f.collection), f.where);
+    }
+  }));
+
   function where(path: Path, c: PluginCollection | undefined, w: Where) {
     for (const [k, cond] of Object.entries(w)) {
       const at = [...path, k];

@@ -278,7 +278,7 @@ export default function DocsPage() {
           </p>
           <ul style={{ ...muted, paddingLeft: 20, lineHeight: 1.7, listStyle: 'disc' }}>
             <li>
-              A <b><code>ref</code> field</b> points to a record of another item collection: <code>{'{ key: board, type: ref, collection: board }'}</code>. The form lets you search and pick one by its title. Deleting a board deletes its cards too.
+              A <b><code>ref</code> field</b> points to a record of another item collection: <code>{'{ key: board, type: ref, collection: board }'}</code>. The form lets you search and pick one by its title. Deleting a board deletes its cards too. In Apps 0.5+, add <code>{'where: { state: open }'}</code> to the field to offer only open boards. A card already linked to a closed board keeps that link until you change it.
             </li>
             <li>
               A <b>record's screen</b> is a view with <code>of: board</code>. It isn't one of the app's tabs: it opens when you tap a row of a <code>list</code> or a card of a <code>board</code> that says <code>opens: kanban</code>. Its blocks read the record as <code>$record</code> (its id) and <code>$record.title</code> (any of its fields), so <code>{'filter: { board: $record }'}</code> shows only its cards and <code>{'prefill: { board: $record }'}</code> adds new ones to it.

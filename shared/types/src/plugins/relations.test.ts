@@ -40,6 +40,9 @@ test('record screens and what opens them', () => {
 
 test('a ref points to an existing item collection', () => {
   const card = (m: Mutable) => m.collections[1].fields.find((f: Mutable) => f.key === 'board');
+  assert.match(variant((m) => { card(m).where = { status: 'todo' }; }), /unknown field in "board" "status"/);
+  assert.match(variant((m) => { m.collections[0].fields[0].where = {}; }), /only ref fields take where/);
+  assert.equal(variant((m) => { delete card(m).where; }), '');
   assert.match(variant((m) => { card(m).collection = 'nope'; }), /unknown collection "nope"/);
   assert.match(variant((m) => { delete card(m).collection; }), /a ref field needs the collection/);
   assert.match(variant((m) => { m.collections[0].fields[0].collection = 'card'; }), /only ref fields take a collection/);

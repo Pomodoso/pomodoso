@@ -75,7 +75,7 @@ export interface PluginTasks {
 type Editing =
   | { mode: 'new'; collection: PluginCollection; initial: Record<string, unknown>; title: string }
   | { mode: 'edit'; collection: PluginCollection; record: PluginRecord }
-  | { mode: 'day'; collection: PluginCollection; day: string; initial: Record<string, unknown> };
+  | { mode: 'day'; collection: PluginCollection; day: string; record: PluginRecord | undefined };
 
 /** Active tag-filter choices: collection → field → tag. Each tag-filter block owns one field. */
 type TagFilters = Record<string, Record<string, string | null>>;
@@ -93,7 +93,7 @@ interface BlockCtx extends PluginEnv {
   filtered(collection: string, where?: Parameters<PluginEvaluator['records']>[1]): PluginRecord[];
   edit(e: Editing): void;
   /** What a `ref` or `task` field can be set to; undefined when this client can't list them (tasks on the web). */
-  choices(field: PluginField): FieldChoice[] | undefined;
+  choices(field: PluginField, linked?: unknown): FieldChoice[] | undefined;
 }
 
 /**
@@ -126,10 +126,15 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
     edit: (e) => {
       if (!env.readOnly) setEditing(e);
     },
-    choices: (f) => {
+    choices: (f, linked) => {
       if (f.type === 'task') return env.tasks?.list();
       if (f.type !== 'ref' || !f.collection) return [];
-      return env.evaluator.records(f.collection).map((r) => ({ value: r.id, label: recordTitle(env.manifest, r) }));
+      const options: FieldChoice[] = env.evaluator.records(f.collection, f.where).map((r) => ({ value: r.id, label: recordTitle(env.manifest, r) }));
+      if (f.where && linked && !options.some((o) => o.value === linked)) {
+        const current = env.evaluator.records(f.collection).find((r) => r.id === linked);
+        if (current) options.push({ value: current.id, label: recordTitle(env.manifest, current), displayOnly: true });
+      }
+      return options;
     },
   };
 
@@ -361,7 +366,7 @@ function Block({ block: b, ctx }: { block: PluginBlock; ctx: BlockCtx }): ReactN
             }}
             onPick={
               c.kind === 'daily' && !ctx.readOnly
-                ? (day) => ctx.edit({ mode: 'day', collection: c, day, initial: initialRecordData(c, byDay.get(day)?.data) })
+                ? (day) => ctx.edit({ mode: 'day', collection: c, day, record: byDay.get(day) })
                 : undefined
             }
           />
@@ -444,6 +449,7 @@ function InlineForm({ collectionKey, ctx }: { collectionKey: string; ctx: BlockC
         collection={c}
         settings={ctx.settings}
         initial={initialRecordData(c, todays?.data)}
+        saved={todays?.data}
         submitLabel={saved ? 'Saved ✓' : 'Save'}
         disabled={ctx.readOnly}
         onSubmit={async (data, occurredAt) => {
@@ -859,7 +865,7 @@ function DayPicker({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'day
 function EditSheet({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx; onClose: () => void }) {
   const c = editing.collection;
   const title = editing.mode === 'new' ? editing.title : editing.mode === 'day' ? ctx.stat(editing.day, 'date') : 'Edit';
-  const initial = editing.mode === 'edit' ? editing.record.data : editing.initial;
+  const initial = editing.mode === 'edit' ? editing.record.data : editing.mode === 'day' ? initialRecordData(c, editing.record?.data) : editing.initial;
   return (
     <div
       role="dialog"
@@ -877,6 +883,7 @@ function EditSheet({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
           settings={ctx.settings}
           choices={ctx.choices}
           initial={initial}
+          saved={editing.mode === 'new' ? undefined : editing.record?.data}
           occurredAt={editing.mode === 'edit' ? editing.record.occurred_at ?? undefined : undefined}
           submitLabel={editing.mode === 'new' ? 'Add' : 'Save'}
           disabled={ctx.readOnly}
