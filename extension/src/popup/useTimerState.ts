@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExtensionMessage, ExtensionResponse, TimerState, TimerStartPayload, TimerAttachPayload, TicketRef } from '@pomodoso/types';
 import { IDLE_TIMER_STATE } from '@pomodoso/types';
+import { bindOccurrence, segmentOccurrence, type TimerOccurrence } from '../timer-occurrence';
 
 const DEV_DETECTED_TICKET: TicketRef = {
   provider_kind: 'linear',
@@ -25,16 +26,20 @@ async function sendMessage<T>(message: ExtensionMessage): Promise<T> {
 
 export function useTimerState() {
   const [timerState, setTimerState] = useState<TimerState>({ ...IDLE_TIMER_STATE });
+  const [binding, setBinding] = useState<TimerOccurrence | null>(null);
+  const timerOccurrence = segmentOccurrence(timerState, binding);
   const [detectedTicket, setDetectedTicket] = useState<TicketRef | null>(null);
   const [selectedText, setSelectedText] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
-    const [state, ticket] = await Promise.all([
+    const [state, ticket, stored] = await Promise.all([
       sendMessage<TimerState>({ type: 'timer.getState' }),
       sendMessage<TicketRef | null>({ type: 'ticket.getDetected' }),
+      typeof chrome !== 'undefined' && chrome.storage?.local ? chrome.storage.local.get('timerOccurrence') : undefined,
     ]);
+    setBinding((stored?.['timerOccurrence'] as TimerOccurrence | undefined) ?? null);
     setTimerState(state);
 
     if (ticket && typeof chrome !== 'undefined' && chrome.tabs) {
@@ -97,20 +102,37 @@ export function useTimerState() {
     void querySelection();
   }, []);
 
-  const start = useCallback(async (payload: TimerStartPayload) => {
-    const state = await sendMessage<TimerState>({ type: 'timer.start', payload });
+  const rememberSegment = useCallback(async (state: TimerState, taskId: string | null, occurrence?: string) => {
+    const next = bindOccurrence(state, taskId, occurrence);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) await chrome.storage.local.set({ timerOccurrence: next });
+    setBinding(next);
     setTimerState(state);
   }, []);
 
-  const attachTask = useCallback(async (payload: TimerAttachPayload) => {
+  // Removing a series does not stop its running segment. Drop only the
+  // matching local date, so Done can finish the now ordinary task.
+  const forgetOccurrence = useCallback(async (taskId: string) => {
+    if (timerState.taskId !== taskId || !timerOccurrence) return;
+    const stored = await chrome.storage.local.get('timerOccurrence');
+    if (segmentOccurrence(timerState, stored['timerOccurrence'] as TimerOccurrence | undefined) !== timerOccurrence) return;
+    await chrome.storage.local.remove('timerOccurrence');
+    setBinding(prev => segmentOccurrence(timerState, prev) === timerOccurrence ? null : prev);
+  }, [timerState, timerOccurrence]);
+
+  const start = useCallback(async (payload: TimerStartPayload, occurrence?: string) => {
+    const state = await sendMessage<TimerState>({ type: 'timer.start', payload });
+    await rememberSegment(state, payload.taskId, occurrence);
+  }, [rememberSegment]);
+
+  const attachTask = useCallback(async (payload: TimerAttachPayload, occurrence?: string) => {
     const state = await sendMessage<TimerState>({ type: 'timer.attachTask', payload });
-    setTimerState(state);
-  }, []);
+    await rememberSegment(state, payload.taskId, occurrence);
+  }, [rememberSegment]);
 
   const detachTask = useCallback(async () => {
     const state = await sendMessage<TimerState>({ type: 'timer.detachTask' });
-    setTimerState(state);
-  }, []);
+    await rememberSegment(state, null);
+  }, [rememberSegment]);
 
   const pausePomo = useCallback(async () => {
     const state = await sendMessage<TimerState>({ type: 'timer.pause' });
@@ -139,8 +161,8 @@ export function useTimerState() {
 
   const stop = useCallback(async () => {
     const state = await sendMessage<TimerState>({ type: 'timer.stop' });
-    setTimerState(state);
-  }, []);
+    await rememberSegment(state, null);
+  }, [rememberSegment]);
 
   const clearPendingSegment = useCallback(async () => {
     const state = await sendMessage<TimerState>({ type: 'timer.clearPendingSegment' });
@@ -164,5 +186,5 @@ export function useTimerState() {
     }
   }, []);
 
-  return { timerState, detectedTicket, selectedText, clearSelection, loading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo };
+  return { timerState, timerOccurrence, forgetOccurrence, detectedTicket, selectedText, clearSelection, loading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo };
 }

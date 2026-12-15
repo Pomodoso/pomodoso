@@ -32,7 +32,7 @@ import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import {
   achievementTier, badgeKind, BADGE_CHALLENGE_LENGTH, CHALLENGE_BADGE_KIND, challengeAwardId, challengeProjectedEnd, challengeSkipAllowance, MAX_CHALLENGE_LENGTH_DAYS,
-  nextAchievementTier, sameSchedule,
+  nextAchievementTier, sameSchedule, occurrenceStatus, occurrenceLabel, type OccurrenceRow,
   challengeCanKeepGoing, challengeDaysOf, challengeDaysShown, challengeEarnsBadge,
   challengeKeepGoing, challengeNeedsDecision, challengeProgress, challengeProgressLabel,
   challengeRecordCompletion, challengeRestartEndDate, challengeSkipsLeft, challengeStartOver, challengeStreakLabel,
@@ -68,6 +68,7 @@ export type Tab = 'today' | 'habits' | 'tasks' | 'schedule' | 'apps';
 
 interface HomeStateProps {
   timerState: TimerState;
+  timerOccurrence: string | undefined;
   timerSettings: TimerSettings;
   detectedTicket: TicketRef | null;
   detectedExistingTasks: SelectedTask[];
@@ -77,14 +78,16 @@ interface HomeStateProps {
   todayTasks: TodayTask[];
   backlog: SelectedTask[];
   recurringTemplates: SelectedTask[];
+  occurrences: (OccurrenceRow & { task: TodayTask })[];
+  onOccurrence: (id: string, date: string, action: 'done' | 'cancelled' | 'undo') => void;
   projects: Project[];
   prioritiesFull: boolean;
   onAddToPriorities: (task: SelectedTask) => void;
   onAddToTasks: (task: SelectedTask) => void;
   onRemoveFromToday: (taskId: string) => void;
-  onSelectTask: (task: SelectedTask) => void;
-  onStartTimer: (payload: TimerStartPayload) => Promise<void>;
-  onAttachTask: (payload: TimerAttachPayload) => Promise<void>;
+  onSelectTask: (task: SelectedTask, occurrence?: string) => void;
+  onStartTimer: (payload: TimerStartPayload, occurrence?: string) => Promise<void>;
+  onAttachTask: (payload: TimerAttachPayload, occurrence?: string) => Promise<void>;
   onDoneTask: () => Promise<void>;
   onDetachTask: () => Promise<void>;
   onFinishStopwatch: (closeTask: boolean) => Promise<void>;
@@ -98,7 +101,7 @@ interface HomeStateProps {
   onCancelTimer: () => Promise<void>;
   /** statusId: a custom status chosen in a picker, or null for the default.
    *  Omitted when the app (not the user) is changing the status. */
-  onUpdateTaskStatus: (taskId: string, status: TaskStatus, statusId?: string | null) => void;
+  onUpdateTaskStatus: (taskId: string, status: TaskStatus, statusId?: string | null, occurrence?: string) => void;
   linkedTasks: SelectedTask[];
   onSelectLinkedTask: (task: SelectedTask) => void;
   onAddToBacklog: (ticket: TicketRef) => void;
@@ -264,7 +267,7 @@ function detectionPatternsForUrl(rawUrl: string | undefined): { host: string; do
 }
 
 export function HomeState({
-  timerState, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, backlog, recurringTemplates, projects, prioritiesFull,
+  timerState, timerOccurrence, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, backlog, recurringTemplates, occurrences, onOccurrence, projects, prioritiesFull,
   workspaces, activeWsId, onSetActiveWs, timezone, maxPriorities,
   onAddToPriorities, onAddToTasks, onRemoveFromToday, onSelectTask, onStartTimer, onAttachTask, onDoneTask, onDetachTask, onFinishStopwatch, onPausePomo, onResumePomo, onCompletePomo, onStartBreak, onSnooze, onExtendBreak, onStartNextPomo, onCancelTimer,
   linkedTasks, onSelectLinkedTask,
@@ -284,7 +287,7 @@ export function HomeState({
   });
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [showModePicker, setShowModePicker] = useState<SelectedTask | null>(null);
+  const [showModePicker, setShowModePicker] = useState<{ task: SelectedTask; occurrence: string | undefined } | null>(null);
   const [showDetectionModal, setShowDetectionModal] = useState(false);
   const [linkedDismissed, setLinkedDismissed] = useState(false);
   const detectionPatterns = detectionPatternsForUrl(currentUrl);
@@ -401,8 +404,7 @@ export function HomeState({
       .toArray(),
     [today],
   ) ?? [];
-  const [tasksSubTab, setTasksSubTab] = useState<'backlog' | 'history'>('backlog');
-  const [recurringCollapsed, setRecurringCollapsed] = useState(false);
+  const [tasksSubTab, setTasksSubTab] = useState<'backlog' | 'recurring' | 'history'>('backlog');
   const [backlogSearch, setBacklogSearch] = useState('');
   const [backlogStatusFilter, setBacklogStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [backlogProjectFilter, setBacklogProjectFilter] = useState<string | null>(null);
@@ -598,6 +600,7 @@ export function HomeState({
     const taskIdList = todayTasks.map(t => t.id);
 
     const isFromPriority = priorityIdList.includes(activeId);
+    if (!isFromPriority && !taskIdList.includes(activeId)) return;
     const isOverPriority = priorityIdList.includes(overId) || overId === 'droppable-priority';
     const isOverTasks = taskIdList.includes(overId) || overId === 'droppable-tasks';
 
@@ -765,7 +768,7 @@ export function HomeState({
   const taskIds = new Set(todayTasks.map(t => t.id));
   const isInToday = (id: string) => priorityIds.has(id) || taskIds.has(id);
 
-  const handlePlayTask = (task: SelectedTask) => {
+  const handlePlayTask = (task: SelectedTask, occurrence?: string) => {
     if (isActive && timerState.mode === 'pomodoro') {
       // Pomodoro running — attach task directly (no mode picker needed, pomo doesn't reset)
       void onAttachTask({
@@ -773,10 +776,10 @@ export function HomeState({
         taskTitle: task.title,
         ticketId: null,
         ticketExternalId: task.ticketId,
-      });
+      }, occurrence);
     } else {
       // No timer running (or stopwatch running) — show mode picker
-      setShowModePicker(task);
+      setShowModePicker({ task, occurrence });
     }
   };
 
@@ -1019,16 +1022,16 @@ export function HomeState({
       {/* ── Mode picker modal ── */}
       {showModePicker && (
         <ModePickerModal
-          task={showModePicker}
+          task={showModePicker.task}
           timerSettings={timerSettings}
           onStart={(mode) => {
             void onStartTimer({
               mode,
-              taskId: showModePicker.id,
-              taskTitle: showModePicker.title,
+              taskId: showModePicker.task.id,
+              taskTitle: showModePicker.task.title,
               ticketId: null,
-              ticketExternalId: showModePicker.ticketId,
-            });
+              ticketExternalId: showModePicker.task.ticketId,
+            }, showModePicker.occurrence);
             setShowModePicker(null);
           }}
           onClose={() => setShowModePicker(null)}
@@ -1378,7 +1381,7 @@ export function HomeState({
         if (!detectedTicket || isBreak) return null;
         // Rule-detected tickets may lack an id — dismiss by URL in that case
         if ((detectedTicket.external_id || detectedTicket.external_url) === dismissedTicketId) return null;
-        const todayIds = new Set([...todayPriorities, ...todayTasks].map(t => t.id));
+        const todayIds = new Set([...todayPriorities, ...todayTasks, ...occurrences.map(o => o.task)].map(t => t.id));
         const visibleTasks = detectedExistingTasks.filter(t => !todayIds.has(t.id));
         const bannerMode = visibleTasks.length > 0 ? 'view' : (detectedExistingTasks.length > 0 ? null : 'add');
         if (bannerMode === null) return null;
@@ -1450,7 +1453,32 @@ export function HomeState({
                 </button>
               </div>
             )}
-            {todayPriorities.length === 0 && todayTasks.length === 0 && activeWsId !== 'all' ? (
+            {occurrences.length > 0 && (
+              <section style={{ margin: '8px 12px', padding: '0 8px 4px', borderRadius: 'var(--radius-md)', background: 'color-mix(in srgb, var(--color-info) 7%, var(--color-bg))', border: '1px solid color-mix(in srgb, var(--color-info) 25%, transparent)' }}>
+                <SectionHeader label="Recurring today" done={occurrences.filter(o => o.resolved).length} total={occurrences.length} />
+                {occurrences.map(({ task, occurrence, resolved }) => {
+                  const project = projectById(task.projectId);
+                  const ws = activeWsId === 'all' && workspaces.find(w => w.id === task.workspaceId);
+                  const sameSeries = timerState.taskId === task.id;
+                  const tracking = sameSeries && timerOccurrence === occurrence;
+                  const status = sameSeries && !tracking && task.status === 'in_progress' ? 'todo' : task.status;
+                  return (
+                    <TaskRow key={`${task.id}:${occurrence}`}
+                      task={{ ...task, status: occurrenceStatus(status, resolved) }}
+                      frequency={occurrenceLabel(task.recurrence!, occurrence, today)}
+                      {...(project ? { project } : {})} {...(ws ? { workspaceBadge: ws } : {})}
+                      {...(resolved ? { onUndo: () => onOccurrence(task.id, occurrence, 'undo') } : {})}
+                      isActiveTask={isActive && tracking}
+                      onThisPage={onPageTaskIds.has(task.id)} timerRunning={isActive} timerHasTask={hasTask}
+                      focusSeconds={timerSettings.focusSeconds} onSelect={() => onSelectTask(task, occurrence)}
+                      onPlay={() => handlePlayTask(task, occurrence)} onDone={() => void onDoneTask()} onDetach={() => void onDetachTask()}
+                      onStatusChange={(status, statusId) => onUpdateTaskStatus(task.id, status, statusId, occurrence)}
+                    />
+                  );
+                })}
+              </section>
+            )}
+            {occurrences.length === 0 && todayPriorities.length === 0 && todayTasks.length === 0 && activeWsId !== 'all' ? (
               <button
                 onClick={() => setActiveTab('tasks')}
                 style={{
@@ -1655,15 +1683,15 @@ export function HomeState({
               pomosToday={timerState.pomosCompletedToday}
               trackedMinutesToday={Math.floor(
                 [...new Map(
-                  [...todayPriorities, ...todayTasks, ...backlog, ...completedToday].map(t => [t.id, t])
+                  [...todayPriorities, ...todayTasks, ...recurringTemplates, ...backlog, ...completedToday].map(t => [t.id, t])
                 ).values()]
                   .flatMap(t => t.timeLogs ?? [])
                   .filter(e => e.startedAt.slice(0, 10) === today)
                   .reduce((sum, e) => sum + e.durationSeconds, 0) / 60
               )}
               meetingMinutesToday={visibleMeetings.filter(m => m.logged).reduce((sum, m) => sum + (m.loggedMinutes ?? 0), 0)}
-              tasksDone={[...todayPriorities, ...todayTasks].filter(t => t.status === 'done').length}
-              tasksTotal={todayPriorities.length + todayTasks.length}
+              tasksDone={completedPriorities + completedTasks + occurrences.filter(o => o.resolved === 'done').length}
+              tasksTotal={todayPriorities.length + todayTasks.length + occurrences.length}
             />
           </>
         )}
@@ -1759,6 +1787,7 @@ export function HomeState({
             {/* Sub-tab toggle */}
             <div style={{ display: 'flex', gap: 4, padding: '10px 14px 0' }}>
               <TasksSubTabButton active={tasksSubTab === 'backlog'} onClick={() => setTasksSubTab('backlog')}>Backlog</TasksSubTabButton>
+              <TasksSubTabButton active={tasksSubTab === 'recurring'} onClick={() => setTasksSubTab('recurring')}>Recurring</TasksSubTabButton>
               <TasksSubTabButton active={tasksSubTab === 'history'} onClick={() => setTasksSubTab('history')}>History</TasksSubTabButton>
             </div>
 
@@ -1872,29 +1901,6 @@ export function HomeState({
                   );
                 })()}
 
-                {/* Recurring templates section */}
-                {recurringTemplates.length > 0 && (
-                  <div style={{ padding: '8px 14px 0' }}>
-                    <button
-                      onClick={() => setRecurringCollapsed(v => !v)}
-                      style={{ display: 'flex', alignItems: 'center', width: '100%', background: 'none', border: 'none', cursor: 'pointer', padding: 0, gap: 6, marginBottom: 6 }}
-                    >
-                      <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)', flex: 1, textAlign: 'left' }}>
-                        Recurring
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--color-text-faint)', fontFamily: 'var(--font-mono)' }}>{recurringTemplates.length}</span>
-                      <span style={{ fontSize: 10, color: 'var(--color-text-faint)', marginLeft: 4 }}>{recurringCollapsed ? '▼' : '▲'}</span>
-                    </button>
-                    {!recurringCollapsed && recurringTemplates.map(task => (
-                      <RecurringTemplateRow
-                        key={task.id}
-                        task={task}
-                        onSelect={() => onSelectTask(task)}
-                      />
-                    ))}
-                  </div>
-                )}
-
                 <div style={{ padding: '8px 14px 12px' }}>
                   <button
                     onClick={() => setShowQuickAdd(true)}
@@ -1910,6 +1916,16 @@ export function HomeState({
                   </button>
                 </div>
               </>
+            )}
+
+            {tasksSubTab === 'recurring' && (
+              <div style={{ padding: '12px 14px' }}>
+                <strong>Recurring templates</strong>
+                <p style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Edit the schedule here. Complete each task in Today.</p>
+                {recurringTemplates.map(task => (
+                  <RecurringTemplateRow key={task.id} task={task} onSelect={() => onSelectTask(task)} />
+                ))}
+              </div>
             )}
 
             {tasksSubTab === 'history' && (
@@ -2763,6 +2779,8 @@ function SortableTaskRow(props: TaskRowProps) {
 }
 
 interface TaskRowProps {
+  frequency?: string;
+  onUndo?: () => void;
   index?: number;
   task: SelectedTask & { status: TaskStatus };
   project?: Project | undefined;
@@ -2780,7 +2798,7 @@ interface TaskRowProps {
   onStatusChange: (status: TaskStatus, statusId: string | null) => void;
 }
 
-function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPage = false, timerRunning, timerHasTask, focusSeconds, onSelect, onPlay, onDone, onDetach, onStatusChange }: TaskRowProps) {
+function TaskRow({ frequency, onUndo, index, task, project, workspaceBadge, isActiveTask, onThisPage = false, timerRunning, timerHasTask, focusSeconds, onSelect, onPlay, onDone, onDetach, onStatusChange }: TaskRowProps) {
   const isDone = task.status === 'done';
   const isCancelled = task.status === 'cancelled';
   const resolved = isDone || isCancelled;
@@ -2825,7 +2843,7 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
       }}
     >
       {/* Status picker dropdown */}
-      {showStatusPicker && (
+      {!onUndo && showStatusPicker && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{
@@ -2865,6 +2883,7 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
         const isDelayed = task.status === 'delayed';
         const btnColor = resolved ? STATUS_CHIP_COLORS[task.status].color : isWip ? '#E6B800' : isDelayed ? '#7B5DB4' : 'var(--color-accent)';
         const label = current.statusId ? `${current.label} (${STATUS_LABELS[task.status]})` : current.label;
+        if (onUndo) return <span title={label} style={{ color: btnColor }}>{isCancelled ? '×' : '✓'}</span>;
         return index !== undefined ? (
           <button
             aria-label={`Change status: ${label}`}
@@ -2897,10 +2916,8 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
         style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
       >
         <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text)', textDecoration: resolved ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-          {task.recurrence && (
-            <span title={formatRecurrenceLabel(task.recurrence)} style={{ fontSize: 10, color: 'var(--color-info)', marginRight: 4, verticalAlign: 'middle' }}>↺</span>
-          )}
           {task.title || <span style={{ color: 'var(--color-text-faint)', fontStyle: 'italic' }}>(untitled)</span>}
+          {frequency && <small style={{ display: 'block', color: 'var(--color-info)', whiteSpace: 'normal' }}>↻ {frequency}</small>}
         </span>
         {isCancelled && (
           <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{STATUS_LABELS.cancelled}</span>
@@ -2920,7 +2937,9 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
           </span>
         )}
       </div>
-      {isDone ? (
+      {onUndo ? (
+        <button aria-label={`Undo ${task.title}`} onClick={e => { e.stopPropagation(); onUndo(); }} style={{ background: 'none', border: 0, color: 'var(--color-info)', cursor: 'pointer' }}>Undo</button>
+      ) : isDone ? (
         <button
           onClick={(e) => { e.stopPropagation(); onSelect(); }}
           style={{ padding: '2px 8px', fontSize: 11, fontWeight: 500, cursor: 'pointer', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', color: 'var(--color-text-muted)', flexShrink: 0 }}
@@ -3055,7 +3074,7 @@ function BacklogRow({ task, today, project, isInPriorities, isInTasks, prioritie
           </span>
           <button onClick={onRemove} title="Remove from today" style={{ width: 20, height: 20, border: '1px solid var(--color-border)', borderRadius: 4, background: 'none', cursor: 'pointer', fontSize: 10, color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
         </div>
-      ) : (task.status === 'done' || task.status === 'cancelled') ? (
+      ) : (task.recurrence || task.status === 'done' || task.status === 'cancelled') ? (
         <button
           onClick={e => { e.stopPropagation(); onSelect(); }}
           style={{ padding: '2px 8px', fontSize: 11, fontWeight: 500, cursor: 'pointer', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', color: 'var(--color-text-muted)', flexShrink: 0 }}

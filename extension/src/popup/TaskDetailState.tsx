@@ -4,7 +4,7 @@ import { renderTaskMarkdown } from '../render-markdown';
 import type { TimerStartPayload } from '@pomodoso/types';
 import type { SelectedTask, TaskStatus, Project, TaskLink, TimeLogEntry, NoteEntry, Workspace } from './App';
 import { db, localDate, type RecurrenceRule, type TaskRow } from '../db';
-import { formatRecurrenceLabel } from '../recurrence';
+import { formatRecurrenceLabel, sameRecurrenceSchedule } from '@pomodoso/types';
 import type { RecurrenceFreq } from '@pomodoso/types';
 import { applyFormat, projectArchived, resolveTaskStatus, taskScheduleLabel, taskSchedulePresets, taskStatusOptions, taskTicketIdChange, type FormatKind, type TaskTicketIdDraft } from '@pomodoso/types';
 import { useTaskStatusConfig } from './useTaskStatusConfig';
@@ -20,6 +20,7 @@ const STATUS_ACTIVE_COLORS: Record<TaskStatus, { bg: string; color: string; bord
 
 interface TaskDetailStateProps {
   task: SelectedTask;
+  pendingOccurrence: string | undefined;
   projects: Project[];
   workspaces?: Workspace[];
   activeWsId?: string;
@@ -64,7 +65,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup }: TaskDetailStateProps) {
+export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -127,6 +128,8 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
   const [showRecurrenceEditor, setShowRecurrenceEditor] = useState(false);
   const today = localDate(timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule | undefined>(task.recurrence);
+  useEffect(() => setRecurrenceRule(task.recurrence), [task.recurrence]);
+  const actionable = !recurrenceRule || !!pendingOccurrence;
   const [ruleFreq, setRuleFreq] = useState<RecurrenceFreq>(task.recurrence?.freq ?? 'weekly');
   const [ruleInterval, setRuleInterval] = useState(task.recurrence?.interval ?? 1);
   const [ruleCarryOver, setRuleCarryOver] = useState(task.recurrence?.carryOver ?? true);
@@ -217,16 +220,16 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
       startDate: ruleStartDate || today,
       endDate: ruleHasEnd && ruleEndDate ? ruleEndDate : null,
     };
-    setRecurrenceRule(rule);
     setShowRecurrenceEditor(false);
+    if (task.recurrence && sameRecurrenceSchedule(task.recurrence, rule)) return;
+    setRecurrenceRule(rule);
     onUpdateTask?.({ recurrence: rule });
   };
 
   const handleClearRecurrence = () => {
     setRecurrenceRule(undefined);
     setShowRecurrenceEditor(false);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    onUpdateTask?.({ recurrence: undefined as any });
+    onUpdateTask?.({ recurrence: undefined });
   };
 
   const handleAddTime = async () => {
@@ -268,15 +271,15 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
           </>
         ) : (
           <>
-            {isInToday && onMoveToBacklog && (
+            {!recurrenceRule && isInToday && onMoveToBacklog && (
               <GhostBtn onClick={onMoveToBacklog}>↓ Backlog</GhostBtn>
             )}
-            {!isInPriorities && onAddToPriorities && (
+            {!recurrenceRule && !isInPriorities && onAddToPriorities && (
               <GhostBtn onClick={onAddToPriorities} {...(prioritiesFull ? { disabled: true, title: 'Priorities full (max 3)' } : {})}>
                 ↑ Priority
               </GhostBtn>
             )}
-            {!isInToday && onAddToTasks && (
+            {!recurrenceRule && !isInToday && onAddToTasks && (
               <GhostBtn onClick={onAddToTasks}>+ Today</GhostBtn>
             )}
             <GhostBtn onClick={() => setConfirmDelete(true)} danger>Delete</GhostBtn>
@@ -809,9 +812,9 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
         )}
       </div>
 
-      {/* Status */}
-      <div style={{ padding: '12px 14px 0' }}>
-        <FieldLabel>Status</FieldLabel>
+      {/* Only an active occurrence has a status to change. */}
+      {actionable && <div style={{ padding: '12px 14px 0' }}>
+        <FieldLabel>{pendingOccurrence ? `Status · ${pendingOccurrence}` : 'Status'}</FieldLabel>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
           {taskStatusOptions(statusConfig).map(opt => {
             const isSelected = currentStatus.base === opt.base && currentStatus.statusId === opt.statusId;
@@ -820,8 +823,10 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
               <button
                 key={opt.statusId ?? opt.base}
                 onClick={() => {
-                  setStatus(opt.base);
-                  setStatusId(opt.statusId);
+                  if (!recurrenceRule || (opt.base !== 'done' && opt.base !== 'cancelled')) {
+                    setStatus(opt.base);
+                    setStatusId(opt.statusId);
+                  }
                   onUpdateTask?.({ status: opt.base, statusId: opt.statusId });
                 }}
                 style={{
@@ -837,7 +842,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* Session history + manual time log */}
       <div style={{ padding: '12px 14px 0' }}>
@@ -981,7 +986,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
       <div style={{ flex: 1, minHeight: 16 }} />
 
       {/* Start button — hidden when done or cancelled */}
-      {status !== 'done' && status !== 'cancelled' && (
+      {actionable && status !== 'done' && status !== 'cancelled' && (
         <div style={{ padding: '12px 14px 0' }}>
           <button onClick={handleStart} style={{
             width: '100%', padding: '10px 0',

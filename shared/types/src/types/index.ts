@@ -218,6 +218,9 @@ export interface TicketProviderAdapter {
 export type RecurrenceFreq = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface RecurrenceRule {
+  // Only resolved entries expire with date. An explicitly reopened carry-over
+  // stays pending until resolved. Completion history lives in completedDates.
+  resolutionDay?: { date: string; entries: { occurrence: string; status: 'done' | 'cancelled' | 'todo' }[] };
   freq: RecurrenceFreq;
   interval?: number;        // repeat every N units (default 1); e.g. 2 = biweekly
   carryOver?: boolean;      // if missed, stay in Today until done/cancelled (default true)

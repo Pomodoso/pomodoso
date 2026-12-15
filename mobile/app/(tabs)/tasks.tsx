@@ -27,7 +27,7 @@ import { useTodayDate } from '@/hooks/useTodayDate';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
 import { formatMinutes } from '@/utils/time';
 
-type SubTab = 'backlog' | 'history';
+type SubTab = 'backlog' | 'recurring' | 'history';
 
 const RANGE_OPTIONS: { value: HistoryRange; label: string }[] = [
   { value: 'week', label: 'This week' },
@@ -77,10 +77,7 @@ export default function TasksScreen() {
   const backlog = tasks.filter(
     t => !t.isPriority && !t.isToday && !t.recurrenceRule && !isResolvedStatus(t.status),
   );
-  // Every task with a recurrence rule — a management list, matching
-  // extension's recurringTemplates (App.tsx). Can overlap with the sections
-  // above (a recurring task with an active occurrence also shows under
-  // Today's tasks); that's intentional, not a duplicate-section bug.
+  // Manage all series separately, including ones not yet due.
   const recurringTemplates = tasks.filter(t => t.recurrenceRule);
 
   const history = useTaskHistory();
@@ -103,9 +100,9 @@ export default function TasksScreen() {
       </View>
 
       <View style={styles.subTabRow}>
-        {(['backlog', 'history'] as const).map(t => (
+        {(['backlog', 'recurring', 'history'] as const).map(t => (
           <Pressable key={t} style={[styles.subTabBtn, subTab === t && styles.subTabBtnActive]} onPress={() => setSubTab(t)}>
-            <Text style={[styles.subTabText, subTab === t && styles.subTabTextActive]}>{t === 'backlog' ? 'Backlog' : 'History'}</Text>
+            <Text style={[styles.subTabText, subTab === t && styles.subTabTextActive]}>{t === 'backlog' ? 'Backlog' : t === 'recurring' ? 'Recurring' : 'History'}</Text>
           </Pressable>
         ))}
       </View>
@@ -204,23 +201,22 @@ export default function TasksScreen() {
               />
             </>
           )}
-
-          {recurringTemplates.length > 0 && (
-            <>
-              <Text style={styles.groupTitle}>Recurring</Text>
-              {recurringTemplates.map(t => (
-                <TaskRow
-                  key={t.id}
-                  title={t.title}
-                  ticket={t.ticketRef ?? undefined}
-                  meta={t.recurrenceRule ? formatRecurrenceLabel(t.recurrenceRule) : ''}
-                  status={t.status}
-                  projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
-                  onPress={() => router.push(`/task/${t.id}`)}
-                />
-              ))}
-            </>
-          )}
+        </ScrollView>
+      ) : subTab === 'recurring' ? (
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={styles.groupTitle}>Recurring templates</Text>
+          <Text style={{ color: colors.textTertiary }}>Edit the schedule here. Complete each task in Today.</Text>
+          {recurringTemplates.map(t => (
+            <TaskRow
+              key={t.id}
+              title={t.title}
+              ticket={t.ticketRef ?? undefined}
+              meta={t.recurrenceRule ? formatRecurrenceLabel(t.recurrenceRule) : ''}
+              status={t.status}
+              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
+              onPress={() => router.push(`/task/${t.id}`)}
+            />
+          ))}
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
@@ -264,7 +260,8 @@ export default function TasksScreen() {
                       status={t.status}
                       projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
                       onPress={() => router.push(`/task/${t.id}`)}
-                      onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+                      onStatusPress={recurringTemplates.some(series => series.id === t.id) ? undefined
+                        : () => requestStatus(t.id, t.title, t.status, t.statusId)}
                     />
                   ))}
                 </View>

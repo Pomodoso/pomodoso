@@ -6,7 +6,7 @@ import type { TaskStatus } from '@/db/schema';
 
 import { useSettings } from './useSettings';
 
-type SetTaskStatusFn = (id: string, status: TaskStatus, statusId: string | null) => void;
+type SetTaskStatusFn = (id: string, status: TaskStatus, statusId: string | null, occurrence?: string) => void;
 
 /** Same request/pick/cancel pattern as useStartPicker.ts: tapping a task's
  *  status dot opens a small picker instead of cycling silently. Spread
@@ -14,15 +14,15 @@ type SetTaskStatusFn = (id: string, status: TaskStatus, statusId: string | null)
  *  (Settings → Task statuses), not the five defaults. */
 export function useStatusPicker(setTaskStatus: SetTaskStatusFn) {
   const { settings } = useSettings();
-  const [pending, setPending] = useState<{ id: string; title: string; current: TaskStatusOption } | null>(null);
+  const [pending, setPending] = useState<{ id: string; title: string; current: TaskStatusOption; occurrence?: string } | null>(null);
 
-  function requestStatus(id: string, title: string, status: TaskStatus, statusId: string | null): void {
-    setPending({ id, title, current: resolveTaskStatus(status, statusId, settings.taskStatuses) });
+  function requestStatus(id: string, title: string, status: TaskStatus, statusId: string | null, occurrence?: string): void {
+    setPending({ id, title, occurrence, current: resolveTaskStatus(status, statusId, settings.taskStatuses) });
   }
 
   function pick(option: TaskStatusOption): void {
     if (!pending) return;
-    setTaskStatus(pending.id, option.base, option.statusId);
+    setTaskStatus(pending.id, option.base, option.statusId, pending.occurrence);
     setPending(null);
   }
 

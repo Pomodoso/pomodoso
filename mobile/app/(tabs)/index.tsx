@@ -2,10 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@pomodoso/types';
+import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@pomodoso/types';
 
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
@@ -80,7 +80,7 @@ export default function HomeScreen() {
   // task to swap, and paused/idle should still open the start picker.
   const canAttach = display.status === 'active' && display.kind === 'focus';
   const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
-  const { tasks, setTaskStatus, reorderTasks, togglePriority } = useTasks();
+  const { tasks, setTaskStatus, undoOccurrence, reorderTasks, togglePriority } = useTasks();
   // Mirrors the Tasks screen: the cap is the section's whole point, so a
   // refused promotion says why instead of doing nothing.
   function promoteToPriority(id: string): void {
@@ -94,6 +94,22 @@ export default function HomeScreen() {
   const { projects } = useProjects();
   const projectById = new Map(projects.map(p => [p.id, p]));
   const today = useTodayDate();
+  // Refresh timed occurrences while Today stays open across a due minute.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      clearTimeout(timer);
+      setMinute(Math.floor(Date.now() / 60000));
+      timer = setTimeout(tick, 60000 - Date.now() % 60000);
+    }
+    tick();
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') tick(); });
+    return () => { clearTimeout(timer); sub.remove(); };
+  }, []);
+  const occurrences = tasks.flatMap(task => task.recurrenceRule
+    ? recurringToday(task.recurrenceRule, task.completedOccurrences, today).map(row => ({ ...row, task }))
+    : []).sort(pendingFirst);
   const habitTimer = useHabitTimer(today);
   // Habits on Home: the week's circles, the streak, and today's habits with the
   // ones already met folded under Done (after a moment showing the tick).
@@ -136,8 +152,8 @@ export default function HomeScreen() {
   // Zm tracked", scoped to priorities + today's tasks specifically
   // (excluding backlog), same as todayPriorities/todayTasks there.
   const todayAll = [...priorities, ...todayTasks];
-  const tasksDone = todayAll.filter(t => t.status === 'done').length;
-  const tasksTotal = todayAll.length;
+  const tasksDone = todayAll.filter(t => t.status === 'done').length + occurrences.filter(o => o.resolved === 'done').length;
+  const tasksTotal = todayAll.length + occurrences.length;
   const footerText = `${tasksDone}/${tasksTotal} tasks · ${display.pomosToday} pomo${display.pomosToday === 1 ? '' : 's'} · ${formatMinutes(trackedMinutesToday)} tracked`;
 
   const isStopwatch = display.mode === 'stopwatch';
@@ -327,6 +343,26 @@ export default function HomeScreen() {
             </>
           )}
         </View>
+
+        {occurrences.length > 0 && (
+          <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: colors.infoSoft, borderColor: colors.border, borderWidth: 1 }}>
+            <Text style={[styles.sectionTitle, { color: colors.info }]}>Recurring today · {occurrences.length}</Text>
+            {occurrences.map(({ task: t, occurrence, resolved }) => (
+              <TaskRow
+                key={`${t.id}:${occurrence}`}
+                title={t.title}
+                ticket={t.ticketRef ?? undefined}
+                meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
+                status={occurrenceStatus(t.status, resolved)}
+                projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
+                onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
+                onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
+                onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
+                onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
+              />
+            ))}
+          </View>
+        )}
 
         <ReorderableSection
           title="Today's priorities"

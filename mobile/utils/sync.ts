@@ -91,7 +91,9 @@ function orderedIds(workspaceId: string, list: 'today' | 'priority' | 'backlog')
   return db
     .select({ id: task.id })
     .from(task)
-    .where(and(eq(task.workspaceId, workspaceId), isNull(task.deletedAt), membership))
+    // A legacy order may still flag templates, but never publish them back as ordinary tasks.
+    .where(and(eq(task.workspaceId, workspaceId), isNull(task.deletedAt), membership,
+      or(isNull(task.recurrence), eq(task.recurrence, 'null'))))
     .orderBy(asc(task.sortOrder))
     .all()
     .map(r => r.id);

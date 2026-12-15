@@ -6,6 +6,7 @@ import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig }
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
 import { useTimerState } from './useTimerState';
+import { segmentOccurrence, type TimerOccurrence } from '../timer-occurrence';
 import { useLocalStorage } from './useStorage';
 import { HomeState, type Tab } from './HomeState';
 import { TaskDetailState } from './TaskDetailState';
@@ -23,7 +24,7 @@ import { taskMatchesTicket, urlsMatch } from '../urlMatch';
 import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
-import { activeOccurrence } from '../recurrence';
+import { recurrenceClock, changeOccurrence, pendingFirst, recurringToday } from '@pomodoso/types';
 
 // ─── Re-exported types (consumed by HomeState, TaskDetailState, etc.) ─────────
 export type { TaskStatus, TaskLink, TimeLogEntry, NoteEntry, TaskRow as SelectedTask, ProjectRow as Project, WorkspaceRow as Workspace } from '../db';
@@ -67,7 +68,7 @@ export function App() {
 
 function AppContent() {
   const auth = useAuth();
-  const { timerState, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
+  const { timerState, timerOccurrence, forgetOccurrence, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
 
   // ── Migration: chrome.storage.local → IndexedDB (runs once) ──────────────
   const [migrated, setMigrated] = useState(false);
@@ -150,6 +151,11 @@ function AppContent() {
   // ── Derive plain objects from query results ────────────────────────────────
   const allTasks: Record<string, TaskRow> = {};
   for (const t of allTasksArr ?? []) allTasks[t.id] = t;
+  // Observe the live row: a pull can remove the rule without opening detail.
+  const trackedTask = timerState.taskId ? allTasks[timerState.taskId] : undefined;
+  useEffect(() => {
+    if (timerOccurrence && trackedTask && !trackedTask.recurrence) void forgetOccurrence(trackedTask.id);
+  }, [timerOccurrence, trackedTask, forgetOccurrence]);
 
   const wsOrdersMap: Record<string, WorkspaceOrder> = {};
   for (const o of taskOrdersArr ?? []) {
@@ -270,39 +276,20 @@ function AppContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [migrated]);
 
-  // ── Add recurring tasks to Today when their scheduled time arrives ────────
-  // Runs on every popup open. Tasks with a scheduled time only appear after
-  // that time has passed; all-day tasks appear immediately. Carry-over tasks
-  // also surface a missed past occurrence (see activeOccurrence) so they aren't
-  // lost when the app wasn't opened on the exact occurrence day.
+  // Recurrence is a projection, never membership in a synced order.
+  const [, setMinute] = useState(0);
   useEffect(() => {
-    if (!migrated) return;
-    void (async () => {
-      const today = localDate(timezone);
-      const recurring = await db.tasks.filter(t => !t.deletedAt && !!t.recurrence).toArray();
-      for (const task of recurring) {
-        const occ = activeOccurrence(task.recurrence!, today);
-        if (!occ) continue;
-        if ((task.completedDates ?? []).includes(occ)) continue;
-        const wsId = task.workspaceId ?? 'default';
-        // Read and write in one transaction: the scheduled-task step below
-        // also appends to todayIds, and two unsynchronised read-then-writes
-        // would drop one of the additions.
-        await db.transaction('rw', [db.taskOrders], async () => {
-          const order = await db.taskOrders.get(wsId);
-          const todayIds = order?.todayIds ?? [];
-          if (!todayIds.includes(task.id)) {
-            // updatedAt stamped here, not left to the Dexie hook: the hook
-            // stands down while a pull is applying, and this can run in that
-            // window. Unstamped, a task_order later in the same pull would
-            // win LWW and drop the addition.
-            await putWsOrder(wsId, { todayIds: [...todayIds, task.id], updatedAt: now() });
-          }
-        });
-      }
-    })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [migrated]);
+    const refresh = () => setMinute(Math.floor(Date.now() / 60000));
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      refresh();
+      timer = setTimeout(tick, 60000 - Date.now() % 60000);
+    }
+    tick();
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, []);
+  const { today: localToday, minutes: localMinutes } = recurrenceClock(new Date(), timezone);
 
   // ── Move scheduled tasks into Today when their day arrives ────────────────
   // On or after the day (see taskScheduleDue), so a day the popup wasn't
@@ -313,7 +300,7 @@ function AppContent() {
   // scheduled on another device can arrive with the initial sync, after the
   // open has passed.
   const hasDueScheduled = (allTasksArr ?? []).some(t =>
-    !t.recurrence && taskScheduleDue(t.scheduledFor, t.status, localDate(timezone)));
+    !t.recurrence && taskScheduleDue(t.scheduledFor, t.status, localToday));
   useEffect(() => {
     if (!migrated || !hasDueScheduled) return;
     void (async () => {
@@ -324,15 +311,13 @@ function AppContent() {
       for (const task of due) {
         const wsId = task.workspaceId ?? 'default';
         // One transaction per task: the order append and clearing the date
-        // land together or not at all, and it serialises with the recurring
-        // step above, which appends to the same todayIds.
+        // land together or not at all.
         await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
           const fresh = await db.tasks.get(task.id);
-          if (!fresh?.scheduledFor) return; // handled meanwhile
+          if (!fresh?.scheduledFor || fresh.recurrence) return; // handled meanwhile
           const order = await db.taskOrders.get(wsId);
           const inToday = (order?.priorityIds ?? []).includes(task.id) || (order?.todayIds ?? []).includes(task.id);
-          // Stamped explicitly for the same reason as the recurring step: a
-          // due task often arrives with a pull, and the hook that stamps order
+          // A due task often arrives with a pull, and the hook that stamps order
           // changes stands down while one is applying.
           if (!inToday) await putWsOrder(wsId, { todayIds: [...(order?.todayIds ?? []), task.id], updatedAt: now() });
           await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
@@ -345,7 +330,7 @@ function AppContent() {
 
   // ── Transient UI state ─────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<Tab>('today');
-  const [selectedTask, setSelectedTask] = useState<TaskRow | null>(null);
+  const [selectedTask, setSelectedTask] = useState<(TaskRow & { detailOccurrence?: string }) | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialPage, setSettingsInitialPage] = useState<'main' | 'calendar' | 'account'>('main');
   const [linkingTicket, setLinkingTicket] = useState<TicketRef | null>(null);
@@ -422,13 +407,7 @@ function AppContent() {
         const shouldRemove = async (id: string) => {
           const t = await db.tasks.get(id);
           if (!t) return true;
-          if (t.recurrence) {
-            // Carry-over recurring tasks stay in Today until done/cancelled (they
-            // read as overdue); others are cleared each day and re-added by the
-            // recurring effect on their next scheduled occurrence.
-            if (t.recurrence.carryOver !== false) return false;
-            return true;
-          }
+          if (t.recurrence) return true;
           return t.status === 'done' || t.status === 'cancelled';
         };
         const newPriorityIds = (await Promise.all(order.priorityIds.map(async id => ({ id, remove: await shouldRemove(id) })))).filter(x => !x.remove).map(x => x.id);
@@ -439,7 +418,7 @@ function AppContent() {
         });
       }
     })();
-  }, [dbLoading, lastSeenDateLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dbLoading, lastSeenDateLoading, localToday]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Pending segment handler ────────────────────────────────────────────────
   // Use a stable key instead of the object reference as the dep — the 1-second poller
@@ -504,8 +483,8 @@ function AppContent() {
     ? mergedAllOrder()
     : (wsOrders[activeWsId] ?? INITIAL_WS_ORDER);
 
-  const priorityIds = activeWsOrder.priorityIds;
-  const todayIds    = activeWsOrder.todayIds;
+  const priorityIds = activeWsOrder.priorityIds.filter(id => !allTasks[id]?.recurrence);
+  const todayIds = activeWsOrder.todayIds.filter(id => !allTasks[id]?.recurrence);
   const backlogIds  = activeWsOrder.backlogIds;
 
   // The priorities cap is GLOBAL (max across all workspaces, not per-workspace).
@@ -520,7 +499,7 @@ function AppContent() {
       .flatMap(([, o]) => o.priorityIds)
       .filter(id => {
         const t = allTasks[id];
-        return !!t && t.status !== 'done' && t.status !== 'cancelled';
+        return !!t && !t.recurrence && t.status !== 'done' && t.status !== 'cancelled';
       }),
   ).size;
   const prioritiesFull = totalPriorities >= maxPriorities;
@@ -534,6 +513,12 @@ function AppContent() {
   const recurringTemplates = Object.values(allTasks).filter(t =>
     !!t.recurrence && !t.deletedAt && inWs(t),
   );
+
+  const occurrences = recurringTemplates.flatMap(task =>
+    recurringToday(task.recurrence!, task.completedDates ?? [], localToday, localMinutes,
+      timerState.taskId === task.id ? timerOccurrence : undefined).map(row => ({ ...row, task })),
+  ).sort(pendingFirst);
+  const occurrenceIds = occurrences.map(row => row.task.id);
 
   const backlogUnordered = Object.values(allTasks).filter(t => {
     if (t.status === 'done' || t.status === 'cancelled') return false;
@@ -588,7 +573,7 @@ function AppContent() {
   const linkedTasks = tabUrl
     ? Object.values(allTasks).filter(t => {
         if (t.deletedAt) return false;
-        if (detectedIds.has(t.id)) return false;
+        if (detectedIds.has(t.id) || occurrenceIds.includes(t.id)) return false;
         if (priorityIds.includes(t.id) || todayIds.includes(t.id)) return false;
         return t.links?.some(l => urlsMatch(l.url, tabUrl)) ?? false;
       })
@@ -600,7 +585,7 @@ function AppContent() {
   const onPageTaskIds = useMemo(() => {
     const ids = new Set<string>();
     if (!tabUrl && !activeTicket) return ids;
-    for (const id of [...priorityIds, ...todayIds]) {
+    for (const id of [...priorityIds, ...todayIds, ...occurrenceIds]) {
       const t = allTasks[id];
       if (!t || t.deletedAt) continue;
       const ticketMatch = activeTicket && taskMatchesTicket(t, activeTicket);
@@ -608,7 +593,7 @@ function AppContent() {
       if (ticketMatch || linkMatch) ids.add(id);
     }
     return ids;
-  }, [tabUrl, activeTicket, priorityIds, todayIds, allTasks]);
+  }, [tabUrl, activeTicket, priorityIds, todayIds, occurrenceIds, allTasks]);
 
   const isInToday = (id: string) => priorityIds.includes(id) || todayIds.includes(id);
 
@@ -626,9 +611,10 @@ function AppContent() {
   }, [wsKey, workspacesArr]);
 
   const addToPriorities = useCallback(async (task: TaskRow) => {
-    if (prioritiesFull || priorityIds.includes(task.id)) return;
+    if (task.recurrence || prioritiesFull || priorityIds.includes(task.id)) return;
     await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
       const existing = await db.tasks.get(task.id);
+      if (existing?.recurrence) return;
       if (!existing) await db.tasks.put({ ...task, updatedAt: now() });
       // Brought in by hand before its day: it's here now, so the date is done.
       else if (existing.scheduledFor) await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
@@ -643,9 +629,10 @@ function AppContent() {
   }, [prioritiesFull, priorityIds, orderWsFor]);
 
   const addToTasks = useCallback(async (task: TaskRow) => {
-    if (isInToday(task.id)) return;
+    if (task.recurrence || isInToday(task.id)) return;
     await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
       const existing = await db.tasks.get(task.id);
+      if (existing?.recurrence) return;
       if (!existing) await db.tasks.put({ ...task, updatedAt: now() });
       // Brought in by hand before its day: it's here now, so the date is done.
       else if (existing.scheduledFor) await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
@@ -700,6 +687,7 @@ function AppContent() {
   // out of Today: it's planned for then, not now. Today or earlier puts it in
   // right away, since waiting for the next popup open would only confuse.
   const scheduleTask = useCallback(async (task: TaskRow, date: string | null) => {
+    if (task.recurrence) return;
     const today = localDate(timezone);
     if (date && date <= today) {
       await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
@@ -756,37 +744,34 @@ function AppContent() {
     triggerSync();
   }, [wsKey]);
 
-  const markRecurringDoneToday = useCallback(async (taskId: string) => {
-    const today = localDate(timezone);
-    // Record the occurrence being completed, not the calendar day: a carry-over
-    // task may be completed on a later day than its (missed) occurrence date,
-    // and materialization keys off the occurrence date via activeOccurrence.
-    const rule = allTasks[taskId]?.recurrence;
-    const occ = (rule ? activeOccurrence(rule, today) : null) ?? today;
-    const completedDates = [...new Set([...(allTasks[taskId]?.completedDates ?? []), occ])];
-    const statusId = statusIdForSystemChange('todo', allTasks[taskId]?.statusId, taskStatusConfig);
-    await db.tasks.update(taskId, { completedDates, status: 'todo', statusId, updatedAt: now() });
-    // Reset the open detail too: a recurring task is only "done for today", so its
-    // status goes back to todo (otherwise the detail keeps showing it as Done).
-    setSelectedTask(prev => prev?.id === taskId ? { ...prev, completedDates, status: 'todo', statusId } : prev);
-    // Remove from all workspace orders so it disappears from Today
-    const orders = await db.taskOrders.toArray();
-    for (const order of orders) {
-      if (order.priorityIds.includes(taskId) || order.todayIds.includes(taskId)) {
-        await putWsOrder(order.wsId, {
-          priorityIds: order.priorityIds.filter(i => i !== taskId),
-          todayIds:    order.todayIds.filter(i => i !== taskId),
-        });
-      }
-    }
+  const changeRecurring = useCallback(async (id: string, action: 'done' | 'cancelled' | 'undo', occurrence: string) => {
+    const patch = await db.transaction('rw', db.tasks, async () => {
+      const task = await db.tasks.get(id);
+      if (!task?.recurrence || task.deletedAt) return;
+      const { today, minutes } = recurrenceClock(new Date(), timezone);
+      const tracked = timerState.taskId === id ? timerOccurrence : undefined;
+      const change = changeOccurrence(task.recurrence, task.completedDates ?? [], today, occurrence, action, minutes, tracked);
+      if (!change) return;
+      const reset = action === 'undo' ? {} : {
+        status: 'todo' as const, statusId: statusIdForSystemChange('todo', task.statusId, taskStatusConfig),
+      };
+      const updates = { ...change, ...reset, updatedAt: now() };
+      await db.tasks.update(id, updates);
+      return updates;
+    });
+    if (!patch) return;
+    setSelectedTask(prev => prev?.id === id ? { ...prev, ...patch } : prev);
     triggerSync();
-  }, [allTasks, timezone, taskStatusConfig]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [timezone, taskStatusConfig, timerState.taskId, timerOccurrence]);
 
-  const updateTask = useCallback(async (id: string, updates: Partial<TaskRow>) => {
-    // Recurring tasks use completedDates instead of status:'done' so they reappear tomorrow.
-    if (updates.status === 'done' && allTasks[id]?.recurrence) {
-      await markRecurringDoneToday(id);
-      return;
+  const updateTask = useCallback(async (id: string, updates: Partial<TaskRow>, occurrence?: string) => {
+    if (updates.status && occurrence && !allTasks[id]?.recurrence) return;
+    if (updates.status && allTasks[id]?.recurrence) {
+      if (!occurrence) return; // A template has no implicit completion target.
+      if (updates.status === 'done' || updates.status === 'cancelled') {
+        await changeRecurring(id, updates.status, occurrence);
+        return;
+      }
     }
     // A status change that doesn't name a custom status came from the app (the
     // timer, a quick check), not from a picker: keep a custom status that still
@@ -794,9 +779,16 @@ function AppContent() {
     if (updates.status !== undefined && !('statusId' in updates)) {
       updates = { ...updates, statusId: statusIdForSystemChange(updates.status, allTasks[id]?.statusId, taskStatusConfig) };
     }
+    if (updates.recurrence) updates = { ...updates, scheduledFor: undefined };
     await db.tasks.update(id, { ...updates, updatedAt: now() });
     triggerSync();
-    setSelectedTask(prev => prev?.id === id ? { ...prev, ...updates } : prev);
+    const removedRule = 'recurrence' in updates && !updates.recurrence;
+    setSelectedTask(prev => {
+      if (prev?.id !== id) return prev;
+      const next = { ...prev, ...updates };
+      if (removedRule) delete next.detailOccurrence;
+      return next;
+    });
 
     // Today reorders itself as work resolves: finished and cancelled sink,
     // in-progress rises. Each section is sorted on its own, so a priority never
@@ -805,7 +797,7 @@ function AppContent() {
     // works the same from the Today list, the task detail, or "all".
     // Only when the built-in status moves: switching between two custom
     // statuses on the same base (In review → QA) must not undo a manual order.
-    if (updates.status !== undefined && updates.status !== allTasks[id]?.status && autoSortByStatus) {
+    if (!allTasks[id]?.recurrence && updates.status !== undefined && updates.status !== allTasks[id]?.status && autoSortByStatus) {
       const status = updates.status;
       await db.transaction('rw', [db.taskOrders], async () => {
         for (const order of await db.taskOrders.toArray()) {
@@ -819,7 +811,8 @@ function AppContent() {
       triggerSync();
     }
 
-    if (updates.workspaceId !== undefined) {
+    if (updates.workspaceId !== undefined || updates.recurrence) {
+      const recurring = updates.recurrence ?? allTasks[id]?.recurrence;
       const newWsId = updates.workspaceId ?? 'default';
       await db.transaction('rw', [db.taskOrders], async () => {
         // Scan every order — remove the task from any workspace that isn't the new one
@@ -827,10 +820,10 @@ function AppContent() {
         let wasInPriorities = false;
         let wasInToday = false;
         for (const order of allOrders) {
-          if (order.wsId === newWsId) continue;
+          if (!recurring && order.wsId === newWsId) continue;
           const inP = order.priorityIds.includes(id);
           const inT = order.todayIds.includes(id);
-          if (!inP && !inT) continue;
+          if (!inP && !inT && !(recurring && order.backlogIds?.includes(id))) continue;
           wasInPriorities = wasInPriorities || inP;
           wasInToday = wasInToday || inT;
           await putWsOrder(order.wsId, {
@@ -839,7 +832,7 @@ function AppContent() {
             backlogIds:  (order.backlogIds ?? []).filter(i => i !== id),
           });
         }
-        if (!wasInPriorities && !wasInToday) return;
+        if (recurring || (!wasInPriorities && !wasInToday)) return;
         const newOrder = await db.taskOrders.get(newWsId);
         await putWsOrder(newWsId, {
           ...(wasInPriorities ? { priorityIds: [...(newOrder?.priorityIds ?? []), id] } : {}),
@@ -847,7 +840,7 @@ function AppContent() {
         });
       });
     }
-  }, [allTasks, autoSortByStatus, taskStatusConfig]);
+  }, [allTasks, autoSortByStatus, taskStatusConfig, changeRecurring]);
 
   const deleteTask = useCallback(async (id: string) => {
     await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
@@ -904,6 +897,29 @@ function AppContent() {
 
   // ── Session actions ────────────────────────────────────────────────────────
 
+  // Row, global Pomodoro and stopwatch controls share the same target. If a
+  // newer segment replaced the one on screen, never infer a date from now.
+  const finishTrackedTask = useCallback(async (id: string) => {
+    const stored = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    const current = stored['timerState'] as typeof timerState | undefined;
+    if (!current || current.taskId !== id || current.sessionId !== timerState.sessionId
+      || current.taskSegmentStartedAt !== timerState.taskSegmentStartedAt) return;
+    const task = await db.tasks.get(id);
+    if (!task || task.deletedAt) return;
+    // The local binding can outlive a synced rule. Only a still-recurring
+    // task needs an exact occurrence; a removed rule is an ordinary Done.
+    if (task.recurrence) {
+      const binding = stored['timerOccurrence'] as TimerOccurrence | undefined;
+      if (timerOccurrence && segmentOccurrence(current, binding) === timerOccurrence) {
+        await changeRecurring(id, 'done', timerOccurrence);
+      }
+      return;
+    }
+    const statusId = statusIdForSystemChange('done', task.statusId, taskStatusConfig);
+    await db.tasks.update(id, { status: 'done', statusId, updatedAt: now() });
+    setSelectedTask(prev => prev?.id === id ? { ...prev, status: 'done', statusId } : prev);
+  }, [timerState, timerOccurrence, changeRecurring, taskStatusConfig]);
+
   const handleDoneTask = useCallback(async () => {
     const { taskId, taskSegmentStartedAt } = timerState;
     if (!taskId) { await detachTask(); return; }
@@ -917,19 +933,12 @@ function AppContent() {
         await db.tasks.update(taskId, { timeLogs: [...(task.timeLogs ?? []), entry], updatedAt: now() });
       });
     }
-    // Recurring: mark done for today; one-off: mark permanently done
-    if (allTasks[taskId]?.recurrence) {
-      await markRecurringDoneToday(taskId);
-    } else {
-      const statusId = statusIdForSystemChange('done', allTasks[taskId]?.statusId, taskStatusConfig);
-      await db.tasks.update(taskId, { status: 'done', statusId, updatedAt: now() });
-      setSelectedTask(prev => prev?.id === taskId ? { ...prev, status: 'done', statusId } : prev);
-    }
+    await finishTrackedTask(taskId);
     playSound('task-done', soundSettings);
     await detachTask();
     await clearPendingSegment();
     triggerSync();
-  }, [timerState, detachTask, clearPendingSegment, soundSettings, allTasks, markRecurringDoneToday, taskStatusConfig]);
+  }, [timerState, detachTask, clearPendingSegment, soundSettings, finishTrackedTask]);
 
   const handleDetachTask = useCallback(async () => {
     await detachTask();
@@ -947,22 +956,14 @@ function AppContent() {
           : task.timeLogs;
         await db.tasks.update(taskId, { timeLogs, updatedAt: now() });
       });
-      if (closeTask) {
-        if (allTasks[taskId]?.recurrence) {
-          await markRecurringDoneToday(taskId);
-        } else {
-          const statusId = statusIdForSystemChange('done', allTasks[taskId]?.statusId, taskStatusConfig);
-          await db.tasks.update(taskId, { status: 'done', statusId, updatedAt: now() });
-          setSelectedTask(prev => prev?.id === taskId ? { ...prev, status: 'done', statusId } : prev);
-        }
-      }
+      if (closeTask) await finishTrackedTask(taskId);
     }
     // The worker updates the live-timer beacon inside the timer queue.
     await stop();
     triggerSync();
-  }, [timerState, stop, allTasks, markRecurringDoneToday, taskStatusConfig]);
+  }, [timerState, stop, finishTrackedTask]);
 
-  const handleStartTimer = useCallback(async (payload: TimerStartPayload) => {
+  const handleStartTimer = useCallback(async (payload: TimerStartPayload, occurrence?: string) => {
     if (timerState.status === 'active' && timerState.mode === 'pomodoro' && payload.mode === 'pomodoro') {
       // A start payload's taskId is nullable and this branch forwards it to an
       // attach payload, whose taskId is not — starting a task-less pomodoro
@@ -971,19 +972,19 @@ function AppContent() {
       // one, keep the existing "already running, don't restart" behaviour and
       // do nothing. The non-attach path below already guards taskId the same way.
       if (payload.taskId && payload.taskTitle) {
-        await handleAttachTask({ taskId: payload.taskId, taskTitle: payload.taskTitle, ticketId: payload.ticketId, ticketExternalId: payload.ticketExternalId });
+        await handleAttachTask({ taskId: payload.taskId, taskTitle: payload.taskTitle, ticketId: payload.ticketId, ticketExternalId: payload.ticketExternalId }, occurrence);
       }
       return;
     }
-    await start(payload);
+    await start(payload, occurrence);
     if (payload.mode === 'pomodoro') playSound('focus-start', soundSettings);
-    if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' });
+    if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' }, occurrence);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerState, start, soundSettings, updateTask, timerSettings]);
 
-  const handleAttachTask = useCallback(async (payload: TimerAttachPayload) => {
-    await attachTask(payload);
-    await updateTask(payload.taskId, { status: 'in_progress' });
+  const handleAttachTask = useCallback(async (payload: TimerAttachPayload, occurrence?: string) => {
+    await attachTask(payload, occurrence);
+    await updateTask(payload.taskId, { status: 'in_progress' }, occurrence);
   }, [attachTask, updateTask]);
 
   const handleCancelTimer = useCallback(async () => {
@@ -1244,7 +1245,7 @@ function AppContent() {
           ticket={linkingTicket}
           allTasks={allTasks}
           todayPriorities={todayPriorities}
-          todayTasks={todayTasks}
+          todayTasks={[...occurrences.filter(o => !o.resolved).map(o => o.task), ...todayTasks]}
           backlog={backlog}
           onLink={(task) => void linkTicketToTask(linkingTicket, task)}
           onBack={() => setLinkingTicket(null)}
@@ -1297,11 +1298,14 @@ function AppContent() {
 
   if (selectedTask) {
     const liveTask = allTasks[selectedTask.id];
+    const detailOccurrence = liveTask?.recurrence ? selectedTask.detailOccurrence : undefined;
     return (
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
-          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs, ticketId: liveTask.ticketId } : selectedTask}
+          pendingOccurrence={occurrences.some(row => row.task.id === selectedTask.id && row.occurrence === detailOccurrence && !row.resolved)
+            ? detailOccurrence : undefined}
+          task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs, ticketId: liveTask.ticketId, recurrence: liveTask.recurrence, completedDates: liveTask.completedDates } : selectedTask}
           projects={projects}
           workspaces={workspaces}
           activeWsId={activeWsId}
@@ -1314,14 +1318,14 @@ function AppContent() {
           onMoveToBacklog={() => { void removeFromToday(selectedTask.id); setSelectedTask(null); }}
           onAddToPriorities={() => { void addToPriorities(selectedTask); setSelectedTask(null); }}
           onAddToTasks={() => { void addToTasks(selectedTask); setSelectedTask(null); }}
-          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates)}
+          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates, detailOccurrence)}
           onAddTime={(entry) => addManualTime(selectedTask.id, entry)}
           onDeleteTime={(id) => deleteTimeEntry(selectedTask.id, id)}
           onSchedule={(date) => void scheduleTask(selectedTask, date)}
           onAddProject={(p) => void addProject(p)}
           onUpdateProject={(id, updates) => void updateProject(id, updates)}
           onDeleteProject={(id) => void deleteProject(id)}
-          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload); }}
+          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload, detailOccurrence); }}
           onSelectTask={setSelectedTask}
           onCreateFollowup={(parentId) => void createFollowup(parentId)}
         />
@@ -1333,6 +1337,7 @@ function AppContent() {
     <PopupShell isPro={isPro}>
       <HomeState
         timerState={timerState}
+        timerOccurrence={timerOccurrence}
         timerSettings={timerSettings}
         detectedTicket={activeTicket}
         detectedExistingTasks={detectedExistingTasks}
@@ -1343,6 +1348,8 @@ function AppContent() {
         todayTasks={todayTasks}
         backlog={backlog}
         recurringTemplates={recurringTemplates}
+        occurrences={occurrences}
+        onOccurrence={(id, date, action) => void changeRecurring(id, action, date)}
         projects={projects}
         prioritiesFull={prioritiesFull}
         workspaces={workspaces}
@@ -1355,7 +1362,7 @@ function AppContent() {
         onAddToPriorities={(task) => void addToPriorities(task)}
         onAddToTasks={(task) => void addToTasks(task)}
         onRemoveFromToday={(id) => void removeFromToday(id)}
-        onSelectTask={setSelectedTask}
+        onSelectTask={(task, occurrence) => setSelectedTask(occurrence ? { ...task, detailOccurrence: occurrence } : task)}
         onStartTimer={handleStartTimer}
         onAttachTask={handleAttachTask}
         onDoneTask={handleDoneTask}
@@ -1369,7 +1376,7 @@ function AppContent() {
         onExtendBreak={extendBreak}
         onStartNextPomo={startNextPomo}
         onCancelTimer={handleCancelTimer}
-        onUpdateTaskStatus={(taskId, status, statusId) => void updateTask(taskId, statusId === undefined ? { status } : { status, statusId })}
+        onUpdateTaskStatus={(taskId, status, statusId, occurrence) => void updateTask(taskId, statusId === undefined ? { status } : { status, statusId }, occurrence)}
         onAddToBacklog={(ticket) => void addToBacklog(ticket)}
         onLinkToTask={(ticket) => setLinkingTicket(ticket)}
         onOpenSettings={() => setShowSettings(true)}

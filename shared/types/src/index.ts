@@ -12,6 +12,7 @@ export * from './types/habit-timer';
 export * from './types/habit-week';
 export * from './types/habit-log-id';
 export * from './types/index';
+export * from './recurrence';
 export * from './types/ordering';
 export * from './types/project';
 export * from './types/sync-wire';

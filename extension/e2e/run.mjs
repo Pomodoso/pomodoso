@@ -384,6 +384,195 @@ async function testCustomTaskStatus(browser) {
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 
+async function testRecurringToday(browser) {
+  let popup = await seedThenOpenPopup(browser, async tab => {
+    await seedTasks(tab, ['Ordinary']);
+    const source = readFileSync(createRequire(import.meta.url).resolve('dexie'), 'utf8');
+    await tab.js(`${source}\n;void 0`);
+    await tab.js(`(async () => {
+      const db = new Dexie('pomodoso');
+      await db.open();
+      const tasks = db.table('tasks');
+      const ordinary = (await tasks.toArray()).find(t => t.title === 'Ordinary');
+      const priorityIds = [];
+      for (const title of ['Series A', 'Series B', 'Future']) {
+        const id = crypto.randomUUID();
+        priorityIds.push(id);
+        const recurrence = { freq: 'daily', interval: 7, startDate: title === 'Future' ? '2099-01-01' : new Date().toLocaleDateString('en-CA'), carryOver: title === 'Series A' };
+        await tasks.add({ ...ordinary, id, title, recurrence, completedDates: ['2020-01-01'] });
+      }
+      await db.table('taskOrders').toCollection().modify({ priorityIds });
+    })()`);
+  });
+  await sleep(1300);
+  const body = 'document.body.innerText';
+  const text = await popup.js(body);
+  check('recurring: legacy priorities render once outside sortable lists, future hidden',
+    text.match(/Series A/g)?.length === 1 && !text.includes('Future') && JSON.parse(await popup.js(SORTABLE_ROWS)).length === 1);
+  async function resolve(title, status) {
+    await popup.js(`Array.from(document.querySelectorAll('section [role="button"]')).find(r => r.innerText.includes('${title}'))?.querySelector('button')?.click()`);
+    await sleep(200);
+    await popup.clickButton(`/^${status}$/i`);
+    await sleep(450);
+  }
+  await resolve('Series A', 'Done');
+  await resolve('Series B', 'Cancelled');
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+  await sleep(800);
+  popup = await openPopup(browser);
+  await sleep(1300);
+  const undo = `document.querySelectorAll('button[aria-label^="Undo Series"]').length`;
+  check('recurring: both resolutions survive reopening', await popup.js(undo) === 2 && /Cancelled/i.test(await popup.js(body)));
+  for (const [title, left] of [['Series A', 1], ['Series B', 0]]) {
+    await popup.js(`document.querySelector('button[aria-label="Undo ${title}"]')?.click()`);
+    await sleep(500);
+    check(`recurring: undo ${title} independently`, await popup.js(undo) === left && (await popup.js(body)).includes(title));
+  }
+  async function advanceDay() {
+    await popup.js(`(() => {
+      const Original = Date;
+      window.Date = class extends Original {
+        static now() { return Original.now() + 86400000; }
+        constructor(...args) { super(...(args.length ? args : [Original.now() + 86400000])); }
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    })()`);
+    await sleep(650);
+  }
+  await resolve('Series B', 'Cancelled');
+  await advanceDay();
+  const tomorrow = await popup.js(body);
+  check('recurring: rollover retains only the pending carry-over', tomorrow.includes('Series A') && !tomorrow.includes('Series B'));
+  await resolve('Series A', 'Done');
+  check('recurring: resolving a carry-over keeps its Undo today', await popup.js(undo) === 1);
+  await advanceDay();
+  check('recurring: no empty block after rollover', !/recurring today|Series A|Series B/i.test(await popup.js(body)));
+  await popup.clickButton('/^Tasks$/');
+  await sleep(350);
+  check('recurring: templates not in backlog', !/Series A|Future/.test(await popup.js(body)));
+  await popup.clickButton('/^Recurring$/');
+  await sleep(350);
+  const templates = await popup.js(body);
+  check('recurring: all templates in Recurring', ['Series A', 'Series B', 'Future'].every(t => templates.includes(t)));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
+async function testOccurrenceTimer(browser) {
+  const source = readFileSync(createRequire(import.meta.url).resolve('dexie'), 'utf8');
+  let popup = await seedThenOpenPopup(browser, async tab => {
+    await seedTasks(tab, ['Timed series']);
+    await tab.js(`${source}\n;void 0`);
+    await tab.js(`(async () => {
+      const db = new Dexie('pomodoso');
+      await db.open();
+      await db.table('settings').put({ key: 'timezone', value: 'Asia/Tokyo' });
+      await db.table('tasks').toCollection().modify({
+        recurrence: { freq: 'daily', time: '09:00', startDate: '2026-01-05', carryOver: true }
+      });
+    })()`);
+  });
+  // Freeze the popup calendar only. The real worker still owns the timer.
+  async function clock(iso) {
+    await popup.js(`(() => {
+      const Original = window.realDate ??= Date;
+      window.Date = class extends Original {
+        constructor(...args) { super(...(args.length ? args : ['${iso}'])); }
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    })()`);
+    await sleep(1400);
+  }
+  const before = '2026-01-05T23:55:00Z'; // Tuesday 08:55 Tokyo
+  const after = '2026-01-06T00:05:00Z';
+  const carried = `[...document.querySelectorAll('section [role="button"]')].find(row => row.innerText.includes('2026-01-05'))`;
+  const play = `${carried}?.querySelector('button[title="Start now"]')?.click()`;
+  const undo = `${carried}?.querySelector('button[aria-label="Undo Timed series"]')`;
+  const rows = `document.querySelectorAll('section [aria-label^="Change status:"]').length`;
+  await clock(before);
+  await popup.js(`${source}\n;void 0`);
+  await popup.js(play);
+  await sleep(300);
+  await popup.clickButton('/Log time only/');
+  await sleep(750);
+  // Simulate a mobile pull through Dexie, bypassing the detail's local save.
+  check('recurring: stopwatch is bound before the pull', await popup.js(`(async () => {
+    const db = new Dexie('pomodoso');
+    await db.open();
+    const table = db.table('tasks');
+    const task = (await table.toArray()).find(t => t.title === 'Timed series');
+    window.readSeries = () => table.get(task.id);
+    window.restoreSeries = () => table.update(task.id, { recurrence: task.recurrence, status: 'todo' });
+    const { timerOccurrence } = await chrome.storage.local.get('timerOccurrence');
+    await table.update(task.id, { recurrence: undefined, completedDates: [], syncedAt: new Date().toISOString() });
+    return timerOccurrence?.occurrence === '2026-01-05';
+  })()`));
+  await sleep(650);
+  check('recurring: synced removal clears the local date without stopping the timer', await popup.js(`(async () => {
+    const { timerState, timerOccurrence } = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    return !timerOccurrence && timerState.taskId === (await window.readSeries()).id;
+  })()`));
+  await popup.clickButton('/✓ Done/');
+  await sleep(650);
+  check('recurring: stopwatch Done after synced removal completes the ordinary task', await popup.js(`(async () => {
+    const task = await window.readSeries();
+    return !task.recurrence && task.status === 'done' && !task.completedDates.length;
+  })()`));
+  await popup.js('window.restoreSeries()');
+  await sleep(550);
+  await popup.js(play);
+  await sleep(300);
+  await popup.clickButton('/Log time only/');
+  await sleep(750);
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+  await sleep(800);
+  popup = await openPopup(browser);
+  await clock(after);
+  check('recurring: only Monday tracks after reopening across 09:00', await popup.js(`${rows} === 2 && document.querySelectorAll('button[title^="Mark done"]').length === 1 && !!${carried}?.querySelector('button[title^="Mark done"]')`));
+  await popup.clickButton('/✓ Done/');
+  await sleep(700);
+  check('recurring: stopwatch Done resolves Monday, leaves Tuesday pending', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await sleep(500);
+  await popup.js(`${carried}?.click()`);
+  await sleep(450);
+  check('recurring: detail identifies Monday, not the other pending occurrence', await popup.js(`/Status · 2026-01-05/i.test(document.body.innerText)`));
+  await popup.clickButton('/^Cancelled$/');
+  await sleep(400);
+  await popup.clickButton('/^←$/');
+  await sleep(600);
+  check('recurring: detail cancels exactly Monday', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await clock(before);
+  await popup.clickButton('/start without a task/i');
+  await sleep(500);
+  await popup.js(play);
+  await clock(after);
+  await popup.clickButton('/Task…/');
+  await sleep(250);
+  await popup.clickButton('/✓ Done/');
+  await sleep(650);
+  check('recurring: Pomodoro attach and global Done resolve Monday only', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await sleep(450);
+  await popup.js(play);
+  await sleep(650);
+  await popup.js(`${carried}?.click()`);
+  await sleep(400);
+  await popup.clickButton('/^Remove$/');
+  await sleep(500);
+  await popup.clickButton('/^Cancelled$/');
+  await sleep(500);
+  await popup.js(`${source}\n;void 0`);
+  check('recurring: removing the rule clears the segment date and enables ordinary status without reopening', await popup.js(`(async () => {
+    const db = new Dexie('pomodoso');
+    await db.open();
+    const task = (await db.table('tasks').toArray()).find(t => t.title === 'Timed series');
+    const { timerState, timerOccurrence } = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    return !task.recurrence && task.status === 'cancelled' && timerState.taskId === task.id && !timerOccurrence;
+  })()`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
 async function testSyncedTaskId(browser) {
   const popup = await seedThenOpenPopup(browser, tab => seedTasks(tab, ['Synced ticket task']));
   async function waitFor(condition) {
@@ -620,6 +809,9 @@ async function testDeleteTimeEntry(browser) {
           const task = q.result.find(t => t.title === 'Logged task');
           const ts = new Date().toISOString();
           tx.objectStore('projects').put({ id: '${projectId}', workspaceId: task.workspaceId, name: 'Intake project', color: '#6366f1', createdAt: ts, updatedAt: ts, deletedAt: null });
+          const occurrence = '2026-01-05';
+          const resolutionDay = { date: '2026-01-06', entries: [{ occurrence, status: 'cancelled' }] };
+          store.put({ ...task, id: crypto.randomUUID(), title: 'Archived series', completedDates: [occurrence], recurrence: { freq: 'daily', startDate: occurrence, endDate: occurrence, resolutionDay } });
           store.put({ ...task, projectId: '${projectId}', links: ${JSON.stringify(links)}, timeLogs: [{ id: '${entryId}', startedAt: ts, durationSeconds: 300, mode: 'stopwatch' }] });
         };
         tx.oncomplete = () => resolve(true);
@@ -672,6 +864,10 @@ async function testDeleteTimeEntry(browser) {
     await openBackupPage(fresh);
     const restoredData = JSON.parse(await fresh.js(EXPORT_VIA_UI)).data;
     const restored = restoredData.tasks.find(t => t.title === 'Logged task');
+    const series = restoredData.tasks.find(t => t.title === 'Archived series');
+    check('backup: carry-over occurrence, resolution day and status survive restore', confirmed &&
+      series?.completedDates?.[0] === '2026-01-05' && series.recurrence?.resolutionDay?.date === '2026-01-06' &&
+      series.recurrence.resolutionDay.entries[0].status === 'cancelled');
     check('time: restoring into a fresh browser preserves the deletion', confirmed &&
       JSON.stringify(restored?.deletedTimeLogs) === JSON.stringify(task?.deletedTimeLogs) && restored?.timeLogs?.length === 0);
     check('backup: restoring into a fresh browser preserves the project assignment and reference links', confirmed &&
@@ -709,6 +905,8 @@ async function run(test, browser) {
 
 const browser = await launch(EXTENSION_DIR);
 try {
+  await run(testRecurringToday, browser);
+  await run(testOccurrenceTimer, browser);
   await run(testSyncedTaskId, browser);
   await run(testReorder, browser);
   await run(testChallengeDecision, browser);
