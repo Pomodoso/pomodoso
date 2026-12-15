@@ -255,7 +255,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
   const descPreviewHtml = renderTaskMarkdown(description || '_No description yet._');
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div className="task-detail" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
 
       {/* Header */}
       <div style={{ flexShrink: 0, padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8 }}>

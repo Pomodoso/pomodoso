@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '@/constants/theme';
 import type { ProjectRow, WorkspaceRow } from '@/db/schema';
@@ -27,6 +28,7 @@ export function AddTaskModal({
   visible, projects, selectedProjectId, workspaces, workspaceId, onWorkspaceChange,
   onRequestProject, onSubmit, onCancel,
 }: AddTaskModalProps) {
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const selectedProject = projects.find(p => p.id === selectedProjectId) ?? null;
 
@@ -47,9 +49,13 @@ export function AddTaskModal({
           it opens for. Padding rather than position: the sheet is already
           bottom-anchored and position would fight its own layout. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Pressable style={styles.backdrop} onPress={handleCancel}>
+      <Pressable style={[styles.backdrop, { paddingTop: insets.top }]} onPress={handleCancel}>
         <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
           <Text style={styles.prompt}>New task</Text>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: Math.max(36, insets.bottom) }}
+          >
           <TextInput
             style={styles.input}
             placeholder="What do you need to do?"
@@ -61,7 +67,7 @@ export function AddTaskModal({
             onSubmitEditing={handleSubmit}
           />
           {workspaces.length > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.wsRow} contentContainerStyle={styles.wsRowContent}>
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.wsRow} contentContainerStyle={styles.wsRowContent}>
               {workspaces.map(w => (
                 <Pressable
                   key={w.id}
@@ -90,6 +96,7 @@ export function AddTaskModal({
           <Pressable style={styles.cancel} onPress={handleCancel}>
             <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
+          </ScrollView>
         </Pressable>
       </Pressable>
       </KeyboardAvoidingView>
@@ -103,8 +110,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 36,
+    maxHeight: '100%',
+    flexShrink: 1,
+    paddingTop: 20,
+    paddingHorizontal: 20,
   },
   prompt: {
     fontSize: 12,
