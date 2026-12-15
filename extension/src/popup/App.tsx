@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TimerMode, TicketRef, TimerStartPayload, TimerAttachPayload, SoundSettings, TimerSettings } from '@pomodoso/types';
-import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applySavedTodayOrder, applyStatusPlacement, insertTodayTask, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
+import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, applySavedOrder, applySavedTodayOrder, applyStatusPlacement, forgetTodayPosition, insertTodayTask, statusIdForSystemChange, syncModeFor, taskScheduleDue } from '@pomodoso/types';
 import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig } from './useTaskStatusConfig';
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
@@ -645,6 +645,11 @@ function AppContent() {
       const cur = await db.taskOrders.get(targetWsId);
       const ids = cur?.todayIds ?? [];
       if (ids.includes(task.id)) return;
+      const all = await db.taskOrders.get('all');
+      if (all) {
+        const todayIds = forgetTodayPosition(all.todayIds, task.id);
+        if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
+      }
       const rows = await db.tasks.bulkGet(ids);
       const statuses = new Map<string, string>();
       for (const row of rows) if (row && !row.deletedAt) statuses.set(row.id, row.status);

@@ -98,9 +98,16 @@ export function insertTodayTask(ids: string[], id: string, statusOf: (id: string
   return insertBeforeClosed(ids, [id], statusOf);
 }
 
+/** A re-add is a new arrival, not a restoration of its old All position. */
+export function forgetTodayPosition(saved: string[], id: string): string[] {
+  return saved.includes(id) ? saved.filter(other => other !== id) : saved;
+}
+
 /** A device-local manual order may not yet know tasks added on another device. */
 export function applySavedTodayOrder(ids: string[], saved: string[], statusOf: (id: string) => string | undefined): string[] {
   const known = new Set(saved);
+  // All can exist solely for a Backlog or Priorities drag.
+  if (!ids.some(id => known.has(id))) return ids;
   const incoming = ids.filter(id => !known.has(id) && statusPlacement(statusOf(id) ?? '') !== 'end');
   const ordered = applySavedOrder(ids, saved);
   return incoming.length ? insertBeforeClosed(ordered, incoming, statusOf) : ordered;

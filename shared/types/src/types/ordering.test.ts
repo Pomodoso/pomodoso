@@ -5,6 +5,7 @@ import {
   applySavedOrder,
   applySavedTodayOrder,
   applyStatusPlacement,
+  forgetTodayPosition,
   insertTodayTask,
   reorderSubset,
   statusPlacement,
@@ -72,6 +73,23 @@ test('Today inserts after open tasks and before Done and Cancelled, even after r
   const saved = JSON.stringify(add(ids, 'a'));
   assert.deepEqual(add(JSON.parse(saved), 'b'),
     ['delayed', 'todo', 'in_progress', 'a', 'b', 'cancelled', 'done']);
+});
+
+test('All without an applicable Today order preserves interleaved manual positions', () => {
+  const ids = ['a', 'done', 'b'];
+  for (const saved of [[], ['gone']]) {
+    assert.deepEqual(applySavedTodayOrder(ids, saved, key => key), ['a', 'done', 'b']);
+  }
+});
+
+test('re-adding a task forgets only its old All position across reloads', () => {
+  const saved = ['a', 'b', 'done'];
+  const workspace = insertTodayTask(['b', 'done'], 'a', key => key);
+  const updated = forgetTodayPosition(saved, 'a');
+  assert.deepEqual(updated, ['b', 'done']);
+  assert.equal(forgetTodayPosition(updated, 'a'), updated);
+  assert.deepEqual(applySavedTodayOrder(workspace, JSON.parse(JSON.stringify(updated)), key => key),
+    ['b', 'a', 'done']);
 });
 
 test('All respects its manual order when another device adds tasks', () => {
