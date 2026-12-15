@@ -6,6 +6,7 @@ import { TaskStatusConfigContext, useLiveTaskStatusConfig, useTaskStatusConfig }
 import { useAuth } from './useAuth';
 import { playSound } from '../sounds';
 import { useTimerState } from './useTimerState';
+import { segmentOccurrence, type TimerOccurrence } from '../timer-occurrence';
 import { useLocalStorage } from './useStorage';
 import { HomeState, type Tab } from './HomeState';
 import { TaskDetailState } from './TaskDetailState';
@@ -23,7 +24,7 @@ import { taskMatchesTicket, urlsMatch } from '../urlMatch';
 import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
-import { activeOccurrence, changeOccurrence, pendingFirst, recurringToday } from '@pomodoso/types';
+import { recurrenceClock, changeOccurrence, pendingFirst, recurringToday } from '@pomodoso/types';
 
 // ─── Re-exported types (consumed by HomeState, TaskDetailState, etc.) ─────────
 export type { TaskStatus, TaskLink, TimeLogEntry, NoteEntry, TaskRow as SelectedTask, ProjectRow as Project, WorkspaceRow as Workspace } from '../db';
@@ -67,7 +68,7 @@ export function App() {
 
 function AppContent() {
   const auth = useAuth();
-  const { timerState, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
+  const { timerState, timerOccurrence, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
 
   // ── Migration: chrome.storage.local → IndexedDB (runs once) ──────────────
   const [migrated, setMigrated] = useState(false);
@@ -283,7 +284,7 @@ function AppContent() {
     document.addEventListener('visibilitychange', refresh);
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
-  const localToday = localDate(timezone);
+  const { today: localToday, minutes: localMinutes } = recurrenceClock(new Date(), timezone);
 
   // ── Move scheduled tasks into Today when their day arrives ────────────────
   // On or after the day (see taskScheduleDue), so a day the popup wasn't
@@ -324,7 +325,7 @@ function AppContent() {
 
   // ── Transient UI state ─────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<Tab>('today');
-  const [selectedTask, setSelectedTask] = useState<TaskRow | null>(null);
+  const [selectedTask, setSelectedTask] = useState<(TaskRow & { detailOccurrence?: string }) | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialPage, setSettingsInitialPage] = useState<'main' | 'calendar' | 'account'>('main');
   const [linkingTicket, setLinkingTicket] = useState<TicketRef | null>(null);
@@ -509,7 +510,8 @@ function AppContent() {
   );
 
   const occurrences = recurringTemplates.flatMap(task =>
-    recurringToday(task.recurrence!, task.completedDates ?? [], localToday).map(row => ({ ...row, task })),
+    recurringToday(task.recurrence!, task.completedDates ?? [], localToday, localMinutes,
+      timerState.taskId === task.id ? timerOccurrence : undefined).map(row => ({ ...row, task })),
   ).sort(pendingFirst);
   const occurrenceIds = occurrences.map(row => row.task.id);
 
@@ -737,14 +739,13 @@ function AppContent() {
     triggerSync();
   }, [wsKey]);
 
-  const changeRecurring = useCallback(async (id: string, action: 'done' | 'cancelled' | 'undo', occurrence?: string) => {
+  const changeRecurring = useCallback(async (id: string, action: 'done' | 'cancelled' | 'undo', occurrence: string) => {
     const patch = await db.transaction('rw', db.tasks, async () => {
       const task = await db.tasks.get(id);
       if (!task?.recurrence || task.deletedAt) return;
-      const today = localDate(timezone);
-      const date = occurrence ?? activeOccurrence(task.recurrence, today);
-      if (!date) return;
-      const change = changeOccurrence(task.recurrence, task.completedDates ?? [], today, date, action);
+      const { today, minutes } = recurrenceClock(new Date(), timezone);
+      const tracked = timerState.taskId === id ? timerOccurrence : undefined;
+      const change = changeOccurrence(task.recurrence, task.completedDates ?? [], today, occurrence, action, minutes, tracked);
       if (!change) return;
       const reset = action === 'undo' ? {} : {
         status: 'todo' as const, statusId: statusIdForSystemChange('todo', task.statusId, taskStatusConfig),
@@ -756,14 +757,16 @@ function AppContent() {
     if (!patch) return;
     setSelectedTask(prev => prev?.id === id ? { ...prev, ...patch } : prev);
     triggerSync();
-  }, [timezone, taskStatusConfig]);
-  const markRecurringDoneToday = useCallback((id: string, occurrence?: string) => changeRecurring(id, 'done', occurrence), [changeRecurring]);
+  }, [timezone, taskStatusConfig, timerState.taskId, timerOccurrence]);
 
-  const updateTask = useCallback(async (id: string, updates: Partial<TaskRow>) => {
-    // Recurring tasks use completedDates instead of status:'done' so they reappear tomorrow.
-    if ((updates.status === 'done' || updates.status === 'cancelled') && allTasks[id]?.recurrence) {
-      await changeRecurring(id, updates.status);
-      return;
+  const updateTask = useCallback(async (id: string, updates: Partial<TaskRow>, occurrence?: string) => {
+    if (updates.status && occurrence && !allTasks[id]?.recurrence) return;
+    if (updates.status && allTasks[id]?.recurrence) {
+      if (!occurrence) return; // A template has no implicit completion target.
+      if (updates.status === 'done' || updates.status === 'cancelled') {
+        await changeRecurring(id, updates.status, occurrence);
+        return;
+      }
     }
     // A status change that doesn't name a custom status came from the app (the
     // timer, a quick check), not from a picker: keep a custom status that still
@@ -883,7 +886,27 @@ function AppContent() {
 
   // ── Session actions ────────────────────────────────────────────────────────
 
-  const handleDoneTask = useCallback(async (occurrence?: string) => {
+  // Row, global Pomodoro and stopwatch controls share the same target. If a
+  // newer segment replaced the one on screen, never infer a date from now.
+  const finishTrackedTask = useCallback(async (id: string) => {
+    const task = await db.tasks.get(id);
+    if (!task || task.deletedAt) return;
+    if (timerOccurrence) {
+      const stored = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+      const current = stored['timerState'] as typeof timerState | undefined;
+      const binding = stored['timerOccurrence'] as TimerOccurrence | undefined;
+      if (current && segmentOccurrence(current, binding) === timerOccurrence && segmentOccurrence(timerState, binding) === timerOccurrence) {
+        await changeRecurring(id, 'done', timerOccurrence);
+      }
+      return;
+    }
+    if (task.recurrence) return;
+    const statusId = statusIdForSystemChange('done', task.statusId, taskStatusConfig);
+    await db.tasks.update(id, { status: 'done', statusId, updatedAt: now() });
+    setSelectedTask(prev => prev?.id === id ? { ...prev, status: 'done', statusId } : prev);
+  }, [timerState, timerOccurrence, changeRecurring, taskStatusConfig]);
+
+  const handleDoneTask = useCallback(async () => {
     const { taskId, taskSegmentStartedAt } = timerState;
     if (!taskId) { await detachTask(); return; }
     const elapsed = taskSegmentStartedAt ? Math.floor((Date.now() - taskSegmentStartedAt) / 1000) : 0;
@@ -896,19 +919,12 @@ function AppContent() {
         await db.tasks.update(taskId, { timeLogs: [...(task.timeLogs ?? []), entry], updatedAt: now() });
       });
     }
-    // Recurring: mark done for today; one-off: mark permanently done
-    if (allTasks[taskId]?.recurrence) {
-      await markRecurringDoneToday(taskId, occurrence);
-    } else {
-      const statusId = statusIdForSystemChange('done', allTasks[taskId]?.statusId, taskStatusConfig);
-      await db.tasks.update(taskId, { status: 'done', statusId, updatedAt: now() });
-      setSelectedTask(prev => prev?.id === taskId ? { ...prev, status: 'done', statusId } : prev);
-    }
+    await finishTrackedTask(taskId);
     playSound('task-done', soundSettings);
     await detachTask();
     await clearPendingSegment();
     triggerSync();
-  }, [timerState, detachTask, clearPendingSegment, soundSettings, allTasks, markRecurringDoneToday, taskStatusConfig]);
+  }, [timerState, detachTask, clearPendingSegment, soundSettings, finishTrackedTask]);
 
   const handleDetachTask = useCallback(async () => {
     await detachTask();
@@ -926,22 +942,14 @@ function AppContent() {
           : task.timeLogs;
         await db.tasks.update(taskId, { timeLogs, updatedAt: now() });
       });
-      if (closeTask) {
-        if (allTasks[taskId]?.recurrence) {
-          await markRecurringDoneToday(taskId);
-        } else {
-          const statusId = statusIdForSystemChange('done', allTasks[taskId]?.statusId, taskStatusConfig);
-          await db.tasks.update(taskId, { status: 'done', statusId, updatedAt: now() });
-          setSelectedTask(prev => prev?.id === taskId ? { ...prev, status: 'done', statusId } : prev);
-        }
-      }
+      if (closeTask) await finishTrackedTask(taskId);
     }
     // The worker updates the live-timer beacon inside the timer queue.
     await stop();
     triggerSync();
-  }, [timerState, stop, allTasks, markRecurringDoneToday, taskStatusConfig]);
+  }, [timerState, stop, finishTrackedTask]);
 
-  const handleStartTimer = useCallback(async (payload: TimerStartPayload) => {
+  const handleStartTimer = useCallback(async (payload: TimerStartPayload, occurrence?: string) => {
     if (timerState.status === 'active' && timerState.mode === 'pomodoro' && payload.mode === 'pomodoro') {
       // A start payload's taskId is nullable and this branch forwards it to an
       // attach payload, whose taskId is not — starting a task-less pomodoro
@@ -950,19 +958,19 @@ function AppContent() {
       // one, keep the existing "already running, don't restart" behaviour and
       // do nothing. The non-attach path below already guards taskId the same way.
       if (payload.taskId && payload.taskTitle) {
-        await handleAttachTask({ taskId: payload.taskId, taskTitle: payload.taskTitle, ticketId: payload.ticketId, ticketExternalId: payload.ticketExternalId });
+        await handleAttachTask({ taskId: payload.taskId, taskTitle: payload.taskTitle, ticketId: payload.ticketId, ticketExternalId: payload.ticketExternalId }, occurrence);
       }
       return;
     }
-    await start(payload);
+    await start(payload, occurrence);
     if (payload.mode === 'pomodoro') playSound('focus-start', soundSettings);
-    if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' });
+    if (payload.taskId) await updateTask(payload.taskId, { status: 'in_progress' }, occurrence);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerState, start, soundSettings, updateTask, timerSettings]);
 
-  const handleAttachTask = useCallback(async (payload: TimerAttachPayload) => {
-    await attachTask(payload);
-    await updateTask(payload.taskId, { status: 'in_progress' });
+  const handleAttachTask = useCallback(async (payload: TimerAttachPayload, occurrence?: string) => {
+    await attachTask(payload, occurrence);
+    await updateTask(payload.taskId, { status: 'in_progress' }, occurrence);
   }, [attachTask, updateTask]);
 
   const handleCancelTimer = useCallback(async () => {
@@ -1280,6 +1288,8 @@ function AppContent() {
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
+          pendingOccurrence={occurrences.some(row => row.task.id === selectedTask.id && row.occurrence === selectedTask.detailOccurrence && !row.resolved)
+            ? selectedTask.detailOccurrence : undefined}
           task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs, ticketId: liveTask.ticketId, recurrence: liveTask.recurrence, completedDates: liveTask.completedDates } : selectedTask}
           projects={projects}
           workspaces={workspaces}
@@ -1293,14 +1303,14 @@ function AppContent() {
           onMoveToBacklog={() => { void removeFromToday(selectedTask.id); setSelectedTask(null); }}
           onAddToPriorities={() => { void addToPriorities(selectedTask); setSelectedTask(null); }}
           onAddToTasks={() => { void addToTasks(selectedTask); setSelectedTask(null); }}
-          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates)}
+          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates, selectedTask.detailOccurrence)}
           onAddTime={(entry) => addManualTime(selectedTask.id, entry)}
           onDeleteTime={(id) => deleteTimeEntry(selectedTask.id, id)}
           onSchedule={(date) => void scheduleTask(selectedTask, date)}
           onAddProject={(p) => void addProject(p)}
           onUpdateProject={(id, updates) => void updateProject(id, updates)}
           onDeleteProject={(id) => void deleteProject(id)}
-          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload); }}
+          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload, selectedTask.detailOccurrence); }}
           onSelectTask={setSelectedTask}
           onCreateFollowup={(parentId) => void createFollowup(parentId)}
         />
@@ -1312,6 +1322,7 @@ function AppContent() {
     <PopupShell isPro={isPro}>
       <HomeState
         timerState={timerState}
+        timerOccurrence={timerOccurrence}
         timerSettings={timerSettings}
         detectedTicket={activeTicket}
         detectedExistingTasks={detectedExistingTasks}
@@ -1336,7 +1347,7 @@ function AppContent() {
         onAddToPriorities={(task) => void addToPriorities(task)}
         onAddToTasks={(task) => void addToTasks(task)}
         onRemoveFromToday={(id) => void removeFromToday(id)}
-        onSelectTask={setSelectedTask}
+        onSelectTask={(task, occurrence) => setSelectedTask(occurrence ? { ...task, detailOccurrence: occurrence } : task)}
         onStartTimer={handleStartTimer}
         onAttachTask={handleAttachTask}
         onDoneTask={handleDoneTask}
@@ -1350,7 +1361,7 @@ function AppContent() {
         onExtendBreak={extendBreak}
         onStartNextPomo={startNextPomo}
         onCancelTimer={handleCancelTimer}
-        onUpdateTaskStatus={(taskId, status, statusId) => void updateTask(taskId, statusId === undefined ? { status } : { status, statusId })}
+        onUpdateTaskStatus={(taskId, status, statusId, occurrence) => void updateTask(taskId, statusId === undefined ? { status } : { status, statusId }, occurrence)}
         onAddToBacklog={(ticket) => void addToBacklog(ticket)}
         onLinkToTask={(ticket) => setLinkingTicket(ticket)}
         onOpenSettings={() => setShowSettings(true)}

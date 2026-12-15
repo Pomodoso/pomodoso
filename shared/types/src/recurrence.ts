@@ -91,16 +91,24 @@ export function shouldOccurOn(rule: RecurrenceRule, date: string): boolean {
   }
 }
 
+// Read both parts from one instant in the user's zone. Mobile uses device time.
+export function recurrenceClock(now = new Date(), timeZone?: string) {
+  if (!timeZone) return { today: toYmd(now), minutes: now.getHours() * 60 + now.getMinutes() };
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const part = (key: string) => parts.find(p => p.type === key)!.value;
+  return { today: `${part('year')}-${part('month')}-${part('day')}`, minutes: Number(part('hour')) * 60 + Number(part('minute')) };
+}
+
 // Occurs on `date` AND the scheduled time has already passed (all-day appears
 // immediately). Shares the date logic with shouldOccurOn.
-export function shouldBeInTodayNow(rule: RecurrenceRule, date: string): boolean {
+export function shouldBeInTodayNow(rule: RecurrenceRule, date: string, minutes?: number): boolean {
   if (!shouldOccurOn(rule, date)) return false;
   if (rule.time) {
     const [hStr, mStr] = rule.time.split(':');
     const scheduledMinutes = parseInt(hStr ?? '0', 10) * 60 + parseInt(mStr ?? '0', 10);
-    const now = new Date();
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
-    if (currentMinutes < scheduledMinutes) return false;
+    if ((minutes ?? recurrenceClock().minutes) < scheduledMinutes) return false;
   }
   return true;
 }
@@ -126,8 +134,8 @@ export function lastOccurrenceOnOrBefore(rule: RecurrenceRule, date: string): st
 // surfaced until it's completed — so the task appears even if the app wasn't
 // opened on the exact occurrence day. Non-carry-over tasks only ever surface
 // today's occurrence (after its scheduled time).
-export function activeOccurrence(rule: RecurrenceRule, today: string): string | null {
-  if (shouldBeInTodayNow(rule, today)) return today;
+export function activeOccurrence(rule: RecurrenceRule, today: string, minutes?: number): string | null {
+  if (shouldBeInTodayNow(rule, today, minutes)) return today;
   if (rule.carryOver === false) return null;
   return lastOccurrenceOnOrBefore(rule, dayBefore(today));
 }
@@ -146,17 +154,24 @@ export function sameRecurrenceSchedule(a: RecurrenceRule, b: RecurrenceRule): bo
 
 export type OccurrenceRow = { occurrence: string; resolved: 'done' | 'cancelled' | null };
 
-export function recurringToday(rule: RecurrenceRule, completed: readonly string[], today: string): OccurrenceRow[] {
-  const active = activeOccurrence(rule, today);
+export function recurringToday(rule: RecurrenceRule, completed: readonly string[], today: string,
+  minutes?: number, tracked?: string): OccurrenceRow[] {
+  const active = activeOccurrence(rule, today, minutes);
   const rows: OccurrenceRow[] = [];
   if (active && !completed.includes(active)) rows.push({ occurrence: active, resolved: null });
+  // A segment started on a carried row can cross the next due time. It
+  // keeps that exact row actionable, not whichever row is now the latest.
+  const carried = (date: string) => rule.carryOver !== false && date < today && shouldOccurOn(rule, date);
+  if (tracked && tracked !== active && carried(tracked) && !completed.includes(tracked)) {
+    rows.push({ occurrence: tracked, resolved: null });
+  }
   const day = rule.resolutionDay;
-  if (day?.date === today && Array.isArray(day.entries)) {
+  if (day && Array.isArray(day.entries)) {
     for (const entry of day.entries) {
       if (!entry || entry.occurrence > today || rows.some(r => r.occurrence === entry.occurrence)) continue;
-      if (entry.status === 'todo' && !completed.includes(entry.occurrence)) {
+      if (entry.status === 'todo' && carried(entry.occurrence) && !completed.includes(entry.occurrence)) {
         rows.push({ occurrence: entry.occurrence, resolved: null });
-      } else if ((entry.status === 'done' || entry.status === 'cancelled') && completed.includes(entry.occurrence)) {
+      } else if (day.date === today && (entry.status === 'done' || entry.status === 'cancelled') && completed.includes(entry.occurrence)) {
         rows.push({ occurrence: entry.occurrence, resolved: entry.status });
       }
     }
@@ -186,17 +201,23 @@ export function pendingFirst(a: OccurrenceRow, b: OccurrenceRow): number {
 // Call against a fresh row inside the client's write transaction. Never let a
 // stale picker or Undo resolve a different period or resurrect yesterday's row.
 export function changeOccurrence(rule: RecurrenceRule, completed: readonly string[], today: string,
-  occurrence: string, action: 'done' | 'cancelled' | 'undo') {
-  const rows = recurringToday(rule, completed, today);
+  occurrence: string, action: 'done' | 'cancelled' | 'undo', minutes?: number, tracked?: string) {
+  const rows = recurringToday(rule, completed, today, minutes, tracked);
   const target = rows.find(row => row.occurrence === occurrence);
   if (!target || !!target.resolved !== (action === 'undo')) return null;
   const completedDates = action === 'undo' ? completed.filter(d => d !== occurrence) : [...completed, occurrence];
   const entries: NonNullable<RecurrenceRule['resolutionDay']>['entries'] = [];
-  const active = activeOccurrence(rule, today);
+  const active = activeOccurrence(rule, today, minutes);
   for (const row of rows) {
     const status = row === target ? (action === 'undo' ? null : action) : row.resolved;
-    // Keep an explicitly reopened carry-over if a newer occurrence is already due.
-    if (status || row.occurrence !== active) {
+    // A reopened carry-over is not day-scoped. Preserve it across subsequent
+    // writes even when a temporary clock change makes it active again.
+    const reopened = Array.isArray(rule.resolutionDay?.entries)
+      && rule.resolutionDay.entries.some(e => e?.status === 'todo' && e.occurrence === row.occurrence);
+    // A row kept visible only by this device's running timer must not leak
+    // into the synced rule when the user resolves a different occurrence.
+    const keepUndo = row === target && (row.occurrence !== active || (row.occurrence < today && rule.time));
+    if (status || reopened || keepUndo) {
       entries.push({ occurrence: row.occurrence, status: status ?? 'todo' });
     }
   }

@@ -1,5 +1,5 @@
 import type { RecurrenceRule } from '@pomodoso/types';
-import { activeOccurrence, applyStatusPlacement, changeOccurrence, insertTodayTask, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -237,12 +237,18 @@ export function useTasks() {
     if (!current || current.deletedAt) return;
     const rule = parseRecurrence(current.recurrence);
     if (occurrence && !rule) return;
+    if (rule && !occurrence) return; // A template has no implicit status target.
     const nextStatusId = statusId !== undefined
       ? statusId
       : statusIdForSystemChange(status, current?.statusId, settingsValue.taskStatuses);
     if ((status === 'done' || status === 'cancelled') && rule) {
-      if (!changeRecurring(id, status, occurrence)) return;
+      if (!occurrence || !changeRecurring(id, status, occurrence)) return;
     } else {
+      if (rule) {
+        const { today, minutes } = recurrenceClock();
+        if (!recurringToday(rule, parseCompletedDates(current.completedDates), today, minutes)
+          .some(row => row.occurrence === occurrence && !row.resolved)) return;
+      }
       const nowIso = new Date().toISOString();
       // Stamped when the task reaches a resolved status and cleared when it
       // leaves one, mirroring extension's HomeState.tsx. Reopening a task
@@ -283,16 +289,14 @@ export function useTasks() {
     if (next !== section) reorderTasks(next);
   }
 
-  function changeRecurring(id: string, action: 'done' | 'cancelled' | 'undo', occurrence?: string): boolean {
+  function changeRecurring(id: string, action: 'done' | 'cancelled' | 'undo', occurrence: string): boolean {
     return db.transaction(tx => {
       const current = tx.select().from(task).where(eq(task.id, id)).get();
       if (!current || current.deletedAt) return false;
       const rule = parseRecurrence(current.recurrence);
       if (!rule) return false;
-      const day = new Date().toLocaleDateString('en-CA');
-      const date = occurrence ?? activeOccurrence(rule, day);
-      if (!date) return false;
-      const change = changeOccurrence(rule, parseCompletedDates(current.completedDates), day, date, action);
+      const { today, minutes } = recurrenceClock();
+      const change = changeOccurrence(rule, parseCompletedDates(current.completedDates), today, occurrence, action, minutes);
       if (!change) return false;
       tx.update(task).set({
         ...(action !== 'undo' && {

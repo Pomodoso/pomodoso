@@ -68,6 +68,7 @@ export type Tab = 'today' | 'habits' | 'tasks' | 'schedule' | 'apps';
 
 interface HomeStateProps {
   timerState: TimerState;
+  timerOccurrence: string | undefined;
   timerSettings: TimerSettings;
   detectedTicket: TicketRef | null;
   detectedExistingTasks: SelectedTask[];
@@ -84,10 +85,10 @@ interface HomeStateProps {
   onAddToPriorities: (task: SelectedTask) => void;
   onAddToTasks: (task: SelectedTask) => void;
   onRemoveFromToday: (taskId: string) => void;
-  onSelectTask: (task: SelectedTask) => void;
-  onStartTimer: (payload: TimerStartPayload) => Promise<void>;
-  onAttachTask: (payload: TimerAttachPayload) => Promise<void>;
-  onDoneTask: (occurrence?: string) => Promise<void>;
+  onSelectTask: (task: SelectedTask, occurrence?: string) => void;
+  onStartTimer: (payload: TimerStartPayload, occurrence?: string) => Promise<void>;
+  onAttachTask: (payload: TimerAttachPayload, occurrence?: string) => Promise<void>;
+  onDoneTask: () => Promise<void>;
   onDetachTask: () => Promise<void>;
   onFinishStopwatch: (closeTask: boolean) => Promise<void>;
   onPausePomo: () => Promise<void>;
@@ -100,7 +101,7 @@ interface HomeStateProps {
   onCancelTimer: () => Promise<void>;
   /** statusId: a custom status chosen in a picker, or null for the default.
    *  Omitted when the app (not the user) is changing the status. */
-  onUpdateTaskStatus: (taskId: string, status: TaskStatus, statusId?: string | null) => void;
+  onUpdateTaskStatus: (taskId: string, status: TaskStatus, statusId?: string | null, occurrence?: string) => void;
   linkedTasks: SelectedTask[];
   onSelectLinkedTask: (task: SelectedTask) => void;
   onAddToBacklog: (ticket: TicketRef) => void;
@@ -266,7 +267,7 @@ function detectionPatternsForUrl(rawUrl: string | undefined): { host: string; do
 }
 
 export function HomeState({
-  timerState, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, backlog, recurringTemplates, occurrences, onOccurrence, projects, prioritiesFull,
+  timerState, timerOccurrence, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, backlog, recurringTemplates, occurrences, onOccurrence, projects, prioritiesFull,
   workspaces, activeWsId, onSetActiveWs, timezone, maxPriorities,
   onAddToPriorities, onAddToTasks, onRemoveFromToday, onSelectTask, onStartTimer, onAttachTask, onDoneTask, onDetachTask, onFinishStopwatch, onPausePomo, onResumePomo, onCompletePomo, onStartBreak, onSnooze, onExtendBreak, onStartNextPomo, onCancelTimer,
   linkedTasks, onSelectLinkedTask,
@@ -286,7 +287,7 @@ export function HomeState({
   });
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [showModePicker, setShowModePicker] = useState<SelectedTask | null>(null);
+  const [showModePicker, setShowModePicker] = useState<{ task: SelectedTask; occurrence: string | undefined } | null>(null);
   const [showDetectionModal, setShowDetectionModal] = useState(false);
   const [linkedDismissed, setLinkedDismissed] = useState(false);
   const detectionPatterns = detectionPatternsForUrl(currentUrl);
@@ -767,7 +768,7 @@ export function HomeState({
   const taskIds = new Set(todayTasks.map(t => t.id));
   const isInToday = (id: string) => priorityIds.has(id) || taskIds.has(id);
 
-  const handlePlayTask = (task: SelectedTask) => {
+  const handlePlayTask = (task: SelectedTask, occurrence?: string) => {
     if (isActive && timerState.mode === 'pomodoro') {
       // Pomodoro running — attach task directly (no mode picker needed, pomo doesn't reset)
       void onAttachTask({
@@ -775,10 +776,10 @@ export function HomeState({
         taskTitle: task.title,
         ticketId: null,
         ticketExternalId: task.ticketId,
-      });
+      }, occurrence);
     } else {
       // No timer running (or stopwatch running) — show mode picker
-      setShowModePicker(task);
+      setShowModePicker({ task, occurrence });
     }
   };
 
@@ -1021,16 +1022,16 @@ export function HomeState({
       {/* ── Mode picker modal ── */}
       {showModePicker && (
         <ModePickerModal
-          task={showModePicker}
+          task={showModePicker.task}
           timerSettings={timerSettings}
           onStart={(mode) => {
             void onStartTimer({
               mode,
-              taskId: showModePicker.id,
-              taskTitle: showModePicker.title,
+              taskId: showModePicker.task.id,
+              taskTitle: showModePicker.task.title,
               ticketId: null,
-              ticketExternalId: showModePicker.ticketId,
-            });
+              ticketExternalId: showModePicker.task.ticketId,
+            }, showModePicker.occurrence);
             setShowModePicker(null);
           }}
           onClose={() => setShowModePicker(null)}
@@ -1458,18 +1459,20 @@ export function HomeState({
                 {occurrences.map(({ task, occurrence, resolved }) => {
                   const project = projectById(task.projectId);
                   const ws = activeWsId === 'all' && workspaces.find(w => w.id === task.workspaceId);
+                  const sameSeries = timerState.taskId === task.id;
+                  const tracking = sameSeries && timerOccurrence === occurrence;
+                  const status = sameSeries && !tracking && task.status === 'in_progress' ? 'todo' : task.status;
                   return (
                     <TaskRow key={`${task.id}:${occurrence}`}
-                      task={{ ...task, status: occurrenceStatus(task.status, resolved) }}
+                      task={{ ...task, status: occurrenceStatus(status, resolved) }}
                       frequency={occurrenceLabel(task.recurrence!, occurrence, today)}
                       {...(project ? { project } : {})} {...(ws ? { workspaceBadge: ws } : {})}
                       {...(resolved ? { onUndo: () => onOccurrence(task.id, occurrence, 'undo') } : {})}
-                      isActiveTask={isActive && timerState.taskId === task.id}
+                      isActiveTask={isActive && tracking}
                       onThisPage={onPageTaskIds.has(task.id)} timerRunning={isActive} timerHasTask={hasTask}
-                      focusSeconds={timerSettings.focusSeconds} onSelect={() => onSelectTask(task)}
-                      onPlay={() => handlePlayTask(task)} onDone={() => void onDoneTask(occurrence)} onDetach={() => void onDetachTask()}
-                      onStatusChange={(status, statusId) => status === 'done' || status === 'cancelled'
-                        ? onOccurrence(task.id, occurrence, status) : onUpdateTaskStatus(task.id, status, statusId)}
+                      focusSeconds={timerSettings.focusSeconds} onSelect={() => onSelectTask(task, occurrence)}
+                      onPlay={() => handlePlayTask(task, occurrence)} onDone={() => void onDoneTask()} onDetach={() => void onDetachTask()}
+                      onStatusChange={(status, statusId) => onUpdateTaskStatus(task.id, status, statusId, occurrence)}
                     />
                   );
                 })}

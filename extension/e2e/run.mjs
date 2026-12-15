@@ -457,6 +457,74 @@ async function testRecurringToday(browser) {
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 
+async function testOccurrenceTimer(browser) {
+  const source = readFileSync(createRequire(import.meta.url).resolve('dexie'), 'utf8');
+  let popup = await seedThenOpenPopup(browser, async tab => {
+    await seedTasks(tab, ['Timed series']);
+    await tab.js(`${source}\n;void 0`);
+    await tab.js(`(async () => {
+      const db = new Dexie('pomodoso');
+      await db.open();
+      await db.table('settings').put({ key: 'timezone', value: 'Asia/Tokyo' });
+      await db.table('tasks').toCollection().modify({
+        recurrence: { freq: 'daily', time: '09:00', startDate: '2026-01-05', carryOver: true }
+      });
+    })()`);
+  });
+  // Freeze the popup calendar only. The real worker still owns the timer.
+  async function clock(iso) {
+    await popup.js(`(() => {
+      const Original = window.realDate ??= Date;
+      window.Date = class extends Original {
+        constructor(...args) { super(...(args.length ? args : ['${iso}'])); }
+      };
+      document.dispatchEvent(new Event('visibilitychange'));
+    })()`);
+    await sleep(1400);
+  }
+  const before = '2026-01-05T23:55:00Z'; // Tuesday 08:55 Tokyo
+  const after = '2026-01-06T00:05:00Z';
+  const carried = `[...document.querySelectorAll('section [role="button"]')].find(row => row.innerText.includes('2026-01-05'))`;
+  const play = `${carried}?.querySelector('button[title="Start now"]')?.click()`;
+  const undo = `${carried}?.querySelector('button[aria-label="Undo Timed series"]')`;
+  const rows = `document.querySelectorAll('section [aria-label^="Change status:"]').length`;
+  await clock(before);
+  await popup.js(play);
+  await sleep(300);
+  await popup.clickButton('/Log time only/');
+  await sleep(750);
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+  await sleep(800);
+  popup = await openPopup(browser);
+  await clock(after);
+  check('recurring: only Monday tracks after reopening across 09:00', await popup.js(`${rows} === 2 && document.querySelectorAll('button[title^="Mark done"]').length === 1 && !!${carried}?.querySelector('button[title^="Mark done"]')`));
+  await popup.clickButton('/✓ Done/');
+  await sleep(700);
+  check('recurring: stopwatch Done resolves Monday, leaves Tuesday pending', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await sleep(500);
+  await popup.js(`${carried}?.click()`);
+  await sleep(450);
+  check('recurring: detail identifies Monday, not the other pending occurrence', await popup.js(`/Status · 2026-01-05/i.test(document.body.innerText)`));
+  await popup.clickButton('/^Cancelled$/');
+  await sleep(400);
+  await popup.clickButton('/^←$/');
+  await sleep(600);
+  check('recurring: detail cancels exactly Monday', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await clock(before);
+  await popup.clickButton('/start without a task/i');
+  await sleep(500);
+  await popup.js(play);
+  await clock(after);
+  await popup.clickButton('/Task…/');
+  await sleep(250);
+  await popup.clickButton('/✓ Done/');
+  await sleep(650);
+  check('recurring: Pomodoro attach and global Done resolve Monday only', await popup.js(`!!${undo} && ${rows} === 1`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
 async function testSyncedTaskId(browser) {
   const popup = await seedThenOpenPopup(browser, tab => seedTasks(tab, ['Synced ticket task']));
   async function waitFor(condition) {
@@ -790,6 +858,7 @@ async function run(test, browser) {
 const browser = await launch(EXTENSION_DIR);
 try {
   await run(testRecurringToday, browser);
+  await run(testOccurrenceTimer, browser);
   await run(testSyncedTaskId, browser);
   await run(testReorder, browser);
   await run(testChallengeDecision, browser);

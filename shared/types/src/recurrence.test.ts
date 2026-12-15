@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changeOccurrence, pendingFirst, recurringToday, sameRecurrenceSchedule } from './recurrence.ts';
+import { changeOccurrence, pendingFirst, recurrenceClock, recurringToday, sameRecurrenceSchedule } from './recurrence.ts';
 import type { RecurrenceRule } from './types/index.ts';
 import { readExtra, writeExtra, type ExtraBag } from './types/sync-wire.ts';
 
@@ -54,6 +54,46 @@ test('a timed series can have two distinct resolutions today; each is reversible
   assert.deepEqual(recurringToday(reopened.recurrence, reopened.completedDates, tuesday).sort(pendingFirst), [
     { occurrence: monday, resolved: null }, { occurrence: tuesday, resolved: 'cancelled' },
   ]);
+});
+
+test('reopened Monday survives midnight, reload and later resolutions of the same series', () => {
+  const rule = { ...daily, time: '09:00', carryOver: true };
+  const a = changeOccurrence(rule, [], tuesday, monday, 'done', 539)!;
+  const b = changeOccurrence(a.recurrence, a.completedDates, tuesday, tuesday, 'cancelled', 540)!;
+  const undo = changeOccurrence(b.recurrence, b.completedDates, tuesday, monday, 'undo', 541)!;
+  const pending = { occurrence: monday, resolved: null };
+  assert.deepEqual(recurringToday(JSON.parse(JSON.stringify(undo.recurrence)), undo.completedDates, wednesday, 480), [pending]);
+  const c = changeOccurrence(undo.recurrence, undo.completedDates, wednesday, wednesday, 'done', 540)!;
+  assert.deepEqual(recurringToday(c.recurrence, c.completedDates, '2026-01-08', 480), [pending]);
+  const done = changeOccurrence(c.recurrence, c.completedDates, '2026-01-08', monday, 'done', 480)!;
+  assert.deepEqual(done.completedDates, [tuesday, wednesday, monday]);
+  assert.deepEqual(recurringToday(done.recurrence, done.completedDates, '2026-01-08', 480), [{ occurrence: monday, resolved: 'done' }]);
+});
+
+test('a pinned segment can finish the carried row after the next due time without targeting the new row', () => {
+  const rule = { ...daily, time: '09:00', carryOver: true };
+  assert.deepEqual(recurringToday(rule, [], tuesday, 535, monday), [{ occurrence: monday, resolved: null }]);
+  assert.equal(changeOccurrence(rule, [], tuesday, monday, 'done', 545), null);
+  assert.equal(changeOccurrence({ ...rule, carryOver: false }, [], tuesday, monday, 'done', 545, monday), null);
+  const other = changeOccurrence(rule, [], tuesday, tuesday, 'cancelled', 545, monday)!;
+  assert.deepEqual(other.recurrence.resolutionDay?.entries, [{ occurrence: tuesday, status: 'cancelled' }]);
+  const finished = changeOccurrence(rule, [], tuesday, monday, 'done', 545, monday)!;
+  assert.deepEqual(finished.completedDates, [monday]);
+  assert.deepEqual(recurringToday(finished.recurrence, finished.completedDates, tuesday, 545), [
+    { occurrence: tuesday, resolved: null }, { occurrence: monday, resolved: 'done' },
+  ]);
+});
+
+test('the same instant uses the Pomodoso zone for both day and due minute', () => {
+  const now = new Date('2026-01-06T00:30:00Z');
+  const tokyo = recurrenceClock(now, 'Asia/Tokyo');
+  const la = recurrenceClock(now, 'America/Los_Angeles');
+  assert.deepEqual(tokyo, { today: tuesday, minutes: 570 });
+  assert.deepEqual(la, { today: monday, minutes: 990 });
+  const rule = { ...daily, time: '10:00' };
+  assert.deepEqual(recurringToday(rule, [], tokyo.today, tokyo.minutes), []);
+  assert.equal(changeOccurrence(rule, [], tokyo.today, tuesday, 'done', tokyo.minutes), null);
+  assert.deepEqual(changeOccurrence(rule, [], la.today, monday, 'done', la.minutes)?.completedDates, [monday]);
 });
 
 test('resolution survives sync extra, SQLite JSON columns and backup; undo round-trips empty dates', () => {

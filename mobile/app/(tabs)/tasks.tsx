@@ -260,7 +260,8 @@ export default function TasksScreen() {
                       status={t.status}
                       projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
                       onPress={() => router.push(`/task/${t.id}`)}
-                      onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+                      onStatusPress={recurringTemplates.some(series => series.id === t.id) ? undefined
+                        : () => requestStatus(t.id, t.title, t.status, t.statusId)}
                     />
                   ))}
                 </View>

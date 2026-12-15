@@ -355,7 +355,7 @@ export default function HomeScreen() {
                 meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
                 status={occurrenceStatus(t.status, resolved)}
                 projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
-                onPress={() => router.push(`/task/${t.id}`)}
+                onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
                 onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
                 onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
                 onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
