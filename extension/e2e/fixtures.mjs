@@ -88,17 +88,7 @@ export async function seedTasks(tab, titles) {
     })()`);
     if (!opened) throw new Error('Add task button not found');
     await sleep(700);
-    const typed = await tab.js(`(() => {
-      const input = [...document.querySelectorAll('input')].find(e => !e.disabled && e.offsetParent);
-      if (!input) return 'no-input';
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      const key = Object.keys(input).find(k => k.startsWith('__reactProps') || k.startsWith('__reactFiber'));
-      set.call(input, ${JSON.stringify(title)});
-      const fiberKey = Object.keys(input).find(k => k.startsWith('__reactFiber'));
-      input[fiberKey].memoizedProps.onChange({ target: input, currentTarget: input });
-      return input.value;
-    })()`);
-    if (typed !== title) throw new Error(`could not type ${title}: ${typed}`);
+    await tab.call('Input.insertText', { text: title });
     await sleep(200);
     await tab.js(`(() => {
       const save = [...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save');

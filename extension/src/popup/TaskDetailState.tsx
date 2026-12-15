@@ -46,6 +46,7 @@ interface TaskDetailStateProps {
   onCreateFollowup?: (parentId: string) => void;
   /** Unsaved create form. Cancel discards it; Save is the only write. */
   creating?: boolean;
+  editableProjectIds?: string[];
   onSave?: (updates: Partial<SelectedTask>) => void;
 }
 
@@ -68,7 +69,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave }: TaskDetailStateProps) {
+export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave, editableProjectIds }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -815,7 +816,13 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
               return (
                 <button
                   key={ws.id}
-                  onClick={() => { setWsId(ws.id); onUpdateTask?.({ workspaceId: ws.id }); }}
+                  onClick={() => {
+                    const projectWs = projects.find(p => p.id === projectId)?.workspaceId;
+                    const clearProject = creating && projectWs && projectWs !== ws.id;
+                    if (clearProject) setProjectId(null);
+                    setWsId(ws.id);
+                    onUpdateTask?.({ workspaceId: ws.id, ...(clearProject ? { projectId: null } : {}) });
+                  }}
                   style={{
                     padding: '4px 10px', fontSize: 11, borderRadius: 'var(--radius-sm)', cursor: 'pointer',
                     border: `1px solid ${isSelected ? ws.color : 'var(--color-border)'}`,
@@ -846,6 +853,7 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
               value={projectId}
               timezone={timezone}
               workspaceId={task.workspaceId}
+              editableProjectIds={editableProjectIds}
               onChange={(id) => { setProjectId(id); onUpdateTask?.({ projectId: id }); }}
               onAddProject={onAddProject}
               onUpdateProject={onUpdateProject}
@@ -1342,7 +1350,7 @@ function pickerItemStyle(selected: boolean): React.CSSProperties {
 }
 
 function ProjectPicker({
-  projects, value, timezone, workspaceId, onChange, onAddProject, onUpdateProject, onDeleteProject,
+  projects, value, timezone, workspaceId, onChange, onAddProject, onUpdateProject, onDeleteProject, editableProjectIds,
 }: {
   projects: Project[];
   value: string | null;
@@ -1352,7 +1360,9 @@ function ProjectPicker({
   onAddProject: (project: Omit<Project, 'updatedAt'>) => void;
   onUpdateProject: (id: string, updates: Partial<Project>) => void;
   onDeleteProject: (id: string) => void;
+  editableProjectIds: string[] | undefined;
 }) {
+  const canEdit = (id: string) => !editableProjectIds || editableProjectIds.includes(id);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1530,7 +1540,7 @@ function ProjectPicker({
                     <span style={{ fontSize: 13, color: 'var(--color-text)', flex: 1 }}>{p.name}</span>
                     {value === p.id && <span style={{ fontSize: 11, color: 'var(--color-accent)' }}>✓</span>}
                   </button>
-                  <button
+                  {canEdit(p.id) && <button
                     onClick={(e) => openEdit(p, e)}
                     title="Edit project"
                     style={{
@@ -1540,7 +1550,7 @@ function ProjectPicker({
                     }}
                   >
                     ✎
-                  </button>
+                  </button>}
                 </div>
               ))}
 
@@ -1551,7 +1561,7 @@ function ProjectPicker({
                     <span style={{ fontSize: 13, color: 'var(--color-text-muted)', flex: 1 }}>{selectedProject!.name}</span>
                     <span style={{ fontSize: 10, color: 'var(--color-text-faint)' }}>archived ✓</span>
                   </button>
-                  <button
+                  {canEdit(selectedProject!.id) && <button
                     onClick={(e) => openEdit(selectedProject!, e)}
                     title="Edit project"
                     style={{
@@ -1561,7 +1571,7 @@ function ProjectPicker({
                     }}
                   >
                     ✎
-                  </button>
+                  </button>}
                 </div>
               )}
 

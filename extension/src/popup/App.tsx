@@ -332,6 +332,8 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<Tab>('today');
   const [selectedTask, setSelectedTask] = useState<(TaskRow & { detailOccurrence?: string }) | null>(null);
   const [draftTask, setDraftTask] = useState<TaskRow | null>(null);
+  const [draftProjects, setDraftProjects] = useState<ProjectRow[]>([]);
+  const discardDraft = () => { setDraftTask(null); setDraftProjects([]); };
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialPage, setSettingsInitialPage] = useState<'main' | 'calendar' | 'account'>('main');
   const [linkingTicket, setLinkingTicket] = useState<TicketRef | null>(null);
@@ -1154,6 +1156,7 @@ function AppContent() {
   }, [allTasks, taskStatusConfig]);
 
   const beginCreate = useCallback(() => {
+    setDraftProjects([]);
     setDraftTask({
       id: crypto.randomUUID(),
       title: '',
@@ -1171,10 +1174,16 @@ function AppContent() {
     const title = (patch.title ?? '').trim();
     const workspaceId = patch.workspaceId ?? draftTask.workspaceId ?? (activeWsId === 'all' ? null : activeWsId);
     if (!title || !workspaceId) return;
-    await db.tasks.put({ ...draftTask, ...patch, title, workspaceId, updatedAt: now() });
+    const ts = now();
+    // A project replaced or unselected in the draft must not become an orphan.
+    const project = draftProjects.find(p => p.id === patch.projectId);
+    await db.transaction('rw', [db.projects, db.tasks], async () => {
+      if (project) await db.projects.add({ ...project, workspaceId, updatedAt: ts });
+      await db.tasks.put({ ...draftTask, ...patch, title, workspaceId, updatedAt: ts });
+    });
     triggerSync();
-    setDraftTask(null);
-  }, [draftTask, activeWsId]);
+    discardDraft();
+  }, [draftTask, draftProjects, activeWsId]);
 
   const TITLE_MAX = 128;
 
@@ -1311,20 +1320,21 @@ function AppContent() {
           creating
           pendingOccurrence={undefined}
           task={draftTask}
-          projects={projects}
+          projects={[...projects, ...draftProjects]}
           workspaces={workspaces}
           activeWsId={activeWsId}
           timezone={timezone}
-          onBack={() => setDraftTask(null)}
-          onDelete={() => setDraftTask(null)}
+          onBack={discardDraft}
+          onDelete={discardDraft}
           onUpdateTask={(updates) => setDraftTask(prev => prev ? { ...prev, ...updates } : prev)}
           onSave={(updates) => void saveDraft(updates)}
           onAddTime={async () => {}}
           onDeleteTime={async () => {}}
           onSchedule={(date) => setDraftTask(prev => prev ? { ...prev, scheduledFor: date ?? undefined } : prev)}
-          onAddProject={(p) => void addProject(p)}
-          onUpdateProject={(id, updates) => void updateProject(id, updates)}
-          onDeleteProject={(id) => void deleteProject(id)}
+          onAddProject={(p) => setDraftProjects(prev => [...prev, { ...p, updatedAt: now() }])}
+          onUpdateProject={(id, updates) => setDraftProjects(prev => prev.map(p => p.id === id ? { ...p, ...updates, updatedAt: now() } : p))}
+          onDeleteProject={(id) => setDraftProjects(prev => prev.filter(p => p.id !== id))}
+          editableProjectIds={draftProjects.map(p => p.id)}
           onStart={async () => {}}
         />
       </PopupShell>
