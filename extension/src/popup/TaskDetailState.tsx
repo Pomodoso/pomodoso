@@ -255,10 +255,10 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
   const descPreviewHtml = renderTaskMarkdown(description || '_No description yet._');
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--color-border-strong) transparent' }}>
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
 
       {/* Header */}
-      <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ flexShrink: 0, padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
         <button onClick={onBack} style={iconBtn} title="Back">←</button>
         <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-muted)', flex: 1 }}>Task detail</span>
         {confirmDelete ? (
@@ -284,6 +284,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
         )}
       </div>
 
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--color-border-strong) transparent' }}>
       {/* Editable title */}
       <div style={{ padding: '12px 14px 0' }}>
         <FieldLabel>Title</FieldLabel>
@@ -995,6 +996,7 @@ export function TaskDetailState({ task, projects, workspaces, activeWsId, timezo
       )}
 
       <div style={{ height: 14 }} />
+      </div>
     </div>
   );
 }
