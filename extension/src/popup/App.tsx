@@ -331,6 +331,7 @@ function AppContent() {
   // ── Transient UI state ─────────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState<Tab>('today');
   const [selectedTask, setSelectedTask] = useState<(TaskRow & { detailOccurrence?: string }) | null>(null);
+  const [draftTask, setDraftTask] = useState<TaskRow | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialPage, setSettingsInitialPage] = useState<'main' | 'calendar' | 'account'>('main');
   const [linkingTicket, setLinkingTicket] = useState<TicketRef | null>(null);
@@ -1152,22 +1153,28 @@ function AppContent() {
     setSelectedTask(newTask);
   }, [allTasks, taskStatusConfig]);
 
-  const createTask = useCallback(async (title: string) => {
-    const newTask: TaskRow = {
+  const beginCreate = useCallback(() => {
+    setDraftTask({
       id: crypto.randomUUID(),
-      title: title.trim(),
+      title: '',
       ticketId: null,
       projectId: null,
       workspaceId: activeWsId === 'all' ? null : activeWsId,
       status: 'todo',
-      // Stands in for Todo when the user has hidden it.
       statusId: statusIdForSystemChange('todo', null, taskStatusConfig),
       updatedAt: now(),
-    };
-    await db.tasks.put(newTask);
-    triggerSync();
-    setSelectedTask(newTask);
+    });
   }, [activeWsId, taskStatusConfig]);
+
+  const saveDraft = useCallback(async (patch: Partial<TaskRow>) => {
+    if (!draftTask) return;
+    const title = (patch.title ?? '').trim();
+    const workspaceId = patch.workspaceId ?? draftTask.workspaceId ?? (activeWsId === 'all' ? null : activeWsId);
+    if (!title || !workspaceId) return;
+    await db.tasks.put({ ...draftTask, ...patch, title, workspaceId, updatedAt: now() });
+    triggerSync();
+    setDraftTask(null);
+  }, [draftTask, activeWsId]);
 
   const TITLE_MAX = 128;
 
@@ -1296,6 +1303,34 @@ function AppContent() {
     );
   }
 
+  if (draftTask) {
+    return (
+      <PopupShell isPro={isPro}>
+        <TaskDetailState
+          key={draftTask.id}
+          creating
+          pendingOccurrence={undefined}
+          task={draftTask}
+          projects={projects}
+          workspaces={workspaces}
+          activeWsId={activeWsId}
+          timezone={timezone}
+          onBack={() => setDraftTask(null)}
+          onDelete={() => setDraftTask(null)}
+          onUpdateTask={(updates) => setDraftTask(prev => prev ? { ...prev, ...updates } : prev)}
+          onSave={(updates) => void saveDraft(updates)}
+          onAddTime={async () => {}}
+          onDeleteTime={async () => {}}
+          onSchedule={(date) => setDraftTask(prev => prev ? { ...prev, scheduledFor: date ?? undefined } : prev)}
+          onAddProject={(p) => void addProject(p)}
+          onUpdateProject={(id, updates) => void updateProject(id, updates)}
+          onDeleteProject={(id) => void deleteProject(id)}
+          onStart={async () => {}}
+        />
+      </PopupShell>
+    );
+  }
+
   if (selectedTask) {
     const liveTask = allTasks[selectedTask.id];
     const detailOccurrence = liveTask?.recurrence ? selectedTask.detailOccurrence : undefined;
@@ -1401,7 +1436,7 @@ function AppContent() {
         selectedText={selectedText}
         onCreateFromText={(text) => void createFromText(text)}
         onAddTextToNotes={(text) => setAddingNoteText(text)}
-        onCreateTask={(title) => void createTask(title)}
+        onBeginCreate={beginCreate}
         onCreateFollowup={(parentId) => void createFollowup(parentId)}
         onReorderToday={(p, t) => void reorderToday(p, t)}
         onReorderBacklog={(ids) => void reorderBacklog(ids)}

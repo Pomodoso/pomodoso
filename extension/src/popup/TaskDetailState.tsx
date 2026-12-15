@@ -44,6 +44,9 @@ interface TaskDetailStateProps {
   onStart: (payload: TimerStartPayload) => Promise<void>;
   onSelectTask?: (task: SelectedTask) => void;
   onCreateFollowup?: (parentId: string) => void;
+  /** Unsaved create form. Cancel discards it; Save is the only write. */
+  creating?: boolean;
+  onSave?: (updates: Partial<SelectedTask>) => void;
 }
 
 
@@ -65,7 +68,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup }: TaskDetailStateProps) {
+export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -148,17 +151,44 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
   const [timeError, setTimeError] = useState(false);
   const effectiveDefaultWsId = task.workspaceId
     ?? (activeWsId && activeWsId !== 'all' ? activeWsId : null)
-    ?? workspaces?.[0]?.id
+    ?? (creating ? null : workspaces?.[0]?.id)
     ?? null;
   const [wsId, setWsId] = useState<string | null>(effectiveDefaultWsId);
 
   // Auto-assign workspaceId if task had none
   useEffect(() => {
+    // Under All, a new task must not silently land in the first workspace.
+    if (creating && activeWsId === 'all') return;
     if (!task.workspaceId && effectiveDefaultWsId) {
       onUpdateTask?.({ workspaceId: effectiveDefaultWsId });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const saveDraft = () => {
+    const nextTitle = title.trim();
+    if (!creating || !onSave || !nextTitle || !wsId) return;
+    const ticket = ticketDraft ? taskTicketIdChange(ticketDraft, savedTicketId) : undefined;
+    onSave({
+      title: nextTitle,
+      description,
+      ...(ticket !== undefined ? { ticketId: ticket } : {}),
+      status,
+      statusId,
+      projectId,
+      noteEntries,
+      links,
+      recurrence: recurrenceRule,
+      workspaceId: wsId,
+    });
+  };
+
+  useEffect(() => {
+    if (!creating) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onBack(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [creating, onBack]);
 
   const noteRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set());
@@ -262,9 +292,20 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
 
       {/* Header */}
       <div style={{ flexShrink: 0, padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button onClick={onBack} style={iconBtn} title="Back">←</button>
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-muted)', flex: 1 }}>Task detail</span>
-        {confirmDelete ? (
+        <button onClick={onBack} style={iconBtn} title={creating ? 'Cancel' : 'Back'}>←</button>
+        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-muted)', flex: 1 }}>{creating ? 'New task' : 'Task detail'}</span>
+        {creating ? (
+          <button
+            onClick={saveDraft}
+            disabled={!title.trim() || !wsId}
+            style={{
+              padding: '5px 12px', fontSize: 12, fontWeight: 650, border: 'none', borderRadius: 'var(--radius-sm)',
+              background: title.trim() && wsId ? 'var(--color-accent)' : 'var(--color-border)',
+              color: title.trim() && wsId ? '#fff' : 'var(--color-text-faint)',
+              cursor: title.trim() && wsId ? 'pointer' : 'default',
+            }}
+          >Save</button>
+        ) : confirmDelete ? (
           <>
             <GhostBtn onClick={() => setConfirmDelete(false)}>Cancel</GhostBtn>
             <GhostBtn onClick={onDelete} danger>Delete</GhostBtn>
@@ -292,8 +333,10 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
       <div style={{ padding: '12px 14px 0' }}>
         <FieldLabel>Title</FieldLabel>
         <input
+          autoFocus={creating}
           value={title}
           onChange={e => setTitle(e.target.value)}
+          onKeyDown={e => { if (creating && e.key === 'Enter') { e.preventDefault(); saveDraft(); } }}
           onBlur={() => { if (title.trim()) onUpdateTask?.({ title: title.trim() }); }}
           style={{
             ...inputBase,
@@ -707,7 +750,7 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
             </div>
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: (parentTask || childTasks.length > 0) ? 8 : 0, flexWrap: 'wrap' }}>
-            {onCreateFollowup && (
+            {!creating && onCreateFollowup && (
               <button
                 onClick={() => onCreateFollowup(task.id)}
                 style={{ fontSize: 12, color: 'var(--color-text-muted)', background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', display: 'flex', alignItems: 'center', gap: 4 }}
@@ -844,8 +887,8 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
         </div>
       </div>}
 
-      {/* Session history + manual time log */}
-      <div style={{ padding: '12px 14px 0' }}>
+      {/* Session history + manual time log. A draft has no row to attach time to. */}
+      {!creating && <div style={{ padding: '12px 14px 0' }}>
         {(task.timeLogs ?? []).length === 0 && !showAddTime ? (
           <AddFieldButton label="Log time" onClick={() => { setShowTimeLogged(true); setShowAddTime(true); }} />
         ) : (
@@ -902,7 +945,7 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
             )}
           </>
         )}
-      </div>
+      </div>}
 
       {timeError && <p role="alert" style={{ padding: '0 14px', color: 'var(--color-accent)' }}>Could not add time. Try again.</p>}
 
@@ -985,8 +1028,8 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
 
       <div style={{ flex: 1, minHeight: 16 }} />
 
-      {/* Start button — hidden when done or cancelled */}
-      {actionable && status !== 'done' && status !== 'cancelled' && (
+      {/* Start button — hidden when done, cancelled, or not yet saved */}
+      {!creating && actionable && status !== 'done' && status !== 'cancelled' && (
         <div style={{ padding: '12px 14px 0' }}>
           <button onClick={handleStart} style={{
             width: '100%', padding: '10px 0',
