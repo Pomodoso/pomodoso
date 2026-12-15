@@ -1326,7 +1326,10 @@ function AppContent() {
           timezone={timezone}
           onBack={discardDraft}
           onDelete={discardDraft}
-          onUpdateTask={(updates) => setDraftTask(prev => prev ? { ...prev, ...updates } : prev)}
+          onUpdateTask={(updates) => setDraftTask(prev => prev ? {
+            ...prev, ...updates,
+            ...(updates.recurrence ? { scheduledFor: undefined } : {}),
+          } : prev)}
           onSave={(updates) => void saveDraft(updates)}
           onAddTime={async () => {}}
           onDeleteTime={async () => {}}

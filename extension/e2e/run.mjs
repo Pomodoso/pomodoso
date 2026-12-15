@@ -76,9 +76,16 @@ async function testDraftProject(browser) {
       await sleep(300);
       check('draft: Escape discards both records', await popup.js(`!!document.querySelector('button[aria-label="Add task"]')`) && !(await rows('projects')).length && !(await rows('tasks')).length);
     } else {
+      await popup.clickButton('/Schedule for a day/');
+      await popup.clickButton('/Tomorrow/');
+      check('draft: one-off schedule selected', await popup.js(`document.body.innerText.includes('Moves into Today')`));
+      await popup.clickButton('/Add recurrence/');
+      await popup.js(`[...document.querySelectorAll('button')].filter(b => b.innerText.trim() === 'Save').at(-1).click()`);
+      await sleep(250);
       await popup.clickButton('/^Save$/');
       await sleep(600);
       const tasks = await rows('tasks');
+      check('draft: recurrence replaces the one-off date', tasks[0]?.recurrence && !tasks[0].scheduledFor);
       const projects = await rows('projects');
       check('draft: saves one task and its project together', tasks.length === 1 && projects.length === 1 && tasks[0].projectId === projects[0].id && tasks[0].workspaceId === projects[0].workspaceId);
     }
