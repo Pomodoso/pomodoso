@@ -489,6 +489,36 @@ async function testOccurrenceTimer(browser) {
   const undo = `${carried}?.querySelector('button[aria-label="Undo Timed series"]')`;
   const rows = `document.querySelectorAll('section [aria-label^="Change status:"]').length`;
   await clock(before);
+  await popup.js(`${source}\n;void 0`);
+  await popup.js(play);
+  await sleep(300);
+  await popup.clickButton('/Log time only/');
+  await sleep(750);
+  // Simulate a mobile pull through Dexie, bypassing the detail's local save.
+  check('recurring: stopwatch is bound before the pull', await popup.js(`(async () => {
+    const db = new Dexie('pomodoso');
+    await db.open();
+    const table = db.table('tasks');
+    const task = (await table.toArray()).find(t => t.title === 'Timed series');
+    window.readSeries = () => table.get(task.id);
+    window.restoreSeries = () => table.update(task.id, { recurrence: task.recurrence, status: 'todo' });
+    const { timerOccurrence } = await chrome.storage.local.get('timerOccurrence');
+    await table.update(task.id, { recurrence: undefined, completedDates: [], syncedAt: new Date().toISOString() });
+    return timerOccurrence?.occurrence === '2026-01-05';
+  })()`));
+  await sleep(650);
+  check('recurring: synced removal clears the local date without stopping the timer', await popup.js(`(async () => {
+    const { timerState, timerOccurrence } = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    return !timerOccurrence && timerState.taskId === (await window.readSeries()).id;
+  })()`));
+  await popup.clickButton('/✓ Done/');
+  await sleep(650);
+  check('recurring: stopwatch Done after synced removal completes the ordinary task', await popup.js(`(async () => {
+    const task = await window.readSeries();
+    return !task.recurrence && task.status === 'done' && !task.completedDates.length;
+  })()`));
+  await popup.js('window.restoreSeries()');
+  await sleep(550);
   await popup.js(play);
   await sleep(300);
   await popup.clickButton('/Log time only/');

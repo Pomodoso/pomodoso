@@ -151,6 +151,11 @@ function AppContent() {
   // ── Derive plain objects from query results ────────────────────────────────
   const allTasks: Record<string, TaskRow> = {};
   for (const t of allTasksArr ?? []) allTasks[t.id] = t;
+  // Observe the live row: a pull can remove the rule without opening detail.
+  const trackedTask = timerState.taskId ? allTasks[timerState.taskId] : undefined;
+  useEffect(() => {
+    if (timerOccurrence && trackedTask && !trackedTask.recurrence) void forgetOccurrence(trackedTask.id);
+  }, [timerOccurrence, trackedTask, forgetOccurrence]);
 
   const wsOrdersMap: Record<string, WorkspaceOrder> = {};
   for (const o of taskOrdersArr ?? []) {
@@ -784,7 +789,6 @@ function AppContent() {
       if (removedRule) delete next.detailOccurrence;
       return next;
     });
-    if (removedRule) await forgetOccurrence(id);
 
     // Today reorders itself as work resolves: finished and cancelled sink,
     // in-progress rises. Each section is sorted on its own, so a priority never
@@ -836,7 +840,7 @@ function AppContent() {
         });
       });
     }
-  }, [allTasks, autoSortByStatus, taskStatusConfig, changeRecurring, forgetOccurrence]);
+  }, [allTasks, autoSortByStatus, taskStatusConfig, changeRecurring]);
 
   const deleteTask = useCallback(async (id: string) => {
     await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
@@ -896,18 +900,21 @@ function AppContent() {
   // Row, global Pomodoro and stopwatch controls share the same target. If a
   // newer segment replaced the one on screen, never infer a date from now.
   const finishTrackedTask = useCallback(async (id: string) => {
+    const stored = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    const current = stored['timerState'] as typeof timerState | undefined;
+    if (!current || current.taskId !== id || current.sessionId !== timerState.sessionId
+      || current.taskSegmentStartedAt !== timerState.taskSegmentStartedAt) return;
     const task = await db.tasks.get(id);
     if (!task || task.deletedAt) return;
-    if (timerOccurrence) {
-      const stored = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
-      const current = stored['timerState'] as typeof timerState | undefined;
+    // The local binding can outlive a synced rule. Only a still-recurring
+    // task needs an exact occurrence; a removed rule is an ordinary Done.
+    if (task.recurrence) {
       const binding = stored['timerOccurrence'] as TimerOccurrence | undefined;
-      if (current && segmentOccurrence(current, binding) === timerOccurrence && segmentOccurrence(timerState, binding) === timerOccurrence) {
+      if (timerOccurrence && segmentOccurrence(current, binding) === timerOccurrence) {
         await changeRecurring(id, 'done', timerOccurrence);
       }
       return;
     }
-    if (task.recurrence) return;
     const statusId = statusIdForSystemChange('done', task.statusId, taskStatusConfig);
     await db.tasks.update(id, { status: 'done', statusId, updatedAt: now() });
     setSelectedTask(prev => prev?.id === id ? { ...prev, status: 'done', statusId } : prev);
