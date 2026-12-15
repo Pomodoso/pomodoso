@@ -288,6 +288,23 @@ export function HomeState({
   const [showDetectionModal, setShowDetectionModal] = useState(false);
   const [linkedDismissed, setLinkedDismissed] = useState(false);
   const detectionPatterns = detectionPatternsForUrl(currentUrl);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const revealedPage = useRef<string>();
+  const hasPageMatch = onPageTaskIds.size > 0;
+  useEffect(() => {
+    if (revealedPage.current === currentUrl) return;
+    revealedPage.current = undefined;
+    if (!currentUrl || activeTab !== 'today' || !hasPageMatch) return;
+
+    const frame = requestAnimationFrame(() => {
+      const row = scrollAreaRef.current?.querySelector('[data-on-this-page]');
+      if (!row) return;
+      // Nearest leaves a visible row in place. Count it too, so manual scroll wins.
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      revealedPage.current = currentUrl;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [currentUrl, activeTab, hasPageMatch]);
   // Manual order first (see HabitRow.sortOrder), then creation date for habits
   // that predate it or arrived from a device that hasn't ordered them yet.
   const habitsLive = useLiveQuery(async () => {
@@ -1403,7 +1420,7 @@ export function HomeState({
       )}
 
       {/* ── Tab content ── */}
-      <div className="scroll-area">
+      <div ref={scrollAreaRef} className="scroll-area">
         {activeTab === 'today' && (
           <>
             {isSignedIn && hasPlugins && (
@@ -2780,6 +2797,7 @@ function TaskRow({ index, task, project, workspaceBadge, isActiveTask, onThisPag
   return (
     <div
       ref={cardRef}
+      data-on-this-page={onThisPage || undefined}
       onClick={isSelectable ? onSelect : undefined}
       role={isSelectable ? 'button' : undefined}
       tabIndex={isSelectable ? 0 : undefined}
