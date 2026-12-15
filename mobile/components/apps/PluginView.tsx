@@ -7,6 +7,7 @@ import {
   localDayOf,
   positionChanges,
   recordTitle,
+  refChoices,
   sortRecords,
   recordSortValue,
   templateFormat,
@@ -14,7 +15,8 @@ import {
   type PluginBlock,
   type PluginCollection,
   type PluginEvaluator,
-  type PluginField,
+  type FieldChoice,
+  type FieldChoices,
   type PluginManifest,
   type PluginRecord,
   type PluginValue,
@@ -29,7 +31,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { colors } from '@/constants/theme';
 
 import { BreakdownBars, Button, Chip, DotGrid, DotRing, Legend, progressUnits, SeriesChart, ui, YearGrid } from './primitives';
-import { RecordForm, type FieldChoice } from './RecordForm';
+import { RecordForm } from './RecordForm';
 
 // The native counterpart of @pomodoso/ui's PluginView: one view of an app,
 // its blocks top to bottom. The logic is the web renderer's, line for line
@@ -63,7 +65,7 @@ export interface PluginEnv {
 type Editing =
   | { mode: 'new'; collection: PluginCollection; initial: Record<string, unknown>; title: string }
   | { mode: 'edit'; collection: PluginCollection; record: PluginRecord }
-  | { mode: 'day'; collection: PluginCollection; day: string; initial: Record<string, unknown> };
+  | { mode: 'day'; collection: PluginCollection; day: string; record: PluginRecord | undefined };
 
 type TagFilters = Record<string, Record<string, string | null>>;
 
@@ -76,7 +78,7 @@ interface BlockCtx extends PluginEnv {
   setTagFilter(collection: string, field: string, tag: string | null): void;
   filtered(collection: string, where?: Parameters<PluginEvaluator['records']>[1]): PluginRecord[];
   edit(e: Editing): void;
-  choices(field: PluginField): FieldChoice[] | undefined;
+  choices: FieldChoices;
   /** Inner width of a card, for charts and grids. */
   width: number;
   /** The same writes, for taps that don't wait on them: a failure has already
@@ -123,11 +125,7 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
     edit: e => {
       if (!env.readOnly) setEditing(e);
     },
-    choices: f => {
-      if (f.type === 'task') return env.tasks?.list();
-      if (f.type !== 'ref' || !f.collection) return [];
-      return env.evaluator.records(f.collection).map(r => ({ value: r.id, label: recordTitle(env.manifest, r) }));
-    },
+    choices: (f, linked) => f.type === 'task' ? env.tasks?.list() : refChoices(env.manifest, env.evaluator, f, linked),
   };
 
   return (
@@ -356,7 +354,7 @@ function Block({ block: b, ctx }: { block: PluginBlock; ctx: BlockCtx }): ReactN
             }}
             onPick={
               c.kind === 'daily' && !ctx.readOnly
-                ? day => ctx.edit({ mode: 'day', collection: c, day, initial: initialRecordData(c, byDay.get(day)?.data) })
+                ? day => ctx.edit({ mode: 'day', collection: c, day, record: byDay.get(day) })
                 : undefined
             }
           />
@@ -413,6 +411,7 @@ function InlineForm({ collectionKey, ctx }: { collectionKey: string; ctx: BlockC
         collection={c}
         settings={ctx.settings}
         initial={initialRecordData(c, todays?.data)}
+        saved={todays?.data}
         submitLabel={saved ? 'Saved ✓' : 'Save'}
         disabled={ctx.readOnly}
         onSubmit={async (data, occurredAt) => {
@@ -694,7 +693,7 @@ function EditSheet({ editing, ctx, onClose }: { editing: Editing | null; ctx: Bl
 function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx; onClose: () => void }): React.JSX.Element {
   const c = editing.collection;
   const title = editing.mode === 'new' ? editing.title : editing.mode === 'day' ? ctx.stat(editing.day, 'date') : 'Edit';
-  const initial = editing.mode === 'edit' ? editing.record.data : editing.initial;
+  const initial = editing.mode === 'edit' ? editing.record.data : editing.mode === 'day' ? initialRecordData(c, editing.record?.data) : editing.initial;
   return (
     <View style={s.sheet}>
       <Text style={s.sheetTitle}>{title}</Text>
@@ -704,6 +703,7 @@ function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
           settings={ctx.settings}
           choices={ctx.choices}
           initial={initial}
+          saved={editing.mode === 'new' ? undefined : editing.record?.data}
           occurredAt={editing.mode === 'edit' ? editing.record.occurred_at ?? undefined : undefined}
           submitLabel={editing.mode === 'new' ? 'Add' : 'Save'}
           disabled={ctx.readOnly}

@@ -1,7 +1,7 @@
 schema_version: 1
 id: kanban
 name: Kanban
-version: 1.1.0
+version: 1.1.1
 icon: check
 description: Boards with To do, In progress and Done. Link a board to a task to open it from there.
 author: Pomodoso
@@ -24,7 +24,7 @@ collections:
     title_field: title
     fields:
       - { key: title, type: text }
-      - { key: board, type: ref, collection: board }
+      - { key: board, type: ref, collection: board, where: { state: open } }
       - key: status
         type: select
         user_editable: true

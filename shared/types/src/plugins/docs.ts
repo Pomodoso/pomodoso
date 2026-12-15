@@ -35,7 +35,7 @@ export const FIELD_DOCS: Record<FieldType, string> = {
   rating: 'Stars (default 1–5).',
   duration: 'Minutes.',
   image_url: 'An image link (https), shown as a cover in boards.',
-  ref: 'A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Deleting that record deletes the ones that point to it.',
+  ref: 'A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Optional `where` (Apps 0.5) filters picker choices on the target collection, not existing links. Deleting that record deletes the ones that point to it.',
   task: "A task from the user's Pomodoso task list, picked from them. The app stores only its id and shows its title; the task shows the record back, to open it. Apps can't read or change tasks.",
 };
 

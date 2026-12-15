@@ -253,9 +253,11 @@ export const fieldSchema = z
     unit: z.string().max(20).optional(),
     /** A ref field: the collection its records point to. */
     collection: key.optional(),
+    where: whereSchema.optional(),
   })
   .superRefine((f, ctx) => {
     if (f.type === 'ref' && !f.collection) ctx.addIssue({ code: 'custom', path: ['collection'], message: 'a ref field needs the collection it points to' });
+    if (f.type !== 'ref' && f.where) ctx.addIssue({ code: 'custom', path: ['where'], message: 'only ref fields take where' });
     if (f.type !== 'ref' && f.collection) ctx.addIssue({ code: 'custom', path: ['collection'], message: 'only ref fields take a collection' });
     if (OPTION_TYPES.has(f.type) && !f.options) ctx.addIssue({ code: 'custom', path: ['options'], message: `a ${f.type} field needs options` });
     if (!OPTION_TYPES.has(f.type) && f.options) ctx.addIssue({ code: 'custom', path: ['options'], message: 'only select and multiselect fields take options' });
@@ -270,7 +272,7 @@ export const fieldSchema = z
       // zod only rejects a true user_editable; false is fine on any field.
       whenType(['select'], {}, { properties: { user_editable: { const: false } } }),
       whenType([...RANGED_TYPES], {}, { allOf: [forbids('min'), forbids('max')] }),
-      whenType(['ref'], { required: ['collection'] }, forbids('collection')),
+      whenType(['ref'], { required: ['collection'] }, { allOf: [forbids('collection'), forbids('where')] }),
     ],
   });
 export type PluginField = z.infer<typeof fieldSchema>;

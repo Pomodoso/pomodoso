@@ -11,7 +11,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 - Every record also has built-in fields you can list, sort and filter by without declaring them: `created_at` and `updated_at`, plus `occurred_at` on events and `day` on dailies.
 - Literal values must fit their field: numbers within min/max, select values from `options`.
 - The file is at most 256 KB.
-- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.4); older clients don't see it in the directory.
+- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.5); older clients don't see it in the directory.
 - Validate against https://pomodoso.com/schema/plugin.v1.json; Pomodoso also checks that every collection, field and `$reference` you name exists, and says what's available when one doesn't.
 
 ## The file
@@ -64,6 +64,7 @@ Each field:
   - `max`: number
   - `unit`: text
   - `collection`: key
+  - `where`: map of key → text | number | true | false | object
 
 Field types:
 
@@ -80,7 +81,7 @@ Field types:
 - `rating`: Stars (default 1–5).
 - `duration`: Minutes.
 - `image_url`: An image link (https), shown as a cover in boards.
-- `ref`: A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Deleting that record deletes the ones that point to it.
+- `ref`: A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Optional `where` (Apps 0.5) filters picker choices on the target collection, not existing links. Deleting that record deletes the ones that point to it.
 - `task`: A task from the user's Pomodoso task list, picked from them. The app stores only its id and shows its title; the task shows the record back, to open it. Apps can't read or change tasks.
 
 ## Computed values
@@ -827,7 +828,7 @@ rules:
 schema_version: 1
 id: kanban
 name: Kanban
-version: 1.1.0
+version: 1.1.1
 icon: check
 description: Boards with To do, In progress and Done. Link a board to a task to open it from there.
 author: Pomodoso
@@ -850,7 +851,7 @@ collections:
     title_field: title
     fields:
       - { key: title, type: text }
-      - { key: board, type: ref, collection: board }
+      - { key: board, type: ref, collection: board, where: { state: open } }
       - key: status
         type: select
         user_editable: true
