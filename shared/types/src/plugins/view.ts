@@ -9,6 +9,42 @@ import type { StatFormat } from './catalog.ts';
 import { createEvaluator, type EvalContext, type PluginEvaluator, type PluginRecord, type PluginValue } from './compute.ts';
 import type { PluginCollection, PluginField, PluginManifest, SelectOption, Where } from './manifest.ts';
 
+export interface FieldChoice {
+  value: string;
+  label: string;
+  displayOnly?: boolean;
+}
+
+export type FieldChoices = (field: PluginField, linked?: unknown) => FieldChoice[] | undefined;
+
+/** A saved link can still supply its title without becoming a new destination. */
+export function refChoices(manifest: PluginManifest, evaluator: PluginEvaluator, field: PluginField, linked?: unknown): FieldChoice[] {
+  if (field.type !== 'ref' || !field.collection) return [];
+  const options: FieldChoice[] = evaluator.records(field.collection, field.where).map((r) => ({ value: r.id, label: recordTitle(manifest, r) }));
+  if (field.where && linked && !options.some((o) => o.value === linked)) {
+    const current = evaluator.records(field.collection).find((r) => r.id === linked);
+    if (current) options.push({ value: current.id, label: recordTitle(manifest, current), displayOnly: true });
+  }
+  return options;
+}
+
+export function matchingChoices(choices: FieldChoice[], search: string): FieldChoice[] {
+  const needle = search.trim().toLowerCase();
+  return choices.filter((c) => !c.displayOnly && (!needle || c.label.toLowerCase().includes(needle))).slice(0, 8);
+}
+
+/** Validate prefills and drafts against the same choices the picker shows, before checking required fields. */
+export function recordFormState(collection: PluginCollection, draft: Record<string, unknown>, saved?: Record<string, unknown>, choices?: FieldChoices) {
+  const data = { ...draft };
+  const options = collection.fields.map((f) => {
+    const linked = saved?.[f.key];
+    const items = choices?.(f, linked);
+    if (f.where && data[f.key] !== linked && !items?.some((o) => o.value === data[f.key])) delete data[f.key];
+    return items;
+  });
+  return { data, options };
+}
+
 export interface PluginOption {
   value: string;
   label: string;

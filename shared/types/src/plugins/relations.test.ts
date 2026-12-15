@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import { createEvaluator, type PluginRecord } from './compute.ts';
 import { parsePluginFile, validatePluginData } from './parse.ts';
-import { cascadeIds, recordTitle, sortRecords, todayListSort } from './view.ts';
+import { cascadeIds, matchingChoices, missingFields, recordFormState, recordTitle, refChoices, sortRecords, todayListSort } from './view.ts';
 
 type Mutable = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- fixtures poke at arbitrary paths
 
@@ -56,6 +56,30 @@ const records: PluginRecord[] = [
   { id: 'c2', collection: 'card', created_at: at, data: { title: 'Store listing', board: 'i1', status: 'todo' } },
   { id: 'c3', collection: 'card', created_at: at, data: { title: 'Elsewhere', board: 'i2', status: 'todo' } },
 ];
+
+test('ref pickers keep saved closed boards out of search and reject closed prefills', () => {
+  const m = kanban();
+  const card = m.collections.find(c => c.key === 'card')!;
+  const index = card.fields.findIndex(f => f.key === 'board');
+  const draft = records[2]!.data;
+  for (const allClosed of [false, true]) {
+    const rows = records.map(r => r.collection === 'board' && (allClosed || r.id === 'i1')
+      ? { ...r, data: { ...r.data, state: 'closed' } } : r);
+    const ev = createEvaluator(m, { today: '2026-03-01', now: at, timeZone: 'UTC', weekStart: 0, installedOn: '2026-01-01', records: rows });
+    const form = (data: typeof draft, saved?: typeof draft) => recordFormState(card, data, saved, (f, id) => refChoices(m, ev, f, id));
+    const fresh = form(draft);
+    assert.equal(fresh.data.board, undefined);
+    assert.deepEqual(missingFields(card, fresh.data).map(f => f.key), ['board']);
+    const edit = form(draft, draft);
+    assert.equal(edit.data.board, 'i1');
+    const options = edit.options[index]!;
+    assert.equal(options.find(o => o.value === 'i1')?.label, 'Publish the app');
+    assert.deepEqual(matchingChoices(options, 'publish'), []);
+    assert.deepEqual(matchingChoices(options, '').map(o => o.value), allClosed ? [] : ['i2']);
+    assert.equal(form({ ...draft, board: 'i2' }, draft).data.board, allClosed ? undefined : 'i2');
+    assert.equal(refChoices(m, ev, { ...card.fields[index]!, where: undefined }).length, 2);
+  }
+});
 
 test('a record screen reads its record', () => {
   const m = kanban();

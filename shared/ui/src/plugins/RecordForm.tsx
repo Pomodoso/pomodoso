@@ -3,7 +3,11 @@ import { useState, type CSSProperties } from 'react';
 import {
   fieldLabel,
   fieldOptions,
+  matchingChoices,
   missingFields,
+  recordFormState,
+  type FieldChoice,
+  type FieldChoices,
   type PluginCollection,
   type PluginField,
 } from '@pomodoso/types/plugins';
@@ -11,16 +15,12 @@ import {
 import { buttonStyle, inputStyle, labelStyle } from './styles.js';
 
 /** A record or task a `ref` / `task` field can point to. */
-export interface FieldChoice {
-  value: string;
-  label: string;
-  displayOnly?: boolean;
-}
+export type { FieldChoice } from '@pomodoso/types/plugins';
 
 interface RecordFormProps {
   collection: PluginCollection;
   /** What a `ref` or `task` field can be set to (records of its collection, the user's tasks). */
-  choices?: ((field: PluginField, linked?: unknown) => FieldChoice[] | undefined) | undefined;
+  choices?: FieldChoices | undefined;
   /** Persisted links can be retained; defaults and prefills are new choices. */
   saved?: Record<string, unknown> | undefined;
   settings: Record<string, unknown>;
@@ -53,13 +53,7 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   });
   // Blocks a second submit while the first write is in flight (it would add a duplicate).
   const [pending, setPending] = useState(false);
-  const data = { ...draft };
-  const options = collection.fields.map((f) => {
-    const linked = saved?.[f.key];
-    const items = choices?.(f, linked);
-    if (f.where && data[f.key] !== linked && !items?.some((o) => o.value === data[f.key])) delete data[f.key];
-    return items;
-  });
+  const { data, options } = recordFormState(collection, draft, saved, choices);
   const missing = missingFields(collection, data);
   const set = (key: string, v: unknown) => setData((d) => ({ ...d, [key]: v }));
 
@@ -307,8 +301,7 @@ function SearchSelect({ value, choices, optional, disabled, gone, empty, onChang
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const picked = choices.find((c) => c.value === value);
-  const needle = q.trim().toLowerCase();
-  const matches = choices.filter((c) => !c.displayOnly && (!needle || c.label.toLowerCase().includes(needle))).slice(0, 8);
+  const matches = matchingChoices(choices, q);
   const pick = (v: string | undefined) => {
     onChange(v);
     setQ('');

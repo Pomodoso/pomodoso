@@ -9,6 +9,7 @@ import {
   initialRecordData,
   positionChanges,
   recordTitle,
+  refChoices,
   dropSlot,
   sortRecords,
   recordSortValue,
@@ -16,7 +17,7 @@ import {
   POSITION_KEY,
   type PluginBlock,
   type PluginCollection,
-  type PluginField,
+  type FieldChoices,
   type PluginEvaluator,
   type PluginManifest,
   type PluginRecord,
@@ -93,7 +94,7 @@ interface BlockCtx extends PluginEnv {
   filtered(collection: string, where?: Parameters<PluginEvaluator['records']>[1]): PluginRecord[];
   edit(e: Editing): void;
   /** What a `ref` or `task` field can be set to; undefined when this client can't list them (tasks on the web). */
-  choices(field: PluginField, linked?: unknown): FieldChoice[] | undefined;
+  choices: FieldChoices;
 }
 
 /**
@@ -126,16 +127,7 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
     edit: (e) => {
       if (!env.readOnly) setEditing(e);
     },
-    choices: (f, linked) => {
-      if (f.type === 'task') return env.tasks?.list();
-      if (f.type !== 'ref' || !f.collection) return [];
-      const options: FieldChoice[] = env.evaluator.records(f.collection, f.where).map((r) => ({ value: r.id, label: recordTitle(env.manifest, r) }));
-      if (f.where && linked && !options.some((o) => o.value === linked)) {
-        const current = env.evaluator.records(f.collection).find((r) => r.id === linked);
-        if (current) options.push({ value: current.id, label: recordTitle(env.manifest, current), displayOnly: true });
-      }
-      return options;
-    },
+    choices: (f, linked) => f.type === 'task' ? env.tasks?.list() : refChoices(env.manifest, env.evaluator, f, linked),
   };
 
   return (

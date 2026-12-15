@@ -1,7 +1,11 @@
 import {
   fieldLabel,
   fieldOptions,
+  matchingChoices,
   missingFields,
+  recordFormState,
+  type FieldChoice,
+  type FieldChoices,
   type PluginCollection,
   type PluginField,
 } from '@pomodoso/types/plugins';
@@ -17,14 +21,10 @@ import { Button, Chip, ui } from './primitives';
 // typed (YYYY-MM-DD, and HH:MM for an event's "When"), since mobile has no
 // date picker dependency.
 
-export interface FieldChoice {
-  value: string;
-  label: string;
-}
-
 interface RecordFormProps {
   collection: PluginCollection;
-  choices?: ((field: PluginField) => FieldChoice[] | undefined) | undefined;
+  choices?: FieldChoices | undefined;
+  saved?: Record<string, unknown> | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -40,16 +40,17 @@ const TEXT_MAX = 2000;
 const LONGTEXT_MAX = 20000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function RecordForm({ collection, settings, initial, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps): React.JSX.Element {
+export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps): React.JSX.Element {
   const isEvent = collection.kind === 'event';
   const [when, setWhen] = useState(() => toLocalInput(occurredAt ?? new Date().toISOString()));
   const [whenTouched, setWhenTouched] = useState(false);
-  const [data, setData] = useState<Record<string, unknown>>(() => {
+  const [draft, setData] = useState<Record<string, unknown>>(() => {
     const out = { ...initial };
     for (const f of collection.fields) if (f.type === 'boolean' && out[f.key] === undefined) out[f.key] = f.default ?? false;
     return out;
   });
   const [pending, setPending] = useState(false);
+  const { data, options } = recordFormState(collection, draft, saved, choices);
   const badDates = collection.fields.filter(f => f.type === 'date' && typeof data[f.key] === 'string' && data[f.key] !== '' && !isRealDate(data[f.key] as string));
   // A number outside its field's range can't be saved (the extension's input
   // enforces the same bounds).
@@ -97,14 +98,14 @@ export function RecordForm({ collection, settings, initial, occurredAt, choices,
         </View>
       ) : null}
       {collection.description ? <Text style={{ color: colors.textSecondary }}>{collection.description}</Text> : null}
-      {collection.fields.map(f => (
+      {collection.fields.map((f, index) => (
         <View key={f.key} style={{ gap: 5 }}>
           <Text style={ui.label}>
             {fieldLabel(f)}
             {f.optional ? <Text style={{ color: colors.textTertiary, fontWeight: '400' }}> · optional</Text> : null}
           </Text>
           {f.description ? <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{f.description}</Text> : null}
-          <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={choices?.(f)} onChange={v => set(f.key, v)} />
+          <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
           {badDates.includes(f) ? <Text style={styles.hint}>Use a real date, YYYY-MM-DD.</Text> : null}
           {outOfRange.includes(f) ? <Text style={styles.hint}>{rangeHint(f)}</Text> : null}
         </View>
@@ -298,8 +299,7 @@ function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: 
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const picked = choices.find(c => c.value === value);
-  const needle = q.trim().toLowerCase();
-  const matches = (needle ? choices.filter(c => c.label.toLowerCase().includes(needle)) : choices).slice(0, 8);
+  const matches = matchingChoices(choices, q);
   if (choices.length === 0 && !value) return <Text style={styles.muted}>{empty}</Text>;
   if (!open) {
     return (
@@ -316,6 +316,11 @@ function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: 
   return (
     <View style={styles.pickBox}>
       <TextInput style={ui.input} value={q} autoFocus placeholder="Search…" placeholderTextColor={colors.textTertiary} onChangeText={setQ} />
+      {picked?.displayOnly ? (
+        <Pressable style={styles.option} onPress={() => { setQ(''); setOpen(false); }}>
+          <Text style={styles.muted}>Keep current</Text>
+        </Pressable>
+      ) : null}
       {optional && value ? (
         <Pressable style={styles.option} onPress={() => pick(undefined)}>
           <Text style={styles.muted}>None</Text>
