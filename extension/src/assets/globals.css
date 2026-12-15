@@ -50,6 +50,12 @@ body {
   flex-direction: column;
 }
 
+/* Chrome needs the fixed height above to size the popup on launch. Once
+   a task opens, keep the entire shell inside even a shorter viewport. */
+.popup-root:has(.task-detail) {
+  max-height: 100dvh;
+}
+
 /* Scrollable inner content areas */
 .scroll-area {
   flex: 1;
