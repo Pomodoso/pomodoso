@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { isResolvedStatus, STATUS_DOT_COLOR } from '@/constants/taskStatus';
+import { isResolvedStatus, STATUS_DOT_COLOR, STATUS_LABEL } from '@/constants/taskStatus';
 import { colors, fontMono } from '@/constants/theme';
 import type { TaskStatus } from '@/db/schema';
 
@@ -31,17 +31,19 @@ export function TaskRow({ title, ticket, meta, status, projectColor, scheduledLa
     <View style={styles.row}>
       <Pressable
         style={[styles.statusDot, { borderColor: dotColor }, status !== 'todo' && { backgroundColor: dotColor }]}
+        accessibilityRole={onStatusPress ? 'button' : 'text'}
+        accessibilityLabel={onStatusPress ? `Change status: ${STATUS_LABEL[status]}` : STATUS_LABEL[status]}
         onPress={onStatusPress}
         hitSlop={8}
       >
-        {status === 'done' && <Ionicons name="checkmark" size={13} color={colors.surface} />}
-        {status === 'cancelled' && <Ionicons name="close" size={13} color={colors.surface} />}
+        {resolved && <Ionicons name="checkmark" size={13} color={colors.surface} />}
       </Pressable>
       <Pressable style={styles.body} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, resolved && styles.titleDone]} numberOfLines={2}>
             {title}
           </Text>
+          {status === 'cancelled' && <Text style={styles.cancelled}>{STATUS_LABEL.cancelled}</Text>}
           {projectColor && <View style={[styles.projectDot, { backgroundColor: projectColor }]} />}
         </View>
         <View style={styles.metaRow}>
@@ -88,6 +90,7 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
   title: { flexShrink: 1, fontSize: 14.5, fontWeight: '500', color: colors.text },
+  cancelled: { fontSize: 12, color: colors.textSecondary },
   titleDone: { textDecorationLine: 'line-through', color: colors.textTertiary },
   projectDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
