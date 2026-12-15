@@ -80,20 +80,30 @@ export async function seedTasks(tab, titles) {
   await tab.clickButton("/^Tasks$/");
   await sleep(1200);
   for (const title of titles) {
-    await tab.clickButton('/Add task/');
-    await sleep(700);
-    await tab.js(`(() => {
-      const f = [...document.querySelectorAll('input, textarea')].filter(e => !e.disabled && e.offsetParent !== null);
-      if (f[0]) f[0].focus();
+    const opened = await tab.js(`(() => {
+      const b = [...document.querySelectorAll('button')].find(x => x.getAttribute('aria-label') === 'Add task');
+      if (!b) return false;
+      b.click();
+      return true;
     })()`);
-    for (const ch of title) {
-      await tab.call('Input.dispatchKeyEvent', { type: 'char', text: ch });
-    }
-    await tab.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await tab.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    if (!opened) throw new Error('Add task button not found');
+    await sleep(700);
+    await tab.call('Input.insertText', { text: title });
+    await sleep(200);
+    await tab.js(`(() => {
+      const save = [...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Save');
+      if (!save?.disabled) return;
+      const chip = [...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Personal');
+      chip?.click();
+    })()`);
+    await sleep(150);
+    if (!(await tab.clickButton('/^Save$/'))) throw new Error(`Save did not create ${title}`);
     await sleep(1100);
-    await tab.clickButton('/^←$/');
-    await sleep(800);
+    const saved = await tab.js(`document.body.innerText.includes(${JSON.stringify(title)})`);
+    if (!saved) {
+      const why = await tab.js(`JSON.stringify({ save: [...document.querySelectorAll('button')].find(b => b.innerText.trim()==='Save')?.disabled, text: document.body.innerText.slice(0,180) })`);
+      throw new Error(`${title} was not saved ${why}`);
+    }
     await tab.clickButton("/^Tasks$/");
     await sleep(700);
   }

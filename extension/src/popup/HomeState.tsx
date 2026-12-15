@@ -121,7 +121,7 @@ interface HomeStateProps {
   selectedText: string | null;
   onCreateFromText: (text: string) => void;
   onAddTextToNotes: (text: string) => void;
-  onCreateTask: (title: string) => void;
+  onBeginCreate: () => void;
   onCreateFollowup: (parentId: string) => void;
   onReorderToday: (priorityIds: string[], todayIds: string[]) => void;
   onReorderBacklog: (backlogIds: string[]) => void;
@@ -273,7 +273,7 @@ export function HomeState({
   linkedTasks, onSelectLinkedTask,
   onUpdateTaskStatus, onAddToBacklog, onLinkToTask, onOpenSettings, onOpenCalendarSettings, onOpenAccount, onSignOut, onSyncNow,
   currentUrl, currentTitle, urlMatchesRule, onAddDetectionRule,
-  selectedText, onCreateFromText, onAddTextToNotes, onCreateTask, onCreateFollowup, onReorderToday, onReorderBacklog,
+  selectedText, onCreateFromText, onAddTextToNotes, onBeginCreate, onCreateFollowup, onReorderToday, onReorderBacklog,
   weekStart, workDays, activeTab, onSetActiveTab: setActiveTab, isSignedIn, syncStatus, onUseThisDevice,
 }: HomeStateProps) {
   const projectById = (id: string | null) => id ? projects.find(p => p.id === id) : undefined;
@@ -736,7 +736,6 @@ export function HomeState({
     });
   }, []);
   const [selectionDismissed, setSelectionDismissed] = useState(false);
-  const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [cancelConfirm, setCancelConfirm] = useState(false);
   const [detachPicker, setDetachPicker] = useState(false);
 
@@ -813,7 +812,7 @@ export function HomeState({
 
   return (
     <HabitClockContext.Provider value={habitClock}>
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
 
       {/* ── Header ── */}
       <div style={{
@@ -916,12 +915,6 @@ export function HomeState({
               </svg>
             </IconButton>
           )}
-          <IconButton title="Add task" onClick={() => setShowQuickAdd(true)}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </IconButton>
           {/* ── Header menu ── */}
           <div ref={menuRef} style={{ position: 'relative' }}>
             <button
@@ -1010,14 +1003,6 @@ export function HomeState({
           </div>
         </div>
       </div>
-
-      {/* ── Quick add ── */}
-      {showQuickAdd && (
-        <QuickAddForm
-          onSave={(title) => { onCreateTask(title); setShowQuickAdd(false); }}
-          onCancel={() => setShowQuickAdd(false)}
-        />
-      )}
 
       {/* ── Mode picker modal ── */}
       {showModePicker && (
@@ -1423,7 +1408,7 @@ export function HomeState({
       )}
 
       {/* ── Tab content ── */}
-      <div ref={scrollAreaRef} className="scroll-area">
+      <div ref={scrollAreaRef} className="scroll-area" style={(activeTab === 'today' || activeTab === 'tasks') ? { paddingBottom: 72 } : undefined}>
         {activeTab === 'today' && (
           <>
             {isSignedIn && hasPlugins && (
@@ -1901,20 +1886,6 @@ export function HomeState({
                   );
                 })()}
 
-                <div style={{ padding: '8px 14px 12px' }}>
-                  <button
-                    onClick={() => setShowQuickAdd(true)}
-                    style={{
-                      width: '100%', padding: '9px 0',
-                      background: 'var(--color-surface)', border: '1px solid var(--color-border)',
-                      borderRadius: 'var(--radius-md)', color: 'var(--color-text)',
-                      fontSize: 13, fontWeight: 500, cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                    }}
-                  >
-                    <span style={{ fontSize: 15, lineHeight: 1 }}>+</span> Add task
-                  </button>
-                </div>
               </>
             )}
 
@@ -2010,6 +1981,24 @@ export function HomeState({
         <Suspense fallback={null}>
           <UpdatesWatcher onCount={setAppUpdates} />
         </Suspense>
+      )}
+
+      {(activeTab === 'today' || activeTab === 'tasks') && (
+        <button
+          onClick={onBeginCreate}
+          aria-label="Add task"
+          title="Add task"
+          style={{
+            position: 'absolute', right: 16, bottom: 62, zIndex: 20,
+            width: 48, height: 48, borderRadius: 24, border: 'none', cursor: 'pointer',
+            background: 'var(--color-accent)', color: '#fff',
+            boxShadow: '0 6px 16px rgba(200,85,61,0.35)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0,
+            fontSize: 28, fontWeight: 400, lineHeight: 1,
+          }}
+        >
+          +
+        </button>
       )}
 
       {/* ── Tab bar ── */}
@@ -3932,50 +3921,6 @@ function MeetingDetailState({
         </div>
       )}
       {(meeting.past || meeting.logged) && <div style={{ height: 14 }} />}
-    </div>
-  );
-}
-
-function QuickAddForm({ onSave, onCancel }: { onSave: (title: string) => void; onCancel: () => void }) {
-  const [value, setValue] = useState('');
-  return (
-    <div style={{
-      padding: '8px 14px',
-      borderBottom: '1px solid var(--color-border)',
-      background: 'var(--color-surface)',
-      display: 'flex', gap: 6, alignItems: 'center',
-      flexShrink: 0,
-    }}>
-      <input
-        autoFocus
-        value={value}
-        onChange={e => setValue(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' && value.trim()) { onSave(value.trim()); }
-          if (e.key === 'Escape') onCancel();
-        }}
-        placeholder="New task…"
-        style={{
-          flex: 1, border: 'none', background: 'var(--color-bg)',
-          borderRadius: 'var(--radius-sm)', padding: '5px 9px',
-          outline: '1px solid var(--color-border)',
-          fontSize: 13, color: 'var(--color-text)', fontFamily: 'inherit',
-        }}
-      />
-      <button
-        onClick={() => { if (value.trim()) onSave(value.trim()); }}
-        disabled={!value.trim()}
-        style={{
-          padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: value.trim() ? 'pointer' : 'default',
-          background: value.trim() ? 'var(--color-accent)' : 'var(--color-border)',
-          color: value.trim() ? '#fff' : 'var(--color-text-faint)',
-          border: 'none', borderRadius: 'var(--radius-sm)', flexShrink: 0,
-        }}
-      >Add</button>
-      <button
-        onClick={onCancel}
-        style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, color: 'var(--color-text-faint)', padding: '0 2px', lineHeight: 1, flexShrink: 0 }}
-      >×</button>
     </div>
   );
 }

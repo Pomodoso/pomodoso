@@ -41,6 +41,60 @@ function check(name, passed, detail = '') {
   console.log(`${passed ? '  ok' : 'NOT OK'}  ${name}${detail ? `  — ${detail}` : ''}`);
 }
 
+async function testDraftProject(browser) {
+  const popup = await seedThenOpenPopup(browser, tab => seedTasks(tab, []));
+  await sleep(1200);
+  const rows = store => popup.js(`new Promise((resolve, reject) => {
+    const req = indexedDB.open('pomodoso');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const query = db.transaction('${store}').objectStore('${store}').getAll();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+      db.close();
+    };
+  })`);
+  const begin = async () => {
+    await popup.js(`document.querySelector('button[aria-label="Add task"]').click()`);
+    await sleep(300);
+    await popup.call('Input.insertText', { text: 'Draft task' });
+    await popup.clickButton('/^Personal$/');
+    await popup.clickButton('/Add project/');
+    await popup.clickButton('/No project/');
+  };
+  for (const cancel of [true, false]) {
+    await begin();
+    await popup.clickButton('/New project/');
+    await sleep(250);
+    await popup.call('Input.insertText', { text: 'Draft project' });
+    await popup.js(`[...document.querySelectorAll('button')].filter(b => b.innerText.trim() === 'Save').at(-1).click()`);
+    await sleep(250);
+    check('draft: project is selected but not persisted', await popup.js(`document.body.innerText.includes('Draft project')`) && !(await rows('projects')).length && !(await rows('tasks')).length);
+    if (cancel) {
+      await popup.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await sleep(300);
+      check('draft: Escape discards both records', await popup.js(`!!document.querySelector('button[aria-label="Add task"]')`) && !(await rows('projects')).length && !(await rows('tasks')).length);
+    } else {
+      await popup.clickButton('/Schedule for a day/');
+      await popup.clickButton('/Tomorrow/');
+      check('draft: one-off schedule selected', await popup.js(`document.body.innerText.includes('Moves into Today')`));
+      await popup.clickButton('/Add recurrence/');
+      await popup.js(`[...document.querySelectorAll('button')].filter(b => b.innerText.trim() === 'Save').at(-1).click()`);
+      await sleep(250);
+      await popup.clickButton('/^Save$/');
+      await sleep(600);
+      const tasks = await rows('tasks');
+      check('draft: recurrence replaces the one-off date', tasks[0]?.recurrence && !tasks[0].scheduledFor);
+      const projects = await rows('projects');
+      check('draft: saves one task and its project together', tasks.length === 1 && projects.length === 1 && tasks[0].projectId === projects[0].id && tasks[0].workspaceId === projects[0].workspaceId);
+    }
+  }
+  await begin();
+  check('draft: existing projects are selectable but not editable', await popup.js(`document.body.innerText.includes('Draft project') && !document.querySelector('button[title="Edit project"]')`));
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
 /** Row centres of the sortable rows currently rendered. */
 const SORTABLE_ROWS = `JSON.stringify(
   [...document.querySelectorAll('[aria-roledescription="sortable"]')].map(el => {
@@ -905,6 +959,7 @@ async function run(test, browser) {
 
 const browser = await launch(EXTENSION_DIR);
 try {
+  await run(testDraftProject, browser);
   await run(testRecurringToday, browser);
   await run(testOccurrenceTimer, browser);
   await run(testSyncedTaskId, browser);
