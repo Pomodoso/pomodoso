@@ -522,6 +522,24 @@ async function testOccurrenceTimer(browser) {
   await popup.clickButton('/✓ Done/');
   await sleep(650);
   check('recurring: Pomodoro attach and global Done resolve Monday only', await popup.js(`!!${undo} && ${rows} === 1`));
+  await popup.js(`${undo}?.click()`);
+  await sleep(450);
+  await popup.js(play);
+  await sleep(650);
+  await popup.js(`${carried}?.click()`);
+  await sleep(400);
+  await popup.clickButton('/^Remove$/');
+  await sleep(500);
+  await popup.clickButton('/^Cancelled$/');
+  await sleep(500);
+  await popup.js(`${source}\n;void 0`);
+  check('recurring: removing the rule clears the segment date and enables ordinary status without reopening', await popup.js(`(async () => {
+    const db = new Dexie('pomodoso');
+    await db.open();
+    const task = (await db.table('tasks').toArray()).find(t => t.title === 'Timed series');
+    const { timerState, timerOccurrence } = await chrome.storage.local.get(['timerState', 'timerOccurrence']);
+    return !task.recurrence && task.status === 'cancelled' && timerState.taskId === task.id && !timerOccurrence;
+  })()`));
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 

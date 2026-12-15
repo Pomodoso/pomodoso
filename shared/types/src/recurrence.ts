@@ -207,7 +207,6 @@ export function changeOccurrence(rule: RecurrenceRule, completed: readonly strin
   if (!target || !!target.resolved !== (action === 'undo')) return null;
   const completedDates = action === 'undo' ? completed.filter(d => d !== occurrence) : [...completed, occurrence];
   const entries: NonNullable<RecurrenceRule['resolutionDay']>['entries'] = [];
-  const active = activeOccurrence(rule, today, minutes);
   for (const row of rows) {
     const status = row === target ? (action === 'undo' ? null : action) : row.resolved;
     // A reopened carry-over is not day-scoped. Preserve it across subsequent
@@ -216,8 +215,8 @@ export function changeOccurrence(rule: RecurrenceRule, completed: readonly strin
       && rule.resolutionDay.entries.some(e => e?.status === 'todo' && e.occurrence === row.occurrence);
     // A row kept visible only by this device's running timer must not leak
     // into the synced rule when the user resolves a different occurrence.
-    const keepUndo = row === target && (row.occurrence !== active || (row.occurrence < today && rule.time));
-    if (status || reopened || keepUndo) {
+    const keepPending = rule.carryOver !== false && (reopened || (row === target && action === 'undo'));
+    if (status || keepPending) {
       entries.push({ occurrence: row.occurrence, status: status ?? 'todo' });
     }
   }

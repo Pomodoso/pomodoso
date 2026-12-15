@@ -109,6 +109,16 @@ export function useTimerState() {
     setTimerState(state);
   }, []);
 
+  // Removing a series does not stop its running segment. Drop only the
+  // matching local date, so Done can finish the now ordinary task.
+  const forgetOccurrence = useCallback(async (taskId: string) => {
+    if (timerState.taskId !== taskId || !timerOccurrence) return;
+    const stored = await chrome.storage.local.get('timerOccurrence');
+    if (segmentOccurrence(timerState, stored['timerOccurrence'] as TimerOccurrence | undefined) !== timerOccurrence) return;
+    await chrome.storage.local.remove('timerOccurrence');
+    setBinding(prev => segmentOccurrence(timerState, prev) === timerOccurrence ? null : prev);
+  }, [timerState, timerOccurrence]);
+
   const start = useCallback(async (payload: TimerStartPayload, occurrence?: string) => {
     const state = await sendMessage<TimerState>({ type: 'timer.start', payload });
     await rememberSegment(state, payload.taskId, occurrence);
@@ -176,5 +186,5 @@ export function useTimerState() {
     }
   }, []);
 
-  return { timerState, timerOccurrence, detectedTicket, selectedText, clearSelection, loading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo };
+  return { timerState, timerOccurrence, forgetOccurrence, detectedTicket, selectedText, clearSelection, loading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo };
 }

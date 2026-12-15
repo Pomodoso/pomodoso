@@ -60,7 +60,7 @@ function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: 
 // meant isPriority had no UI at all, write-only from seed data. This closes
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
-  const { id, occurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
+  const { id, occurrence: routeOccurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
   const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
   const [recurrenceModalVisible, setRecurrenceModalVisible] = useState(false);
@@ -117,7 +117,8 @@ export default function TaskDetailScreen() {
   // see useTasks.ts's togglePriority/toggleToday for why). Removal (already
   // a member) stays allowed regardless of status.
   const taskResolved = isResolvedStatus(task.status);
-  const pending = task.recurrenceRule && occurrence && recurringToday(task.recurrenceRule, task.completedOccurrences, today)
+  const occurrence = task.recurrenceRule ? routeOccurrence : undefined;
+  const pending = occurrence && task.recurrenceRule && recurringToday(task.recurrenceRule, task.completedOccurrences, today)
     .some(row => row.occurrence === occurrence && !row.resolved);
   const priorityRowDisabled = !task.isPriority && taskResolved;
   const todayRowDisabled = !task.isToday && taskResolved;
@@ -431,6 +432,7 @@ export default function TaskDetailScreen() {
         initialRule={task.recurrenceRule}
         onSave={rule => {
           setRecurrence(task.id, rule);
+          if (!rule && routeOccurrence) router.setParams({ occurrence: undefined });
           setRecurrenceModalVisible(false);
         }}
         onCancel={() => setRecurrenceModalVisible(false)}

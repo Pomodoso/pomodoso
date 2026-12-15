@@ -21,7 +21,9 @@ test('resolve A then cancel B, reload, undo A first and B second without affecti
   assert.equal(sameRecurrenceSchedule(a.recurrence, { ...weekly, time: null, interval: 1, carryOver: true }), true);
   assert.equal(sameRecurrenceSchedule(a.recurrence, { ...weekly, weekdays: [3] }), false);
   const undoA = changeOccurrence(a.recurrence, a.completedDates, tuesday, monday, 'undo')!;
-  assert.deepEqual(undoA, { recurrence: weekly, completedDates: history });
+  assert.deepEqual(undoA.completedDates, history);
+  assert.ok(sameRecurrenceSchedule(undoA.recurrence, weekly));
+  assert.deepEqual(undoA.recurrence.resolutionDay?.entries, [{ occurrence: monday, status: 'todo' }]);
   assert.deepEqual([...rows(b), ...rows(undoA)].sort(pendingFirst).map(r => r.resolved), [null, 'cancelled']);
   const undoB = changeOccurrence(b.recurrence, b.completedDates, tuesday, tuesday, 'undo')!;
   assert.deepEqual(undoB, { recurrence: daily, completedDates: [] });
@@ -54,6 +56,21 @@ test('a timed series can have two distinct resolutions today; each is reversible
   assert.deepEqual(recurringToday(reopened.recurrence, reopened.completedDates, tuesday).sort(pendingFirst), [
     { occurrence: monday, resolved: null }, { occurrence: tuesday, resolved: 'cancelled' },
   ]);
+});
+
+test('same-day Undo persists the active occurrence once across later due times and writes', () => {
+  const rule = { ...daily, time: '09:00', carryOver: true };
+  const done = changeOccurrence(rule, [], monday, monday, 'done', 600)!;
+  const undo = changeOccurrence(done.recurrence, done.completedDates, monday, monday, 'undo', 605)!;
+  const pending = { occurrence: monday, resolved: null };
+  assert.deepEqual(recurringToday(undo.recurrence, [], monday, 605), [pending]);
+  assert.deepEqual(recurringToday(undo.recurrence, [], tuesday, 545), [{ occurrence: tuesday, resolved: null }, pending]);
+  const next = changeOccurrence(undo.recurrence, [], tuesday, tuesday, 'done', 545)!;
+  assert.deepEqual(recurringToday(JSON.parse(JSON.stringify(next.recurrence)), next.completedDates, wednesday, 545),
+    [{ occurrence: wednesday, resolved: null }, pending]);
+  const close = changeOccurrence(next.recurrence, next.completedDates, wednesday, monday, 'cancelled', 546)!;
+  assert.deepEqual(close.completedDates, [tuesday, monday]);
+  assert.deepEqual(close.recurrence.resolutionDay?.entries, [{ occurrence: monday, status: 'cancelled' }]);
 });
 
 test('reopened Monday survives midnight, reload and later resolutions of the same series', () => {
@@ -106,6 +123,7 @@ test('resolution survives sync extra, SQLite JSON columns and backup; undo round
   const undo = changeOccurrence(JSON.parse(restored.recurrence), JSON.parse(restored.completedDates), tuesday, monday, 'undo')!;
   writeExtra(extra, 'recurrence', undo.recurrence);
   writeExtra(extra, 'completedDates', undo.completedDates);
-  assert.deepEqual(readExtra(extra, 'recurrence', a.recurrence), weekly);
+  assert.deepEqual(readExtra(extra, 'recurrence', a.recurrence), undo.recurrence);
+  assert.deepEqual(undo.recurrence.resolutionDay?.entries, [{ occurrence: monday, status: 'todo' }]);
   assert.deepEqual(readExtra(extra, 'completedDates', a.completedDates), []);
 });

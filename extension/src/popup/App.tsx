@@ -68,7 +68,7 @@ export function App() {
 
 function AppContent() {
   const auth = useAuth();
-  const { timerState, timerOccurrence, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
+  const { timerState, timerOccurrence, forgetOccurrence, detectedTicket, selectedText, clearSelection, loading: timerLoading, start, attachTask, detachTask, pausePomo, resumePomo, completePomo, startBreak, snooze, stop, clearPendingSegment, extendBreak, startNextPomo } = useTimerState();
 
   // ── Migration: chrome.storage.local → IndexedDB (runs once) ──────────────
   const [migrated, setMigrated] = useState(false);
@@ -777,7 +777,14 @@ function AppContent() {
     if (updates.recurrence) updates = { ...updates, scheduledFor: undefined };
     await db.tasks.update(id, { ...updates, updatedAt: now() });
     triggerSync();
-    setSelectedTask(prev => prev?.id === id ? { ...prev, ...updates } : prev);
+    const removedRule = 'recurrence' in updates && !updates.recurrence;
+    setSelectedTask(prev => {
+      if (prev?.id !== id) return prev;
+      const next = { ...prev, ...updates };
+      if (removedRule) delete next.detailOccurrence;
+      return next;
+    });
+    if (removedRule) await forgetOccurrence(id);
 
     // Today reorders itself as work resolves: finished and cancelled sink,
     // in-progress rises. Each section is sorted on its own, so a priority never
@@ -829,7 +836,7 @@ function AppContent() {
         });
       });
     }
-  }, [allTasks, autoSortByStatus, taskStatusConfig, changeRecurring]);
+  }, [allTasks, autoSortByStatus, taskStatusConfig, changeRecurring, forgetOccurrence]);
 
   const deleteTask = useCallback(async (id: string) => {
     await db.transaction('rw', [db.tasks, db.taskOrders], async () => {
@@ -1284,12 +1291,13 @@ function AppContent() {
 
   if (selectedTask) {
     const liveTask = allTasks[selectedTask.id];
+    const detailOccurrence = liveTask?.recurrence ? selectedTask.detailOccurrence : undefined;
     return (
       <PopupShell isPro={isPro}>
         <TaskDetailState
           key={selectedTask.id}
-          pendingOccurrence={occurrences.some(row => row.task.id === selectedTask.id && row.occurrence === selectedTask.detailOccurrence && !row.resolved)
-            ? selectedTask.detailOccurrence : undefined}
+          pendingOccurrence={occurrences.some(row => row.task.id === selectedTask.id && row.occurrence === detailOccurrence && !row.resolved)
+            ? detailOccurrence : undefined}
           task={liveTask ? { ...selectedTask, timeLogs: liveTask.timeLogs, ticketId: liveTask.ticketId, recurrence: liveTask.recurrence, completedDates: liveTask.completedDates } : selectedTask}
           projects={projects}
           workspaces={workspaces}
@@ -1303,14 +1311,14 @@ function AppContent() {
           onMoveToBacklog={() => { void removeFromToday(selectedTask.id); setSelectedTask(null); }}
           onAddToPriorities={() => { void addToPriorities(selectedTask); setSelectedTask(null); }}
           onAddToTasks={() => { void addToTasks(selectedTask); setSelectedTask(null); }}
-          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates, selectedTask.detailOccurrence)}
+          onUpdateTask={(updates) => void updateTask(selectedTask.id, updates, detailOccurrence)}
           onAddTime={(entry) => addManualTime(selectedTask.id, entry)}
           onDeleteTime={(id) => deleteTimeEntry(selectedTask.id, id)}
           onSchedule={(date) => void scheduleTask(selectedTask, date)}
           onAddProject={(p) => void addProject(p)}
           onUpdateProject={(id, updates) => void updateProject(id, updates)}
           onDeleteProject={(id) => void deleteProject(id)}
-          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload, selectedTask.detailOccurrence); }}
+          onStart={async (payload) => { setSelectedTask(null); await handleStartTimer(payload, detailOccurrence); }}
           onSelectTask={setSelectedTask}
           onCreateFollowup={(parentId) => void createFollowup(parentId)}
         />
