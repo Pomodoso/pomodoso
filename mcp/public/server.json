@@ -5,12 +5,12 @@
   "description": "Manage your Pomodoso tasks, log focus time, track habits, and read your work history.",
   "websiteUrl": "https://pomodoso.com/mcp",
   "repository": { "url": "https://github.com/Pomodoso/pomodoso", "source": "github", "subfolder": "mcp" },
-  "version": "0.1.4",
+  "version": "0.1.5",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@pomodoso/mcp",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "transport": { "type": "stdio" }
     }
   ],

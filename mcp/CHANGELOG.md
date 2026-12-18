@@ -1,5 +1,10 @@
 # Pomodoso MCP changelog
 
+## 0.1.5
+
+- App select fields: an exact option value now always wins, even when another option uses the same text as its label. Labels are matched only when no value matches, so a write is ambiguous only when several labels match.
+- Tool descriptions document both `app_record_select_ambiguous` and `app_record_select_unknown`, which list the field's options.
+
 ## 0.1.4
 
 - Set the app’s Task ID field with `ticket_id` in `create_task` and `update_task`. On update, omit it to keep the value or pass `null` to clear it.
