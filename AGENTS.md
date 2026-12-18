@@ -64,6 +64,7 @@ pomodoso/
 - Main branch is `main`. No `develop` branch.
 - Feature branches: `feat/<short-description>` or `fix/<short-description>`.
 - **Every change goes through a pull request. Always.** Never commit or push directly to `main`, however small the change. Work on a branch, push it, open the PR with `gh pr create`, and let it be merged from GitHub.
+  - **One exception: opening the next extension development version.** Changing only `version` in `extension/manifest.json` (e.g. 1.4.8 → 1.4.9) is committed as `chore: open extension <version>` and pushed directly to `main`, without a PR. A release bump or anything else in the same commit still goes through a PR.
 - Squash and merge on PRs.
 - **A PR is ready to merge when CI is green and Greptile scores it 5/5.** Below 5/5, fix what it found (or explain why it doesn't apply), reply on each comment, and wait for the re-review.
 - **The PR description says what was done for mobile**: "Mobile: done", "Mobile: follow-up #N", or "Mobile: n/a, because ...". See *Extension and mobile parity*.
