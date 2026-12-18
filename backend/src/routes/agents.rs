@@ -1943,13 +1943,23 @@ mod tests {
         );
 
         // Exact value wins over the label of backlog.
-        let by_value = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"Task2","status":"done"}});
+        let value_card_id = Uuid::new_v4();
+        let by_value = json!({"action":"add","id":value_card_id,"collection":"card","data":{"title":"Task2","status":"done"}});
         server
             .post(&kpath)
             .add_header("authorization", token)
             .json(&by_value)
             .await
             .assert_status(StatusCode::CREATED);
+
+        let persisted_value: Value =
+            sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
+                .bind(user)
+                .bind(value_card_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(persisted_value["status"], json!("done"));
 
         // No exact value; two distinct labels match ignoring case.
         let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"waiting"}});

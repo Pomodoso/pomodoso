@@ -1,9 +1,14 @@
--- One-off Kanban repair. Use a fresh psql session and pause writes/sync first.
+-- One-off Kanban repair. Use a fresh psql session and pause writes first.
+-- Precondition: verify agents_available_for(user) is true in the running backend
+-- (agents enabled, pilot unrestricted or this user), or pause sync on every
+-- device and let in-flight pulls finish. SQL cannot see this runtime config.
+-- The account lock serializes only with pulls taking that lock; without agents,
+-- pulls not requesting time_tombstones can advance their cursor past this repair.
 -- Preview (default): psql -X -v user_id=UUID -v installation_id=UUID -f fix-kanban-status-options.sql
 -- After reviewing the preview, add -v apply=true BEFORE -f to apply.
 -- Or set user_id and installation_id with \set in psql before \i.
--- 018/039: the trigger stamps server_updated_at with clock_timestamp(); now()
--- advances the client LWW clock. The account lock serializes with device pulls.
+-- 018/039: the trigger stamps server_updated_at with clock_timestamp().
+-- Advance LWW by at least 1 ms (client precision), even for fast device clocks.
 -- 035: this is NOT an agent sync. stamp_agent_mirror_user_row clears agent_mirror
 -- on both the installation and touched records. This blocks automatic Free mirror
 -- retirement (038); don't impersonate an agent to preserve provenance.
@@ -14,6 +19,12 @@
 \endif
 
 BEGIN READ ONLY;
+SELECT (SELECT count(*) FROM plugin
+        WHERE user_id = :'user_id' AND id = :'installation_id' AND updated_at > now()) AS future_plugins,
+       (SELECT count(*) FROM plugin_record
+        WHERE user_id = :'user_id' AND plugin_id = :'installation_id'
+          AND collection = 'card' AND updated_at > now()) AS future_cards;
+
 SELECT slug, deleted_at, settings->'options:card.status' AS current_options
 FROM plugin WHERE user_id = :'user_id' AND id = :'installation_id';
 
@@ -77,12 +88,14 @@ BEGIN
         GROUP BY pos
     ) AS projected;
 
-    UPDATE plugin SET settings = jsonb_set(settings, '{options:card.status}', corrected), updated_at = now()
+    UPDATE plugin SET settings = jsonb_set(settings, '{options:card.status}', corrected),
+        updated_at = greatest(now(), updated_at + interval '1 millisecond')
     WHERE user_id = owner_id AND id = installation;
 
     UPDATE plugin_record SET data = jsonb_set(data, '{status}', to_jsonb(CASE data->>'status'
         WHEN 'todo' THEN 'backlog' WHEN 'doing' THEN 'todo'
-        WHEN 'done' THEN 'doing' WHEN 'backlog' THEN 'done' END)), updated_at = now()
+        WHEN 'done' THEN 'doing' WHEN 'backlog' THEN 'done' END)),
+        updated_at = greatest(now(), updated_at + interval '1 millisecond')
     WHERE user_id = owner_id AND plugin_id = installation AND collection = 'card';
 
     SELECT jsonb_object_agg(status, counts) INTO actual FROM (
