@@ -96,26 +96,31 @@ test('resolveSelectInputs: unambiguous label is translated to its value (Kanban 
     { ok: true, patch: { status: 'done' } });
 });
 
-test('resolveSelectInputs: value-and-label cross-match is rejected (Kanban real case)', () => {
-  // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
-  //
-  // "done" (lowercase) hits value 'done' (In progress) AND the normalised label
-  // of 'backlog' (Done→done). Two different options → error ambiguous.
-  const r = resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'done' });
-  assert.ok(!r.ok, 'expected error for cross-match, got ok');
-  assert.equal(r.errors[0]!.kind, 'ambiguous');
-  assert.equal(r.errors[0]!.field, 'status');
-  assert.equal(r.errors[0]!.input, 'done');
-  assert.ok(r.errors[0]!.options.some(o => o.value === 'todo' && o.label === 'Backlog'));
+test('resolveSelectInputs: trimmed exact values win over other options’ labels', () => {
+  for (const [status, value] of [['done', 'done'], [' backlog ', 'backlog'], ['Done', 'backlog']]) {
+    assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status }),
+      { ok: true, patch: { status: value } });
+  }
+});
 
-  // "Done" (capitalised) does NOT match any value (case-sensitive),
-  // only the label of 'backlog' → unambiguous, resolves to 'backlog'.
-  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'Done' }),
-    { ok: true, patch: { status: 'backlog' } });
-
-  // "in progress" matches label of 'done' only → unambiguous, resolves to 'done'.
-  assert.deepEqual(resolveSelectInputs(kanbanManifest, kanbanCtx, 'card', { status: 'in progress' }),
-    { ok: true, patch: { status: 'done' } });
+test('resolveSelectInputs: select and multiselect use exact ids before folded labels', () => {
+  const options = [
+    { value: 'x', label: 'Y' }, { value: 'y', label: 'X' },
+    { value: 'a', label: 'Same' }, { value: 'b', label: 'SAME' },
+  ];
+  const parsed = validatePluginData({ ...kanbanSource, collections: [{ key: 'card', kind: 'item', fields: [
+    { key: 'status', type: 'select', options }, { key: 'tags', type: 'multiselect', options },
+  ] }] });
+  assert.ok(parsed.ok, JSON.stringify(parsed));
+  const resolve = (status: string, tags: string[]) =>
+    resolveSelectInputs(parsed.manifest, kanbanCtx, 'card', { status, tags });
+  assert.deepEqual(resolve(' x ', [' x ', 'X']), { ok: true, patch: { status: 'x', tags: ['x', 'y'] } });
+  assert.deepEqual(resolve('X', ['Y']), { ok: true, patch: { status: 'y', tags: ['x'] } });
+  assert.deepEqual(resolve(' same ', ['same', '?']), { ok: false, errors: [
+    { kind: 'ambiguous', field: 'status', input: ' same ', options },
+    { kind: 'ambiguous', field: 'tags', input: 'same', options },
+    { kind: 'unknown', field: 'tags', input: '?', options },
+  ] });
 });
 
 test('resolveSelectInputs: unrecognised input returns structured error with options', () => {

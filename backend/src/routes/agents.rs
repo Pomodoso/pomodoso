@@ -1911,7 +1911,9 @@ mod tests {
                 {"value":"todo","label":"Backlog"},
                 {"value":"doing","label":"To do"},
                 {"value":"done","label":"In progress"},
-                {"value":"backlog","label":"Done"}
+                {"value":"backlog","label":"Done"},
+                {"value":"paused","label":"Waiting"},
+                {"value":"blocked","label":"WAITING"}
             ]
         });
         sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,settings,installed_on) VALUES ($1,$2,'kanban-test',$3,$4,'2026-01-01')")
@@ -1940,8 +1942,9 @@ mod tests {
             "label 'Backlog' must store value 'todo'"
         );
 
-        // Write by value: "todo" passes through unchanged.
-        let by_value = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"Task2","status":"todo"}});
+        // Exact value wins over the label of backlog.
+        let value_card_id = Uuid::new_v4();
+        let by_value = json!({"action":"add","id":value_card_id,"collection":"card","data":{"title":"Task2","status":"done"}});
         server
             .post(&kpath)
             .add_header("authorization", token)
@@ -1949,8 +1952,17 @@ mod tests {
             .await
             .assert_status(StatusCode::CREATED);
 
-        // Ambiguous input: "done" (lowercase) matches value 'done' AND label of 'backlog'.
-        let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"done"}});
+        let persisted_value: Value =
+            sqlx::query_scalar("SELECT data FROM plugin_record WHERE user_id=$1 AND id=$2")
+                .bind(user)
+                .bind(value_card_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(persisted_value["status"], json!("done"));
+
+        // No exact value; two distinct labels match ignoring case.
+        let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"waiting"}});
         let amb_resp = server
             .post(&kpath)
             .add_header("authorization", token)

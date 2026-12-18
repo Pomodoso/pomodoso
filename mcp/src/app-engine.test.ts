@@ -114,18 +114,41 @@ test('app engine write: rejects unrecognised label with structured error (unknow
   assert.ok(opts.some(o => o.value === 'todo' && o.label === 'Backlog'));
 });
 
-test('app engine write: rejects "done" (lowercase) as ambiguous_select_option (value ∧ label cross-match)', () => {
-  // values: todo/doing/done/backlog  labels: Backlog/To do/In progress/Done
-  // "done" hits value 'done' (In progress) AND normalised label of 'backlog' (Done→done).
-  // Must error with ambiguous_select_option, not store 'done' (which is In progress).
-  const op = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'done' } };
-  const result = runAppEngine({ ...kanbanSnapshot, operation: op }) as Record<string, unknown>;
-  assert.ok(!result.ok, 'expected error for ambiguous status="done"');
-  assert.equal(result.code, 'ambiguous_select_option');
-  assert.equal(result.field, 'status');
-  assert.equal(result.input, 'done');
-  const opts = result.options as Array<{ value: string; label: string }>;
-  assert.ok(opts.some(o => o.value === 'todo' && o.label === 'Backlog'));
+test('app engine write: exact values win even when another option has that label', () => {
+  for (const status of ['done', 'backlog']) {
+    const operation = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status } };
+    const result = runAppEngine({ ...kanbanSnapshot, operation }) as Record<string, unknown>;
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.equal((result.data as Record<string, unknown>).status, status);
+  }
+});
+
+test('app engine write: duplicate labels without an exact id are ambiguous', () => {
+  const options = [{ value: 'todo', label: 'Next' }, { value: 'doing', label: 'NEXT' }];
+  const context = { ...kanbanSnapshot.context, settings: { 'options:card.status': options } };
+  const operation = { type: 'write', identity: { id: cardId, collection: 'card', created_at: kanbanNow }, patch: { title: 'Task', status: 'next' } };
+  assert.deepEqual(runAppEngine({ ...kanbanSnapshot, context, operation }), {
+    ok: false, code: 'ambiguous_select_option', field: 'status', input: 'next', options,
+  });
+});
+
+test('app engine write: move one card around corrected columns by value and label', () => {
+  const options = [
+    { value: 'backlog', label: 'Backlog' }, { value: 'todo', label: 'To do' },
+    { value: 'doing', label: 'In progress' }, { value: 'done', label: 'Done' },
+  ];
+  const identity = { id: cardId, collection: 'card', created_at: kanbanNow };
+  let previous = { ...identity, data: { title: 'Task', status: 'todo' } };
+  for (const key of ['value', 'label'] as const) {
+    for (const option of [...options.slice(2), ...options.slice(0, 2)]) {
+      const context = { ...kanbanSnapshot.context, settings: { 'options:card.status': options }, records: [previous] };
+      const operation = { type: 'write', identity, previous, patch: { status: option[key] } };
+      const result = runAppEngine({ ...kanbanSnapshot, context, operation }) as Record<string, unknown>;
+      assert.ok(result.ok, JSON.stringify(result));
+      assert.deepEqual(result.data, { title: 'Task', status: option.value });
+      previous = { ...identity, data: result.data };
+    }
+  }
 });
 
 test('app engine write: "Done" (capitalised) resolves unambiguously to value backlog', () => {

@@ -20,7 +20,7 @@ export type OptionRef = { value: string; label: string };
 
 /** Error detail for a single select/multiselect field that could not be resolved. */
 export type SelectError = {
-  /** 'ambiguous' when the input matches both a value and a different label (or several labels). */
+  /** 'ambiguous' when only labels match and point to different values. */
   kind: 'ambiguous' | 'unknown';
   field: string;
   input: string;
@@ -37,11 +37,9 @@ export type ResolveSelectResult =
  * options (with user overrides from ctx.settings).
  *
  * Rules (per field):
- * - If the input already matches a value exactly → keep as-is.
- * - If the input (trimmed, case-insensitive) matches exactly one label → use
- *   that value.
- * - If the input is ambiguous (matches a value AND a different option's label,
- *   or matches multiple labels) → return an error listing the options.
+ * - A trimmed, case-sensitive value match wins, even over another option's label.
+ * - Otherwise match trimmed labels case-insensitively. One distinct value wins;
+ *   several are ambiguous, none is unknown. Both errors list the options.
  * - Non-select fields are passed through unchanged.
  */
 export function resolveSelectInputs(
@@ -85,20 +83,11 @@ function resolveOne(
 ): unknown {
   if (typeof input !== 'string') return input;
 
-  // Collect every option whose value or normalised label matches the input.
-  // Resolution is unambiguous only when every match points to the same option.
-  // Example: values todo/doing/done/backlog, labels Backlog/To do/In progress/Done.
-  //   input="done"  → value match on 'done' (In progress) AND label match on
-  //                   'backlog' (Done→done) → different options → ERROR ambiguous.
-  //   input="todo"  → value match on 'todo' only → OK.
-  //   input="Backlog" → no value match (case-sensitive); label match on 'todo' only → OK.
   const trimmed = input.trim();
-  const normalised = trimmed.toLowerCase();
-  const matches = options.filter(
-    o => o.value === trimmed || o.label.trim().toLowerCase() === normalised,
-  );
+  if (options.some(o => o.value === trimmed)) return trimmed;
 
-  // All matches must resolve to the same value.
+  const normalised = trimmed.toLowerCase();
+  const matches = options.filter(o => o.label.trim().toLowerCase() === normalised);
   const uniqueValues = new Set(matches.map(o => o.value));
   if (uniqueValues.size === 1) return matches[0]!.value;
 
