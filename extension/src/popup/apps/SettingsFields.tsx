@@ -119,7 +119,7 @@ function keyFromLabel(text: string, taken: string[]): string {
 
 /**
  * Editors for every `user_editable` select. Existing options keep their value
- * (records point at it), so only the label and color change; new options get
+ * (records point at it), even when reordered or relabeled; new options get
  * a value from their label. Removing an option leaves its records untouched.
  */
 export function EditableOptions({ manifest, values, disabled, onChange }: {
@@ -164,6 +164,12 @@ function OptionList({ title, options: stored, disabled, onChange }: {
     onChange(next);
   };
   const patch = (i: number, p: Partial<PluginOption>) => commit(options.map((o, k) => (k === i ? { ...o, ...p } : o)));
+  const move = (i: number, delta: -1 | 1) => {
+    const next = [...options];
+    next.splice(i, 1);
+    next.splice(i + delta, 0, options[i]!);
+    commit(next);
+  };
   const add = () => {
     const text = draft.trim();
     if (!text) return;
@@ -182,7 +188,7 @@ function OptionList({ title, options: stored, disabled, onChange }: {
               aria-label={`${o.label} color`}
               style={{ width: 26, height: 26, padding: 0, border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', cursor: 'pointer' }}
             />
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, gap: 2 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, gap: 2 }}>
               <input
                 type="text" value={o.label} disabled={disabled} maxLength={80}
                 onChange={(e) => patch(i, { label: e.target.value || humanize(o.value) })}
@@ -193,6 +199,16 @@ function OptionList({ title, options: stored, disabled, onChange }: {
                 style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--color-text-faint)', userSelect: 'all', paddingLeft: 2 }}
               >{o.value}</span>
             </div>
+            {([-1, 1] as const).map((delta) => (
+              <button
+                key={delta} type="button" disabled={disabled || !options[i + delta]}
+                aria-label={`Move ${o.label} ${delta === -1 ? 'up' : 'down'}`}
+                onClick={() => move(i, delta)}
+                style={{ ...input, outline: 'revert', padding: 5, cursor: 'pointer', opacity: disabled || !options[i + delta] ? 0.3 : 1 }}
+              >
+                {delta === -1 ? '▲' : '▼'}
+              </button>
+            ))}
             <button
               type="button" disabled={disabled || options.length <= 1} aria-label={`Remove ${o.label}`}
               onClick={() => commit(options.filter((_, k) => k !== i))}

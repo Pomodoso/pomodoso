@@ -78,7 +78,7 @@ export function createPomodosoServer(api: AgentApi): McpServer {
   const appFields = { app_id: uuid, data: z.record(z.string(), z.unknown()) };
   const collectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
   server.registerTool('add_record', {
-    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. For select/multiselect fields supply either the immutable value id or the user-visible label (case-insensitive, trimmed). Input that matches both a value and a different option’s label, or several labels, is rejected with error app_record_select_ambiguous listing options as "value (label)". Requires apps:write; metered.',
+    description: 'Add an item or event to an installed App. Read describe_app first. Supply a client UUID and reuse it for a retry. For select/multiselect fields a trimmed exact value (case-sensitive) wins over any label. Otherwise labels are matched after trimming, ignoring case. Labels matching multiple options are rejected with error app_record_select_ambiguous listing options as "value (label)". Requires apps:write; metered.',
     inputSchema: { ...appFields, id: uuid, collection: collectionKey, occurred_at: timestamp.optional() },
     annotations: { idempotentHint: true },
   }, ({ app_id, ...input }) => call(api.request('POST', path(`apps/${app_id}/records`), { action: 'add', ...input })));

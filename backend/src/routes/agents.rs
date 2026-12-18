@@ -1911,7 +1911,9 @@ mod tests {
                 {"value":"todo","label":"Backlog"},
                 {"value":"doing","label":"To do"},
                 {"value":"done","label":"In progress"},
-                {"value":"backlog","label":"Done"}
+                {"value":"backlog","label":"Done"},
+                {"value":"paused","label":"Waiting"},
+                {"value":"blocked","label":"WAITING"}
             ]
         });
         sqlx::query("INSERT INTO plugin (id,user_id,slug,manifest,settings,installed_on) VALUES ($1,$2,'kanban-test',$3,$4,'2026-01-01')")
@@ -1940,8 +1942,8 @@ mod tests {
             "label 'Backlog' must store value 'todo'"
         );
 
-        // Write by value: "todo" passes through unchanged.
-        let by_value = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"Task2","status":"todo"}});
+        // Exact value wins over the label of backlog.
+        let by_value = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"Task2","status":"done"}});
         server
             .post(&kpath)
             .add_header("authorization", token)
@@ -1949,8 +1951,8 @@ mod tests {
             .await
             .assert_status(StatusCode::CREATED);
 
-        // Ambiguous input: "done" (lowercase) matches value 'done' AND label of 'backlog'.
-        let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"done"}});
+        // No exact value; two distinct labels match ignoring case.
+        let ambiguous = json!({"action":"add","id":Uuid::new_v4(),"collection":"card","data":{"title":"X","status":"waiting"}});
         let amb_resp = server
             .post(&kpath)
             .add_header("authorization", token)

@@ -25,6 +25,28 @@ async function connected(t: TestContext, fetcher: typeof fetch) {
   } };
 }
 
+test('App updates preserve value/label case and list options on duplicate labels', async t => {
+  const statuses: string[] = [];
+  const session = await connected(t, async (_, init) => {
+    const { data } = JSON.parse(String(init?.body));
+    statuses.push(data.status);
+    if (data.status !== 'next') return Response.json({ ok: true });
+    return Response.json({
+      error: 'app_record_select_ambiguous', field: 'status',
+      options: [{ value: 'todo', label: 'Next' }, { value: 'doing', label: 'NEXT' }],
+    }, { status: 400 });
+  });
+  const update = (status: string) => session.call('update_record', {
+    app_id: TASK, id: FIRST, expected_updated_at: '2028-02-29T10:00:00Z', data: { status },
+  });
+  await update('done');
+  await update('Done');
+  const error = await update('next');
+  assert.deepEqual(statuses, ['done', 'Done', 'next']);
+  assert.ok(error.isError);
+  assert.match(error.content[0]!.text, /ambiguous.*todo \(Next\), doing \(NEXT\)/);
+});
+
 test('daily and weekly reports forward account-local dates and optional workspace filters', async t => {
   const requests: string[] = [];
   const session = await connected(t, async (input, init) => {

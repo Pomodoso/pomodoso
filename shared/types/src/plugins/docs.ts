@@ -29,7 +29,7 @@ export const FIELD_DOCS: Record<FieldType, string> = {
   boolean: 'Yes / no, shown as a checkbox.',
   date: 'A calendar day, YYYY-MM-DD.',
   url: 'A link.',
-  select: 'One option from `options`. Add `user_editable: true` to let the user rename, recolor and add options.',
+  select: 'One option from `options`. Add `user_editable: true` to let the user rename, recolor, reorder and add options.',
   multiselect: 'Several options from `options`.',
   tags: 'Free-form tags, typed comma-separated. No `options`.',
   rating: 'Stars (default 1–5).',
