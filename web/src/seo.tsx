@@ -1,4 +1,5 @@
 import { Head } from 'vite-react-ssg'
+import { APP_STORE_ID } from './lib/ios.ts'
 
 export const SITE = 'https://pomodoso.com'
 const DEFAULT_IMG = `${SITE}/og.png`
@@ -16,6 +17,8 @@ export function Seo({
   image,
   imageAlt = DEFAULT_IMG_ALT,
   type = 'website',
+  appBanner = false,
+  jsonLd,
 }: {
   title: string
   description: string
@@ -23,6 +26,10 @@ export function Seo({
   image?: string
   imageAlt?: string
   type?: 'website' | 'article'
+  /** Safari's Smart App Banner, pointing iPhone visitors to the App Store. */
+  appBanner?: boolean
+  /** Structured data (schema.org), rendered as JSON-LD. */
+  jsonLd?: object
 }) {
   const url = `${SITE}${path}`
   const img = image ?? DEFAULT_IMG
@@ -41,6 +48,8 @@ export function Seo({
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={img} />
+      {appBanner && <meta name="apple-itunes-app" content={`app-id=${APP_STORE_ID}`} />}
+      {jsonLd && <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>}
     </Head>
   )
 }
