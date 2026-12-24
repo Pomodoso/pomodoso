@@ -26,6 +26,7 @@
 - **Today keeps your order** — An app's list on Home, like Kanban's boards, shows them in the order you put them in the app.
 - **Apps can ask a quick question** — During a break, one app may ask something like "Did you smoke during this break?"; apps that track your days ask about yesterday. Every question can be dismissed.
 - **Apps sync** — With sync, your apps and their entries follow you between the phone and the extension.
+- **Kanban offers only open boards** — When you pick a board for a card, closed boards aren't offered; a card already linked to one keeps the link. Needs the updated Kanban app.
 
 ### Meetings
 
@@ -38,6 +39,15 @@
 - **Schedule a task for a day** — In a task's detail, **Scheduled**: tomorrow, next Monday or any date. It waits in the backlog with its day shown and moves into Today on that day, or the next time you open the app if you didn't that day. Scheduling a later day takes it out of Today for now.
 - **Formatted descriptions** — Bold, italic, lists and code in a task's description, with a preview.
 - **Task order under All workspaces** — Each workspace keeps the order you set, here and in the extension.
+- **Recurring tasks in their own list** — Tasks → **Recurring** manages your series. On Today, the day's occurrences show above your priorities, and the ones you finished or cancelled today stay listed, each with its own Undo.
+- **New tasks go above finished ones** — A task added to Today lands before the first Done or Cancelled task, instead of at the bottom.
+- **Cancelled looks cancelled** — A cancelled task shows a check in the cancellation color and a **Cancelled** label, so it no longer looks done.
+- **New task sheet fits the screen** — With the keyboard open, the sheet stays below the status bar and above the keyboard, with large text too.
+- **Task ID edits stick** — A sync arriving while you edit a task's ID no longer overwrites what you're typing.
+
+### Account
+
+- **First sign-in keeps your choice** — Signing in on a phone and choosing your cloud data no longer adds the phone's starter workspace to your account.
 
 ### Projects
 
