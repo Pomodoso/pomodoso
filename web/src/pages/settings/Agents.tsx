@@ -5,7 +5,6 @@ import { AgentConnections } from '@pomodoso/ui';
 import { Sidebar } from '../../components/Sidebar.tsx';
 import { API_URL } from '../../lib/api.ts';
 import { useAuth } from '../../lib/AuthContext.tsx';
-import { MCP_LAUNCHED } from '../../lib/mcp-launch.ts';
 import { getSupabase } from '../../lib/supabase.ts';
 
 export default function Agents() {
@@ -37,7 +36,7 @@ export default function Agents() {
         {session && user?.id !== session.user.id ? <p role="status">Checking account…</p>
           : session && actions && entitlements.features.agents ? (
             <>
-              {MCP_LAUNCHED && <p><Link to="/mcp">Connection guide</Link></p>}
+              <p><Link to="/mcp">Connection guide</Link></p>
               <AgentConnections key={session.user.id} {...actions} upgradeHref="/pricing" onUpgrade={() => navigate('/pricing')} buttonClassName="pomo-btn" />
             </>
           ) : <p>Agent connections aren't available for this account.</p>}

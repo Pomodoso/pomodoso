@@ -4,7 +4,7 @@ This is not a public launch. Use the existing Auth project, a dedicated test ide
 
 ## Before touching the Auth project
 
-- Run the local pairing and remote OAuth fixture checks. Confirm the production app remains unchanged. Keep `VITE_MCP_LAUNCHED=false` everywhere in this pilot.
+- Run the local pairing and remote OAuth fixture checks. Confirm the production app remains unchanged.
 - Prepare an HTTPS pilot web URL, API origin, and canonical HTTPS MCP URL ending in `/mcp`. Build the pilot web with the real Supabase URL and public anon key, `VITE_API_URL` pointing to the **pilot** API, and `VITE_AGENTS_ENABLED=true`. Do not copy production billing/email/service-role credentials into the pilot.
 - Have the site operator route **only** the existing Site URL’s `/oauth/consent` path to the pilot’s `/oauth/consent`, preserving `authorization_id` and not caching the result. A temporary exact-path redirect to the trusted pilot origin works and avoids serving preview assets from the production origin. Leave the Site URL, normal sign-in routes, and existing redirect allowlist unchanged. Use password sign-in on the dedicated test account so no new browser-auth redirect is required. Do not merge `mcp` into `main` for the pilot.
 - Inspect any existing Supabase Custom Access Token hook before changing it. If one already exists, do not replace it; the pilot claim rewrite would have to be composed with it and tested separately. Validate that the project uses an asymmetric signing key available in the configured JWKS. Keep copies of the existing OAuth/DCR/authorization path and hook settings for rollback.

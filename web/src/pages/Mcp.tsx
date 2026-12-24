@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { MCP_EXAMPLES } from '../lib/mcp-examples.ts';
 import {
   MCP_FREE_LIMIT,
-  MCP_LAUNCHED,
   MCP_REMOTE_URL,
   MCP_TIMER_LAUNCHED,
 } from '../lib/mcp-launch.ts';
@@ -41,13 +40,10 @@ function McpNav({ authed }: { authed: boolean }) {
   const lnkOut = (e: React.MouseEvent) =>
     ((e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.45)');
 
-  // Nav links that always appear
-  const baseLinks: [string, string][] = [['/', 'Home'], ['/apps', 'Apps']];
-  // Links that only make sense when MCP is live
-  const mcpLinks: [string, string][] = MCP_LAUNCHED
-    ? [['#install', 'Install'], ['#examples', 'Examples'], ['#limits', 'Limits']]
-    : [];
-  const allLinks = [...baseLinks, ...mcpLinks];
+  const allLinks: [string, string][] = [
+    ['/', 'Home'], ['/apps', 'Apps'],
+    ['#install', 'Install'], ['#examples', 'Examples'], ['#limits', 'Limits'],
+  ];
 
   return (
     <nav
@@ -752,198 +748,116 @@ export default function Mcp() {
             Connect Claude Code, Codex, Cursor or any MCP client. Your agent plans your day, logs
             focus time, keeps your habits and writes your weekly report — without leaving your flow.
           </p>
-          {!MCP_LAUNCHED && (
-            <p
-              style={{
-                fontSize: 14,
-                color: 'rgba(255,255,255,0.4)',
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid rgba(255,255,255,0.08)',
-                borderRadius: 10,
-                padding: '10px 16px',
-                display: 'inline-block',
-              }}
-            >
-              Agent connections aren't available yet. Check back soon.
-            </p>
-          )}
         </div>
       </section>
 
-      {MCP_LAUNCHED && (
-        <main style={{ maxWidth: 820, margin: '0 auto', padding: '0 20px 80px' }}>
+      <main style={{ maxWidth: 820, margin: '0 auto', padding: '0 20px 80px' }}>
 
-          {/* ── 1. Install ──────────────────────────────────────────────────── */}
-          <section
-            id="install"
-            aria-labelledby="install-heading"
-            style={{ marginBottom: 64, ...SCROLL_MT }}
+        {/* ── 1. Install ──────────────────────────────────────────────────── */}
+        <section
+          id="install"
+          aria-labelledby="install-heading"
+          style={{ marginBottom: 64, ...SCROLL_MT }}
+        >
+          <SectionLabel number={1} label="Install" />
+          <h2
+            id="install-heading"
+            style={{
+              fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+              fontWeight: 700,
+              letterSpacing: '-0.025em',
+              margin: '0 0 8px',
+              color: '#fff',
+            }}
           >
-            <SectionLabel number={1} label="Install" />
-            <h2
-              id="install-heading"
-              style={{
-                fontSize: 'clamp(1.4rem,3vw,1.9rem)',
-                fontWeight: 700,
-                letterSpacing: '-0.025em',
-                margin: '0 0 8px',
-                color: '#fff',
-              }}
-            >
-              Connect your agent
-            </h2>
-            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
-              Pick your client below. The Claude Code plugin is the recommended path — it installs
-              the MCP server and the skills in one step.
-            </p>
-            <Card>
-              <InstallTabs />
-            </Card>
-          </section>
+            Connect your agent
+          </h2>
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
+            Pick your client below. The Claude Code plugin is the recommended path — it installs
+            the MCP server and the skills in one step.
+          </p>
+          <Card>
+            <InstallTabs />
+          </Card>
+        </section>
 
-          {/* ── 2. What to ask ──────────────────────────────────────────────── */}
-          <section
-            id="examples"
-            aria-labelledby="examples-heading"
-            style={{ marginBottom: 64, ...SCROLL_MT }}
+        {/* ── 2. What to ask ──────────────────────────────────────────────── */}
+        <section
+          id="examples"
+          aria-labelledby="examples-heading"
+          style={{ marginBottom: 64, ...SCROLL_MT }}
+        >
+          <SectionLabel number={2} label="Use it" />
+          <h2
+            id="examples-heading"
+            style={{
+              fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+              fontWeight: 700,
+              letterSpacing: '-0.025em',
+              margin: '0 0 8px',
+              color: '#fff',
+            }}
           >
-            <SectionLabel number={2} label="Use it" />
-            <h2
-              id="examples-heading"
-              style={{
-                fontSize: 'clamp(1.4rem,3vw,1.9rem)',
-                fontWeight: 700,
-                letterSpacing: '-0.025em',
-                margin: '0 0 8px',
-                color: '#fff',
-              }}
-            >
-              What to ask your agent
-            </h2>
-            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
-              Each example maps to real MCP tools.
-            </p>
-            <ul
-              style={{
-                listStyle: 'none',
-                padding: 0,
-                margin: 0,
-                display: 'grid',
-                gap: 14,
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              }}
-            >
-              {MCP_EXAMPLES.map((e) => (
-                <li
-                  key={e.title}
-                  style={{
-                    background:
-                      'linear-gradient(150deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)',
-                    border: '1px solid rgba(255,255,255,0.07)',
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.09)',
-                    borderRadius: 14,
-                    padding: '18px 20px',
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      letterSpacing: '0.07em',
-                      textTransform: 'uppercase',
-                      color: ACCENT,
-                      marginBottom: 10,
-                    }}
-                  >
-                    {e.title}
-                  </div>
-                  <p style={{ fontSize: 14, color: '#fff', margin: '0 0 8px', lineHeight: 1.5, fontStyle: 'italic' }}>
-                    "{e.ask}"
-                  </p>
-                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', margin: 0, lineHeight: 1.5 }}>
-                    {e.does}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          {/* ── 3. Timer bridge (optional) ──────────────────────────────────── */}
-          {MCP_TIMER_LAUNCHED && (
-            <section
-              id="timer"
-              aria-labelledby="timer-heading"
-              style={{ marginBottom: 64, ...SCROLL_MT }}
-            >
-              <SectionLabel number={3} label="Optional" />
-              <h2
-                id="timer-heading"
+            What to ask your agent
+          </h2>
+          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
+            Each example maps to real MCP tools.
+          </p>
+          <ul
+            style={{
+              listStyle: 'none',
+              padding: 0,
+              margin: 0,
+              display: 'grid',
+              gap: 14,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            }}
+          >
+            {MCP_EXAMPLES.map((e) => (
+              <li
+                key={e.title}
                 style={{
-                  fontSize: 'clamp(1.4rem,3vw,1.9rem)',
-                  fontWeight: 700,
-                  letterSpacing: '-0.025em',
-                  margin: '0 0 8px',
-                  color: '#fff',
+                  background:
+                    'linear-gradient(150deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%)',
+                  border: '1px solid rgba(255,255,255,0.07)',
+                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.09)',
+                  borderRadius: 14,
+                  padding: '18px 20px',
                 }}
               >
-                Chrome timer bridge
-              </h2>
-              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
-                A local stdio connection can read and control the Pomodoro in the Pomodoso Chrome
-                extension on the same macOS or Linux machine. Remote connections and the iOS app
-                can't. Install the bridge from your terminal, then allow it in the extension under{' '}
-                <strong style={{ color: 'rgba(255,255,255,0.7)' }}>Settings → Agents</strong>.
-                Reading the timer and controlling it are two separate opt-ins in the extension.
-              </p>
-              <Card>
-                <CodeBlock code="npx -y @pomodoso/mcp install-timer-host" />
-                <details style={{ marginTop: 20 }}>
-                  <summary
-                    style={{
-                      fontSize: 13,
-                      color: 'rgba(255,255,255,0.45)',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                    }}
-                  >
-                    How to use it and uninstall
-                  </summary>
-                  <div style={{ marginTop: 12 }}>
-                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
-                      This requires a manually configured stdio entry (not the Claude Code plugin,
-                      whose arguments are fixed). Add{' '}
-                      <code style={{ color: '#fbbf79' }}>--local-timer-status</code> to read the
-                      timer, or{' '}
-                      <code style={{ color: '#fbbf79' }}>--local-timer-control</code> to also start,
-                      pause, resume and cancel it. Each flag requires the corresponding opt-in in
-                      the extension under Settings → Agents.
-                    </p>
-                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
-                      Pause, resume and cancel only apply to the Pomodoro the agent last read.
-                      Cancelling never logs time and is refused while a task is attached. Start only
-                      works while the timer is idle. After upgrading or switching Node, quit Chrome
-                      and run <code style={{ color: '#fbbf79' }}>install-timer-host</code> again (it
-                      refuses while Chrome holds the bridge open).
-                    </p>
-                    <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: 0 }}>
-                      To uninstall, revoke access in the extension, quit Chrome and run:
-                    </p>
-                    <CodeBlock code="npx -y @pomodoso/mcp remove-timer-host" />
-                  </div>
-                </details>
-              </Card>
-            </section>
-          )}
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: '0.07em',
+                    textTransform: 'uppercase',
+                    color: ACCENT,
+                    marginBottom: 10,
+                  }}
+                >
+                  {e.title}
+                </div>
+                <p style={{ fontSize: 14, color: '#fff', margin: '0 0 8px', lineHeight: 1.5, fontStyle: 'italic' }}>
+                  "{e.ask}"
+                </p>
+                <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', margin: 0, lineHeight: 1.5 }}>
+                  {e.does}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-          {/* ── 4. Limits and permissions ────────────────────────────────────── */}
+        {/* ── 3. Timer bridge (optional) ──────────────────────────────────── */}
+        {MCP_TIMER_LAUNCHED && (
           <section
-            id="limits"
-            aria-labelledby="limits-heading"
-            style={{ marginBottom: 32, ...SCROLL_MT }}
+            id="timer"
+            aria-labelledby="timer-heading"
+            style={{ marginBottom: 64, ...SCROLL_MT }}
           >
-            <SectionLabel number={MCP_TIMER_LAUNCHED ? 4 : 3} label="Limits &amp; permissions" />
+            <SectionLabel number={3} label="Optional" />
             <h2
-              id="limits-heading"
+              id="timer-heading"
               style={{
                 fontSize: 'clamp(1.4rem,3vw,1.9rem)',
                 fontWeight: 700,
@@ -952,28 +866,93 @@ export default function Mcp() {
                 color: '#fff',
               }}
             >
-              Limits and permissions
+              Chrome timer bridge
             </h2>
+            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.5)', margin: '0 0 24px', lineHeight: 1.6 }}>
+              A local stdio connection can read and control the Pomodoro in the Pomodoso Chrome
+              extension on the same macOS or Linux machine. Remote connections and the iOS app
+              can't. Install the bridge from your terminal, then allow it in the extension under{' '}
+              <strong style={{ color: 'rgba(255,255,255,0.7)' }}>Settings → Agents</strong>.
+              Reading the timer and controlling it are two separate opt-ins in the extension.
+            </p>
             <Card>
-              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: '0 0 12px' }}>
-                Free accounts include{' '}
-                <strong style={{ color: '#fff' }}>{MCP_FREE_LIMIT} changes a day</strong>, shared
-                across every connected agent and renewed at midnight in your time zone. Changes,
-                reports and App computed values count; reading your tasks, habits, meetings and Apps
-                doesn't. Free agent sync requires your consent and covers one Pomodoso device.{' '}
-                <Link to="/pricing" style={{ color: ACCENT }}>
-                  Pro and Founder Lifetime
-                </Link>{' '}
-                have unlimited MCP uses.
-              </p>
-              <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: 0 }}>
-                Only grant the scopes a client needs. You can review and revoke connections from{' '}
-                <strong style={{ color: 'rgba(255,255,255,0.8)' }}>Settings → Agents</strong>.
-              </p>
+              <CodeBlock code="npx -y @pomodoso/mcp install-timer-host" />
+              <details style={{ marginTop: 20 }}>
+                <summary
+                  style={{
+                    fontSize: 13,
+                    color: 'rgba(255,255,255,0.45)',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  How to use it and uninstall
+                </summary>
+                <div style={{ marginTop: 12 }}>
+                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                    This requires a manually configured stdio entry (not the Claude Code plugin,
+                    whose arguments are fixed). Add{' '}
+                    <code style={{ color: '#fbbf79' }}>--local-timer-status</code> to read the
+                    timer, or{' '}
+                    <code style={{ color: '#fbbf79' }}>--local-timer-control</code> to also start,
+                    pause, resume and cancel it. Each flag requires the corresponding opt-in in
+                    the extension under Settings → Agents.
+                  </p>
+                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: '0 0 10px' }}>
+                    Pause, resume and cancel only apply to the Pomodoro the agent last read.
+                    Cancelling never logs time and is refused while a task is attached. Start only
+                    works while the timer is idle. After upgrading or switching Node, quit Chrome
+                    and run <code style={{ color: '#fbbf79' }}>install-timer-host</code> again (it
+                    refuses while Chrome holds the bridge open).
+                  </p>
+                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', lineHeight: 1.6, margin: 0 }}>
+                    To uninstall, revoke access in the extension, quit Chrome and run:
+                  </p>
+                  <CodeBlock code="npx -y @pomodoso/mcp remove-timer-host" />
+                </div>
+              </details>
             </Card>
           </section>
-        </main>
-      )}
+        )}
+
+        {/* ── 4. Limits and permissions ────────────────────────────────────── */}
+        <section
+          id="limits"
+          aria-labelledby="limits-heading"
+          style={{ marginBottom: 32, ...SCROLL_MT }}
+        >
+          <SectionLabel number={MCP_TIMER_LAUNCHED ? 4 : 3} label="Limits &amp; permissions" />
+          <h2
+            id="limits-heading"
+            style={{
+              fontSize: 'clamp(1.4rem,3vw,1.9rem)',
+              fontWeight: 700,
+              letterSpacing: '-0.025em',
+              margin: '0 0 8px',
+              color: '#fff',
+            }}
+          >
+            Limits and permissions
+          </h2>
+          <Card>
+            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: '0 0 12px' }}>
+              Free accounts include{' '}
+              <strong style={{ color: '#fff' }}>{MCP_FREE_LIMIT} changes a day</strong>, shared
+              across every connected agent and renewed at midnight in your time zone. Changes,
+              reports and App computed values count; reading your tasks, habits, meetings and Apps
+              doesn't. Free agent sync requires your consent and covers one Pomodoso device.{' '}
+              <Link to="/pricing" style={{ color: ACCENT }}>
+                Pro and Founder Lifetime
+              </Link>{' '}
+              have unlimited MCP uses.
+            </p>
+            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.65)', lineHeight: 1.7, margin: 0 }}>
+              Only grant the scopes a client needs. You can review and revoke connections from{' '}
+              <strong style={{ color: 'rgba(255,255,255,0.8)' }}>Settings → Agents</strong>.
+            </p>
+          </Card>
+        </section>
+      </main>
 
       <McpFooter />
     </div>
