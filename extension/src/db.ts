@@ -429,6 +429,16 @@ export class PomoDB extends Dexie {
       plugins:       'id, slug',
       pluginRecords: 'id, pluginId, [pluginId+collection], [pluginId+collection+day]',
     });
+    // v19: repair settings sync. Every push stamped <key>_synced_at = now for
+    // all synced keys, sent or not, so pulls dropped other devices' edits and
+    // the incremental cursor moved past them. Clear both once: the next sync
+    // pulls everything again. Local edits keep their _updated_at, so an old one
+    // can't win over a newer server value.
+    this.version(19).stores({}).upgrade(async tx => {
+      const settings = tx.table('settings');
+      const keys = (await settings.toCollection().primaryKeys()) as string[];
+      await settings.bulkDelete(keys.filter(k => k === 'sync_last_pull' || k.endsWith('_synced_at')));
+    });
   }
 }
 

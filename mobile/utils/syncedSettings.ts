@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import type { SyncedSettingKey } from '@pomodoso/types';
+import { acceptsRemoteSetting, isSettingPending, type SyncedSettingKey } from '@pomodoso/types';
 
 import { db } from '@/db/client';
 import { settings } from '@/db/schema';
@@ -136,16 +136,17 @@ export function applyWireSetting(key: WireKey, value: unknown): void {
   }
 }
 
+function date(key: string): string | undefined {
+  return parse(get(key)) as string | undefined;
+}
+
 /** True when this device has a newer version of `key` than it last sent. */
 export function isSettingDirty(key: WireKey): boolean {
-  const updatedAt = parse(get(`${key}_updated_at`)) as string | undefined;
-  if (!updatedAt) return false;
-  const syncedAt = parse(get(`${key}_synced_at`)) as string | undefined;
-  return !syncedAt || syncedAt < updatedAt;
+  return isSettingPending(date(`${key}_updated_at`), date(`${key}_synced_at`));
 }
 
 export function settingUpdatedAt(key: WireKey): string {
-  return (parse(get(`${key}_updated_at`)) as string | undefined) ?? new Date().toISOString();
+  return date(`${key}_updated_at`) ?? new Date().toISOString();
 }
 
 export function markSettingSynced(key: WireKey, at: string): void {
@@ -156,8 +157,8 @@ export function markSettingSynced(key: WireKey, at: string): void {
  *  otherwise applying a pull would immediately queue a push of what just
  *  arrived, and two devices would trade the same value forever. */
 export function acceptRemoteSetting(key: WireKey, value: unknown, updatedAt: string): void {
-  const syncedAt = parse(get(`${key}_synced_at`)) as string | undefined;
-  if (syncedAt && syncedAt >= updatedAt) return;
+  if (!acceptsRemoteSetting(updatedAt, date(`${key}_updated_at`), date(`${key}_synced_at`))) return;
   applyWireSetting(key, value);
+  put(`${key}_updated_at`, JSON.stringify(updatedAt));
   markSettingSynced(key, updatedAt);
 }

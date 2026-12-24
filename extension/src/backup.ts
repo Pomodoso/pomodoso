@@ -1,4 +1,4 @@
-import { SYNC_EPOCH_KEY } from '@pomodoso/types';
+import { SYNC_EPOCH_KEY, SYNCED_SETTING_KEYS } from '@pomodoso/types';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
 import { dropHabitTimer } from './habitTimer';
 import type { HabitRow, HabitHistoryRow, ProjectRow, TaskRow, WorkspaceRow } from './db';
@@ -173,6 +173,12 @@ export async function importDb(json: string): Promise<void> {
           .map(s => (s.key.endsWith('_updated_at') ? { ...s, value: now() } : s)) as never[],
       ),
     ]);
+    // Older backups can hold a preference with no edit date: date it too, or it
+    // would lose against the server's value.
+    const restored = new Set((rows('settings') as { key: string }[]).map(s => s.key));
+    await db.settings.bulkPut(
+      SYNCED_SETTING_KEYS.filter(k => restored.has(k)).map(k => ({ key: `${k}_updated_at`, value: now() })),
+    );
   });
 
   // A habit clock that was running would add its time to the history just
