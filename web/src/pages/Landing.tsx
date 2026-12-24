@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext.tsx'
 import { useCrisp } from '../lib/useCrisp.ts'
 import { Seo } from '../seo.tsx'
 import { MCP_EXAMPLES } from '../lib/mcp-examples.ts'
-import { MCP_FREE_FEATURE, MCP_FREE_LIMIT, MCP_LAUNCHED, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
+import { MCP_FREE_FEATURE, MCP_FREE_LIMIT, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
 
 const CHROME_URL = 'https://chromewebstore.google.com/detail/pomodoso/kloaflkoffpkpldhaipegeabhhkijhbj'
 const EDGE_URL = 'https://microsoftedge.microsoft.com/addons/detail/efkjbpejobbkcngnabdmnoeabhaajblm'
@@ -52,15 +52,13 @@ export default function Landing() {
     <div style={{ background: 'linear-gradient(175deg, #111118 0%, #0a0a0e 60%, #08080b 100%)', color: '#f1f1f2', fontFamily: 'system-ui,-apple-system,sans-serif', minHeight: '100vh' }}>
       <Seo
         title="Pomodoso — Track your work, not your energy"
-        description={MCP_LAUNCHED
-          ? 'The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can work with your tasks, habits and apps through MCP.'
-          : 'Chrome extension that auto-detects Linear and GitHub tickets, integrates a Pomodoro timer, tracks habits, and connects to Google Calendar.'}
+        description='The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can work with your tasks, habits and apps through MCP.'
         path="/"
       />
       <Nav authed={authed} store={store} />
       <Hero authed={authed} store={store} />
       {/* Agentic is the headline once MCP is public: its examples come first. */}
-      {MCP_LAUNCHED && <McpSection />}
+      <McpSection />
       <FeatureCarousel />
       <Apps />
       <HowItWorks />
@@ -85,7 +83,7 @@ function Nav({ authed, store }: { authed: boolean; store: Store }) {
             <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em', color: '#fff' }}>Pomodoso</span>
           </Link>
           <div className="lp-nav-links" style={{ display: 'flex', gap: 22 }}>
-            {[['#features', 'Features'], ['/apps', 'Apps'], ...(MCP_LAUNCHED ? [['/mcp', 'MCP']] : []), ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
+            {[['#features', 'Features'], ['/apps', 'Apps'], ['/mcp', 'MCP'], ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
               <a key={label} href={href} style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }} onMouseEnter={lnk} onMouseLeave={lnkOut}>{label}</a>
             ))}
           </div>
@@ -118,83 +116,22 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
       <div style={{ position: 'absolute', top: -60, left: '50%', transform: 'translateX(-50%)', width: 800, height: 500, background: `radial-gradient(ellipse at 50% 0%, ${ACCENT}18 0%, transparent 60%)`, pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 60%, #0a0a0e 100%)', pointerEvents: 'none' }} />
 
-      {MCP_LAUNCHED ? (
-        /* Two-column layout on wide screens */
-        <div className="lp-hero-outer">
-          {/* Left: text */}
-          <div className="lp-hero-text">
-            <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 13px 5px 5px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.7)', marginBottom: 26, textDecoration: 'none' }}>
-              <NewPill />
-              Pomodoso is now agentic: connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
-            </Link>
-            <h1 className="lp-hero-h1" style={{ fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
-              Your focus, tasks and habits.<br />
-              <span style={{ color: ACCENT }}>Now agentic.</span>
-            </h1>
-            <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7 }}>
-              A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.
-            </p>
-            <div className="lp-hero-btns" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
-                {store.browser === 'Edge' ? (
-                  <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ flexShrink: 0 }}>
-                    <circle cx="12" cy="12" r="4" fill="currentColor" opacity="0.9" />
-                    <path d="M12 8h8.5M12 8a4 4 0 0 0-4 4m4-4H3.5M8 12a4 4 0 0 0 4 4m-4-4H3.5a8.5 8.5 0 0 0 4.74 7.53M16 12a4 4 0 0 1-4 4m4-4h4.5a8.5 8.5 0 0 1-4.74 7.53M12 16l-3.26 5.53" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                  </svg>
-                )}
-                Add to {store.browser} - It's free
-              </a>
-              {authed ? (
-                <Link to="/dashboard" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-                  Open Dashboard
-                </Link>
-              ) : (
-                <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-                  Connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
-                </Link>
-              )}
-            </div>
-            {/* Browser strip */}
-            <div className="lp-hero-browsers" style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-              {[
-                { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
-                { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
-                { name: 'Firefox', icon: 'ti-brand-firefox', url: null },
-                { name: 'Safari', icon: 'ti-brand-safari', url: null },
-              ].map(b => {
-                const style: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: b.url ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.2)', textDecoration: 'none' }
-                const content = (
-                  <>
-                    <i className={`ti ${b.icon}`} style={{ fontSize: 16 }} aria-hidden="true" />
-                    {b.name}{!b.url && <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.25)' }}> soon</span>}
-                  </>
-                )
-                return b.url
-                  ? <a key={b.name} href={b.url} style={style}>{content}</a>
-                  : <div key={b.name} style={style}>{content}</div>
-              })}
-            </div>
-            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
-          </div>
-
-          {/* Right: agent console */}
-          <div className="lp-hero-console">
-            <AgentConsole />
-          </div>
-        </div>
-      ) : (
-        /* Single-column layout (non-MCP) */
-        <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 20px', position: 'relative', textAlign: 'center' }}>
-          <h1 style={{ fontSize: 'clamp(2.5rem,6vw,4rem)', fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
-            Track your work,<br />
-            <span style={{ color: ACCENT }}>not your energy.</span>
+      {/* Two-column layout on wide screens */}
+      <div className="lp-hero-outer">
+        {/* Left: text */}
+        <div className="lp-hero-text">
+          <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 13px 5px 5px', borderRadius: 999, border: `1px solid ${ACCENT}35`, background: 'rgba(249,115,22,0.07)', fontSize: 12, color: 'rgba(255,255,255,0.7)', marginBottom: 26, textDecoration: 'none' }}>
+            <NewPill />
+            Pomodoso is now agentic: connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
+          </Link>
+          <h1 className="lp-hero-h1" style={{ fontWeight: 800, letterSpacing: '-0.035em', lineHeight: 1.07, margin: '0 0 18px', color: '#fff' }}>
+            Your focus, tasks and habits.<br />
+            <span style={{ color: ACCENT }}>Now agentic.</span>
           </h1>
-          <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7, maxWidth: 480, margin: '0 auto 34px' }}>
-            Auto-detects your tickets as you browse, runs your pomodoro timer, tracks habits, and assembles your daily report without breaking your flow.
+          <p className="lp-hero-p" style={{ fontSize: 16, color: 'rgba(255,255,255,0.45)', lineHeight: 1.7 }}>
+            A Pomodoro timer, tasks, habits and your own apps, right in Chrome. And now your AI agent can work with your tasks, habits and apps: it plans your day, logs your time, keeps your habits and writes your weekly report, while you stay in the flow.
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="lp-hero-btns" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <a href={store.url} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 10, background: ACCENT, color: '#fff', fontWeight: 700, fontSize: 14, textDecoration: 'none', boxShadow: `0 0 0 1px ${ACCENT}90, 0 6px 20px ${ACCENT}35` }}>
               {store.browser === 'Edge' ? (
                 <i className="ti ti-brand-edge" style={{ fontSize: 16, flexShrink: 0 }} aria-hidden="true" />
@@ -211,13 +148,13 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
                 Open Dashboard
               </Link>
             ) : (
-              <a href="#pricing" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
-                See cloud plans <span style={{ opacity: 0.5 }}>›</span>
-              </a>
+              <Link to="/mcp" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 20px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.8)', fontSize: 14, textDecoration: 'none', fontWeight: 500 }}>
+                Connect your AI agent <span style={{ opacity: 0.5 }}>›</span>
+              </Link>
             )}
           </div>
           {/* Browser strip */}
-          <div style={{ marginTop: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+          <div className="lp-hero-browsers" style={{ marginTop: 22, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
             {[
               { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
               { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
@@ -238,7 +175,12 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
           </div>
           <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.2)', marginTop: 10 }}>100% local by default · No account required · Open source</p>
         </div>
-      )}
+
+        {/* Right: agent console */}
+        <div className="lp-hero-console">
+          <AgentConsole />
+        </div>
+      </div>
     </section>
   )
 }
@@ -601,7 +543,7 @@ const FREE_FEATURES = [
   'Data import and export',
   'Full history in the extension',
   '1 workspace - Local storage',
-  ...(MCP_LAUNCHED ? [MCP_FREE_FEATURE] : []),
+  MCP_FREE_FEATURE,
 ]
 
 const PRO_FEATURES = [
@@ -611,7 +553,7 @@ const PRO_FEATURES = [
   'Full history in the extension and web',
   'Unlimited workspaces',
   'Private apps, just for you',
-  ...(MCP_LAUNCHED ? [MCP_PRO_FEATURE] : []),
+  MCP_PRO_FEATURE,
   'No upgrade prompts',
 ]
 
@@ -722,15 +664,15 @@ function Pricing({ authed, store }: { authed: boolean; store: Store }) {
 // ─── FAQ ──────────────────────────────────────────────────────────────────────
 
 const FAQS = [
-  { q: 'Does Pomodoso work without an account?', a: 'Yes. The full extension works completely offline, no account required. Everything is stored locally on your device. An account is only needed for Pro cloud features like multi-device sync and the web dashboard' + (MCP_LAUNCHED ? ', for apps, and to connect an AI agent.' : '.') },
+  { q: 'Does Pomodoso work without an account?', a: 'Yes. The full extension works completely offline, no account required. Everything is stored locally on your device. An account is only needed for Pro cloud features like multi-device sync and the web dashboard' + ', for apps, and to connect an AI agent.' },
   { q: 'Does Pomodoso read my browser history or ticket content?', a: 'No. Pomodoso only detects tickets on pages you currently have open, by reading the URL and page title. It never reads body content, sends browsing history to any server, or tracks you across sites.' },
   { q: 'What happens to my data if I cancel Pro?', a: 'Your data stays on your device forever. If you cancel Pro, sync and the web dashboard become unavailable but all your local data remains intact. Nothing is deleted.' },
   { q: 'What are Pomodoso apps?', a: 'Small trackers that live inside Pomodoso: a water counter, a reading list, a mood calendar. Install one from the directory, or describe what you want to ChatGPT, Claude or any AI assistant and paste the file it writes. Apps are free and unlimited with an account; keeping your own apps private is part of Pro.' },
   { q: 'Are apps safe to install?', a: 'An app is a single file that describes what to show, not code. Pomodoso checks it before installing and shows you the app first. It cannot run scripts or send your data anywhere, and its data stays with the rest of yours.' },
   { q: 'Is Pomodoso open source?', a: 'Yes. The Chrome extension is MIT licensed and fully auditable on GitHub. The backend sync server is source-available.' },
   { q: 'What is the Founder Lifetime Deal?', a: 'A one-time payment that gives you Pro forever, including all future features. Available for a limited time after launch as a thank-you to early supporters. Once it closes, it is gone.' },
-  { q: 'Can I use Pomodoso on multiple devices?', a: (MCP_LAUNCHED ? 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' : 'The Free plan is single-device (local storage only).') + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
-  ...(MCP_LAUNCHED ? [{ q: 'Which AI agents work with Pomodoso?', a: `Claude Code, and other clients that support MCP (the Model Context Protocol): remotely, if the client supports HTTP servers with OAuth, or on your own machine over stdio with Node.js 22 or later. The /mcp page has the setup for both. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, renewed at your midnight; reports and app calculations count too, while reading your tasks, habits, meetings and apps is unlimited. Pro and Founder Lifetime are unlimited.` }] : []),
+  { q: 'Can I use Pomodoso on multiple devices?', a: 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
+  { q: 'Which AI agents work with Pomodoso?', a: `Claude Code, and other clients that support MCP (the Model Context Protocol): remotely, if the client supports HTTP servers with OAuth, or on your own machine over stdio with Node.js 22 or later. The /mcp page has the setup for both. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, renewed at your midnight; reports and app calculations count too, while reading your tasks, habits, meetings and apps is unlimited. Pro and Founder Lifetime are unlimited.` },
   { q: 'Which browsers are supported?', a: 'Chrome and Edge are fully supported today. Firefox and Safari support is planned.' },
 ]
 

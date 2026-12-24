@@ -53,7 +53,7 @@ function Connections({ base, token }: { base: string; token: string }) {
   const { connections, usage, error, refresh } = useAgentConnections(base, token);
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {process.env.EXPO_PUBLIC_MCP_LAUNCHED === 'true' && <View style={styles.card}>
+      <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.name}>Connect your coding agent</Text>
         <Text style={styles.hint}>On your computer, use Node 22+ to pair. Then add npx -y @pomodoso/mcp to your client.</Text>
         <Text selectable accessibilityHint="Long press to select and copy the pairing command. The setup guide also lists the command." style={styles.command}>{MCP_STDIO_PAIR_COMMAND}</Text>
@@ -62,7 +62,7 @@ function Connections({ base, token }: { base: string; token: string }) {
         })} style={styles.refresh}>
           <Text style={styles.name}>Setup guide ↗</Text>
         </Pressable>
-      </View>}
+      </View>
       {usage && <UsageMeter usage={usage} />}
       {usage && agentUsageSummary(usage).reached && <ProUpsell title="Unlimited agent changes" benefit="Pro has no daily limit for your agents." />}
       <Text style={styles.hint}>To manage or revoke connections, open Settings → Agents on the web or in the extension.</Text>

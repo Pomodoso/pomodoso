@@ -177,7 +177,7 @@ export function SettingsState({ rules, timerSettings, workspaces, soundSettings,
               onClick={() => setPage('account')}
             />
             {auth.session && entitlements.features.agents && (
-              <NavRow icon="◇" title="Agents" description={import.meta.env.VITE_MCP_LAUNCHED === 'true' ? 'Connect your coding agent' : 'Manage agent access'} onClick={() => setPage('agents')} />
+              <NavRow icon="◇" title="Agents" description={'Connect your coding agent'} onClick={() => setPage('agents')} />
             )}
           </NavGroup>
           <NavGroup>
@@ -1076,7 +1076,7 @@ function AgentsPage({ auth, enabled, onBack }: { auth: AuthState; enabled: boole
       <div className="scroll-area" style={{ padding: 14, fontSize: 13 }}>
         {import.meta.env.VITE_MCP_TIMER_PREVIEW === 'true' && <NativeTimerPreviewCard />}
         {auth.session && enabled && actions ? <>
-          {import.meta.env.VITE_MCP_LAUNCHED === 'true' && <AgentSetupCard />}
+          <AgentSetupCard />
           <AgentConnections key={auth.session.user.id} {...actions} upgradeHref={`${WEB_URL}/pricing`} />
         </>
           : <p>Agent connections aren't available for this account.</p>}
