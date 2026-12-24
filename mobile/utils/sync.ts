@@ -13,7 +13,7 @@ import { iso, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, plugin
 import { mergeDuplicatePluginInstalls, pluginFromColumns, putPlugins, putRecords, recordFromColumns } from '@/utils/pluginStore';
 import { untouchedSeedIds, dropSeedIfSupersededBy } from '@/utils/seed';
 import {
-  WIRE_KEYS, acceptRemoteSetting, isSettingDirty, markSettingSynced, readWireSetting, settingUpdatedAt,
+  WIRE_KEYS, acceptRemoteSetting, markSettingSynced, pendingSettingDate, readWireSetting,
 } from '@/utils/syncedSettings';
 import {
   getPendingSyncChoice,
@@ -473,10 +473,10 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
   // The date each one is sent with, so an edit made during the request stays
   // dirty.
   const sentSettings = new Map<(typeof WIRE_KEYS)[number], string>();
-  for (const key of WIRE_KEYS.filter(isSettingDirty)) {
-    const value = readWireSetting(key);
-    if (value === undefined) continue;
-    const updatedAt = settingUpdatedAt(key);
+  for (const key of WIRE_KEYS) {
+    const updatedAt = pendingSettingDate(key);
+    const value = updatedAt && readWireSetting(key);
+    if (!updatedAt || value === undefined) continue;
     sentSettings.set(key, updatedAt);
     entities.push(toEntity('user_setting', settingId(key), updatedAt, null, { key, value }));
   }

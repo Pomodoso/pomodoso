@@ -1,6 +1,6 @@
 // How synced preferences (SYNCED_SETTING_KEYS) are picked for push, marked and
 // applied from a pull. Takes the store so it runs in tests without IndexedDB.
-import { acceptsRemoteSetting, isSettingPending, SYNCED_SETTING_KEYS } from '@pomodoso/types/sync-wire';
+import { acceptsRemoteSetting, settingPushDate, SYNCED_SETTING_KEYS } from '@pomodoso/types/sync-wire';
 
 export interface SettingsStore {
   get(key: string): PromiseLike<{ value: unknown } | undefined>;
@@ -9,22 +9,16 @@ export interface SettingsStore {
 
 export interface PendingSetting { key: string; value: unknown; updatedAt: string }
 
-/** Sent for a value stored before edits were dated: it can fill a gap on the
- *  server but never wins over another device's value. */
-const UNDATED = '1970-01-01T00:00:00.000Z';
-
 const date = async (store: SettingsStore, key: string) =>
   (await store.get(key))?.value as string | undefined;
 
 export async function pendingSettings(store: SettingsStore): Promise<PendingSetting[]> {
   const pending: PendingSetting[] = [];
   for (const key of SYNCED_SETTING_KEYS) {
-    // The dates are read before the value: editors write the value first, so
-    // an edit landing in between is sent again rather than marked as sent.
-    const stored = await date(store, `${key}_updated_at`);
-    const syncedAt = await date(store, `${key}_synced_at`);
-    const updatedAt = stored ?? (syncedAt ? undefined : UNDATED);
-    if (!updatedAt || !isSettingPending(updatedAt, syncedAt)) continue;
+    // The dates are read before the value, so an edit landing in between is
+    // sent again rather than marked as sent.
+    const updatedAt = settingPushDate(await date(store, `${key}_updated_at`), await date(store, `${key}_synced_at`));
+    if (!updatedAt) continue;
     const row = await store.get(key);
     if (row) pending.push({ key, value: row.value, updatedAt });
   }

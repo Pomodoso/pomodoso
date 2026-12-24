@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 
-import { acceptsRemoteSetting, isSettingPending, type SyncedSettingKey } from '@pomodoso/types';
+import { acceptsRemoteSetting, settingPushDate, type SyncedSettingKey } from '@pomodoso/types';
 
 import { db } from '@/db/client';
 import { settings } from '@/db/schema';
@@ -140,13 +140,10 @@ function date(key: string): string | undefined {
   return parse(get(key)) as string | undefined;
 }
 
-/** True when this device has a newer version of `key` than it last sent. */
-export function isSettingDirty(key: WireKey): boolean {
-  return isSettingPending(date(`${key}_updated_at`), date(`${key}_synced_at`));
-}
-
-export function settingUpdatedAt(key: WireKey): string {
-  return date(`${key}_updated_at`) ?? new Date().toISOString();
+/** The `updated_at` to push `key` with, or undefined when this device has
+ *  nothing newer than it last sent. */
+export function pendingSettingDate(key: WireKey): string | undefined {
+  return settingPushDate(date(`${key}_updated_at`), date(`${key}_synced_at`));
 }
 
 export function markSettingSynced(key: WireKey, at: string): void {

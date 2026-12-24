@@ -293,6 +293,17 @@ export function isSettingPending(updatedAt: string | undefined, syncedAt: string
   return !syncedAt || Date.parse(updatedAt) > Date.parse(syncedAt);
 }
 
+/**
+ * The `updated_at` to push a stored value with, or undefined when there is
+ * nothing to send. A value with neither date (stored before edits were dated)
+ * goes out as the epoch: it can fill a gap on the server but never wins over a
+ * dated value, and once marked synced it isn't sent again.
+ */
+export function settingPushDate(updatedAt: string | undefined, syncedAt: string | undefined): string | undefined {
+  const date = updatedAt ?? (syncedAt ? undefined : '1970-01-01T00:00:00.000Z');
+  return isSettingPending(date, syncedAt) ? date : undefined;
+}
+
 /** Whether a pulled value replaces the local one: it has to be newer than
  *  both what was last synced and any local edit still waiting to be pushed. */
 export function acceptsRemoteSetting(
