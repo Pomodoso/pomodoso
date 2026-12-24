@@ -1,5 +1,5 @@
-import type { RecurrenceRule } from '@pomodoso/types';
-import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import type { RecurrenceRule, TaskPlacement } from '@pomodoso/types';
+import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, resolveTaskPlacement, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -80,6 +80,16 @@ function parseNoteEntries(raw: string): NoteEntry[] {
   } catch {
     return [];
   }
+}
+
+/** Open priorities, plus those resolved today: what counts against the limit. */
+function countPriorities(
+  rows: { isPriority: boolean; status: TaskStatus; updatedAt: string; recurrence: string | null }[],
+  today: string,
+): number {
+  return rows.filter(
+    t => !parseRecurrence(t.recurrence) && t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)),
+  ).length;
 }
 
 /** Brought into Today by hand before its day: it's here now, so the date is done. */
@@ -192,20 +202,27 @@ export function useTasks() {
   // targetWorkspaceId is explicit because under "All workspaces" there is no
   // active one to infer from — falling back silently would drop the task into
   // whichever workspace happened to be the oldest.
-  // intoToday is what makes a task added from the Today screen land where the
-  // user was looking. Without it the row goes to the backlog and the button
-  // reads as broken — you press + on Today and nothing appears on Today.
+  // The sheet preselects Today when opened from the Today screen. Landing in
+  // the backlog there reads as broken: you press + and nothing appears.
   function addTask(
     title: string,
     projectId: string | null = null,
     targetWorkspaceId?: string,
-    intoToday = false,
+    chosen: TaskPlacement = 'backlog',
   ): void {
     const trimmed = title.trim();
     if (!trimmed) return;
     const now = new Date().toISOString();
     const wsId = targetWorkspaceId ?? workspaceId;
     const id = uid();
+    // Counted from the database: the limit may have filled while the sheet was open.
+    const scoped = db.select().from(task)
+      .where(scopeId === null ? isNull(task.deletedAt) : and(isNull(task.deletedAt), eq(task.workspaceId, scopeId)))
+      .all();
+    const placement = resolveTaskPlacement(chosen, {
+      status: 'todo',
+      prioritiesFull: countPriorities(scoped, today) >= settingsValue.maxPriorities,
+    });
     const insert = (sortOrder: number) => db.insert(task)
       .values({
         id,
@@ -217,15 +234,18 @@ export function useTasks() {
         // Stands in for Todo when the user has hidden it.
         statusId: statusIdForSystemChange('todo', null, settingsValue.taskStatuses),
         projectId,
-        isPriority: false,
-        isToday: intoToday,
+        isPriority: placement === 'priority',
+        isToday: placement === 'today',
         sortOrder,
         createdAt: now,
         updatedAt: now,
       })
       .run();
-    if (intoToday) addToToday(wsId, id, insert);
-    else insert((tasks ?? []).reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1);
+    if (placement === 'today') addToToday(wsId, id, insert);
+    else {
+      insert((tasks ?? []).reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1);
+      if (placement === 'priority') markTaskOrderDirty(wsId);
+    }
     triggerSync();
   }
 
@@ -447,10 +467,7 @@ export function useTasks() {
       return true;
     }
     if (isResolvedStatus(current.status)) return false;
-    const priorityCount = (tasks ?? []).filter(
-      t => !parseRecurrence(t.recurrence) && t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)),
-    ).length;
-    if (priorityCount >= maxPriorities) return false;
+    if (countPriorities(tasks ?? [], today) >= maxPriorities) return false;
     db.update(task)
       .set({ isPriority: true, isToday: false, ...clearedSchedule(current) })
       .where(eq(task.id, id))
@@ -593,6 +610,7 @@ export function useTasks() {
     tasks: withMeta,
     sessions: sessions ?? [],
     addTask,
+    priorityCount: countPriorities(tasks ?? [], today),
     reorderTasks,
     setTaskStatus,
     updateTask,

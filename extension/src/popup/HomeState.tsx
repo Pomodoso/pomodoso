@@ -30,6 +30,7 @@ import type React from 'react';
 import { renderTaskMarkdown } from '../render-markdown';
 import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
+import type { TaskPlacement } from '@pomodoso/types';
 import {
   achievementTier, badgeKind, BADGE_CHALLENGE_LENGTH, CHALLENGE_BADGE_KIND, challengeAwardId, challengeProjectedEnd, challengeSkipAllowance, MAX_CHALLENGE_LENGTH_DAYS,
   nextAchievementTier, sameSchedule, occurrenceStatus, occurrenceLabel, type OccurrenceRow,
@@ -121,7 +122,7 @@ interface HomeStateProps {
   selectedText: string | null;
   onCreateFromText: (text: string) => void;
   onAddTextToNotes: (text: string) => void;
-  onBeginCreate: () => void;
+  onBeginCreate: (placement: TaskPlacement) => void;
   onCreateFollowup: (parentId: string) => void;
   onReorderToday: (priorityIds: string[], todayIds: string[]) => void;
   onReorderBacklog: (backlogIds: string[]) => void;
@@ -1985,7 +1986,7 @@ export function HomeState({
 
       {(activeTab === 'today' || activeTab === 'tasks') && (
         <button
-          onClick={onBeginCreate}
+          onClick={() => onBeginCreate(activeTab === 'today' ? 'today' : 'backlog')}
           aria-label="Add task"
           title="Add task"
           style={{

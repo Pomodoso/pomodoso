@@ -48,7 +48,7 @@ function formatTime(totalSeconds: number): string {
 export default function HomeScreen() {
   const { workspace, isAll } = useWorkspace();
   // intoToday: a task added from this screen belongs on this screen.
-  const addTaskSheet = useAddTask({ intoToday: true });
+  const addTaskSheet = useAddTask({ defaultPlacement: 'today' });
   const {
     habits, dayRules, logOf, pastPerfectStreak, ready: habitsReady, toggleHabit, incrementHabit, reorderHabits,
     keepChallengeGoing, startChallengeOver, keepChallengeAsHabit,

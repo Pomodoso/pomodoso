@@ -1,9 +1,11 @@
+import { resolveTaskPlacement, type TaskPlacement } from '@pomodoso/types';
 import { useState } from 'react';
 
 import type { ProjectRow } from '@/db/schema';
 
 import { useProjectPicker } from './useProjectPicker';
 import { useProjects } from './useProjects';
+import { useSettings } from './useSettings';
 import { useTasks } from './useTasks';
 import { useWorkspace } from './useWorkspace';
 
@@ -16,8 +18,9 @@ import { useWorkspace } from './useWorkspace';
 // and the last bug in this area came from exactly that rule living in two
 // components and only being applied in one of them.
 
-export function useAddTask({ intoToday = false }: { intoToday?: boolean } = {}) {
-  const { addTask } = useTasks();
+export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?: TaskPlacement } = {}) {
+  const { addTask, priorityCount } = useTasks();
+  const { settings } = useSettings();
   const { projects, addProject, updateProject, removeProject } = useProjects();
   const { workspaceId, isAll, workspaces } = useWorkspace();
 
@@ -26,6 +29,9 @@ export function useAddTask({ intoToday = false }: { intoToday?: boolean } = {}) 
   // Seeded from the active workspace; under "All" that's the write fallback,
   // which the chips then let the user override before submitting.
   const [targetWorkspaceId, setTargetWorkspaceId] = useState<string>(workspaceId);
+
+  const [placement, setPlacement] = useState<TaskPlacement>(defaultPlacement);
+  const prioritiesFull = priorityCount >= settings.maxPriorities;
 
   const { requestProject, pickerProps } = useProjectPicker(setProjectId);
 
@@ -36,6 +42,7 @@ export function useAddTask({ intoToday = false }: { intoToday?: boolean } = {}) 
   function open(): void {
     // Re-seed on open: the active workspace may have changed since last time.
     setTargetWorkspaceId(workspaceId);
+    setPlacement(defaultPlacement);
     setVisible(true);
   }
 
@@ -60,9 +67,12 @@ export function useAddTask({ intoToday = false }: { intoToday?: boolean } = {}) 
         // A project belongs to one workspace, so it can't survive the move.
         setProjectId(null);
       },
+      placement: resolveTaskPlacement(placement, { status: 'todo', prioritiesFull }),
+      onPlacementChange: setPlacement,
+      priorityBlockedReason: prioritiesFull ? `Priorities full (max ${settings.maxPriorities})` : null,
       onRequestProject: () => requestProject(projectId),
       onSubmit: (title: string) => {
-        addTask(title, projectId, targetWorkspaceId, intoToday);
+        addTask(title, projectId, targetWorkspaceId, placement);
         close();
       },
       onCancel: close,

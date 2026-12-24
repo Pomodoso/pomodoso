@@ -7,6 +7,7 @@ import { db, localDate, type RecurrenceRule, type TaskRow } from '../db';
 import { formatRecurrenceLabel, sameRecurrenceSchedule } from '@pomodoso/types';
 import type { RecurrenceFreq } from '@pomodoso/types';
 import { applyFormat, projectArchived, resolveTaskStatus, taskScheduleLabel, taskSchedulePresets, taskStatusOptions, taskTicketIdChange, type FormatKind, type TaskTicketIdDraft } from '@pomodoso/types';
+import { resolveTaskPlacement, TASK_PLACEMENTS, type TaskPlacement } from '@pomodoso/types';
 import { useTaskStatusConfig } from './useTaskStatusConfig';
 import { LinkedApps } from './apps/LinkedApps';
 
@@ -47,6 +48,10 @@ interface TaskDetailStateProps {
   /** Unsaved create form. Cancel discards it; Save is the only write. */
   creating?: boolean;
   editableProjectIds?: string[];
+  /** The draft's "Add to" choice; only the create form shows it. */
+  placement?: TaskPlacement;
+  onPlacementChange?: (placement: TaskPlacement) => void;
+  maxPriorities?: number;
   onSave?: (updates: Partial<SelectedTask>) => void;
 }
 
@@ -69,7 +74,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave, editableProjectIds }: TaskDetailStateProps) {
+export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave, editableProjectIds, placement, onPlacementChange, maxPriorities }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -190,6 +195,10 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [creating, onBack]);
+
+  const priorityBlocked = status === 'done' || status === 'cancelled'
+    ? `${status === 'done' ? 'Done' : 'Cancelled'} tasks can’t be priorities`
+    : prioritiesFull ? `Priorities full (max ${maxPriorities})` : null;
 
   const noteRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [expandedNotes, setExpandedNotes] = useState<Set<string>>(new Set());
@@ -345,6 +354,44 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
           }}
         />
       </div>
+
+      {/* Where the new task goes. Recurring ones show up on their own days. */}
+      {creating && placement && !recurrenceRule && (
+        <div style={{ padding: '12px 14px 0' }}>
+          <FieldLabel>Add to</FieldLabel>
+          <div role="group" aria-label="Add to" style={{ display: 'flex', gap: 4 }}>
+            {TASK_PLACEMENTS.map(({ value, label }) => {
+              const selected = value === resolveTaskPlacement(placement, {
+                status, prioritiesFull: !!prioritiesFull, scheduledFor: task.scheduledFor,
+              });
+              const disabled = value === 'priority' && !!priorityBlocked;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={disabled}
+                  title={disabled ? priorityBlocked ?? undefined : undefined}
+                  onClick={() => onPlacementChange?.(value)}
+                  style={{
+                    flex: 1, padding: '4px 0', fontSize: 11, borderRadius: 'var(--radius-sm)',
+                    cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+                    border: `1px solid ${selected ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                    background: selected ? 'var(--color-accent-soft)' : 'transparent',
+                    color: selected ? 'var(--color-accent)' : 'var(--color-text-muted)',
+                    fontWeight: selected ? 600 : 400,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {priorityBlocked && (
+            <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 4 }}>{priorityBlocked}</div>
+          )}
+        </div>
+      )}
 
       {/* Task ID */}
       <div style={{ padding: '12px 14px 0' }}>
