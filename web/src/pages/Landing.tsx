@@ -5,6 +5,8 @@ import { useCrisp } from '../lib/useCrisp.ts'
 import { Seo } from '../seo.tsx'
 import { MCP_EXAMPLES } from '../lib/mcp-examples.ts'
 import { MCP_FREE_FEATURE, MCP_FREE_LIMIT, MCP_PRO_FEATURE } from '../lib/mcp-launch.ts'
+import { APP_STORE_URL } from '../lib/ios.ts'
+import { AppStoreBadge, PhoneFan } from '../components/IosShowcase.tsx'
 
 const CHROME_URL = 'https://chromewebstore.google.com/detail/pomodoso/kloaflkoffpkpldhaipegeabhhkijhbj'
 const EDGE_URL = 'https://microsoftedge.microsoft.com/addons/detail/efkjbpejobbkcngnabdmnoeabhaajblm'
@@ -52,14 +54,16 @@ export default function Landing() {
     <div style={{ background: 'linear-gradient(175deg, #111118 0%, #0a0a0e 60%, #08080b 100%)', color: '#f1f1f2', fontFamily: 'system-ui,-apple-system,sans-serif', minHeight: '100vh' }}>
       <Seo
         title="Pomodoso — Track your work, not your energy"
-        description='The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome, and your AI agent can work with your tasks, habits and apps through MCP.'
+        description='The agentic productivity app: a Pomodoro timer, tasks, habits and your own apps in Chrome and on iPhone, and your AI agent can work with your tasks, habits and apps through MCP.'
         path="/"
+        appBanner
       />
       <Nav authed={authed} store={store} />
       <Hero authed={authed} store={store} />
       {/* Agentic is the headline once MCP is public: its examples come first. */}
       <McpSection />
       <FeatureCarousel />
+      <IosSection />
       <Apps />
       <HowItWorks />
       <Pricing authed={authed} store={store} />
@@ -83,7 +87,7 @@ function Nav({ authed, store }: { authed: boolean; store: Store }) {
             <span style={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.02em', color: '#fff' }}>Pomodoso</span>
           </Link>
           <div className="lp-nav-links" style={{ display: 'flex', gap: 22 }}>
-            {[['#features', 'Features'], ['/apps', 'Apps'], ['/mcp', 'MCP'], ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
+            {[['#features', 'Features'], ['/ios', 'iPhone'], ['/apps', 'Apps'], ['/mcp', 'MCP'], ['#pricing', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
               <a key={label} href={href} style={{ fontSize: 13, color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }} onMouseEnter={lnk} onMouseLeave={lnkOut}>{label}</a>
             ))}
           </div>
@@ -158,6 +162,7 @@ function Hero({ authed, store }: { authed: boolean; store: Store }) {
             {[
               { name: 'Chrome', icon: 'ti-brand-chrome', url: CHROME_URL },
               { name: 'Edge', icon: 'ti-brand-edge', url: EDGE_URL },
+              { name: 'iPhone', icon: 'ti-brand-apple', url: APP_STORE_URL },
               { name: 'Firefox', icon: 'ti-brand-firefox', url: null },
               { name: 'Safari', icon: 'ti-brand-safari', url: null },
             ].map(b => {
@@ -319,6 +324,51 @@ function FeatureCarousel() {
               transition: 'all 0.3s', padding: 0,
             }} />
           ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── iPhone ───────────────────────────────────────────────────────────────────
+
+const IOS_POINTS = [
+  { icon: 'ti-clock-play', text: 'Start a Pomodoro on a task and the time logs itself' },
+  { icon: 'ti-device-mobile-message', text: 'Your session on the Lock Screen and in the Dynamic Island' },
+  { icon: 'ti-flame', text: 'Today’s priorities, habits with streaks and your meetings' },
+  { icon: 'ti-refresh', text: 'Works offline; with Pro, syncs with the extension and the web' },
+]
+
+function IosSection() {
+  return (
+    <section id="iphone" aria-labelledby="iphone-title" style={{ padding: '80px 20px', borderTop: '1px solid rgba(255,255,255,0.05)', overflow: 'hidden' }}>
+      <div className="ios-grid">
+        <div className="ios-grid-text">
+          <p style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11, color: ACCENT, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase', margin: '0 0 10px' }}>
+            <NewPill /> iPhone
+          </p>
+          <h2 id="iphone-title" style={{ fontSize: 'clamp(1.7rem,3.5vw,2.5rem)', fontWeight: 800, letterSpacing: '-0.025em', margin: '0 0 12px', color: '#fff' }}>
+            Pomodoso, now <span style={{ color: ACCENT }}>on your iPhone</span>
+          </h2>
+          <p style={{ fontSize: 15, color: 'rgba(255,255,255,0.5)', lineHeight: 1.7, margin: '0 0 22px' }}>
+            The same focus timer, tasks and habits, away from your desk. Free on the App Store, no account needed.
+          </p>
+          <ul className="ios-points" style={{ listStyle: 'none', padding: 0, margin: '0 0 28px', display: 'flex', flexDirection: 'column', gap: 11 }}>
+            {IOS_POINTS.map(p => (
+              <li key={p.text} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 14, color: 'rgba(255,255,255,0.7)' }}>
+                <i className={`ti ${p.icon}`} style={{ fontSize: 18, color: ACCENT, flexShrink: 0 }} aria-hidden="true" />{p.text}
+              </li>
+            ))}
+          </ul>
+          <div className="ios-grid-ctas" style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+            <AppStoreBadge height={46} />
+            <Link to="/ios" style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', textDecoration: 'none', fontWeight: 500 }}>
+              More about the iPhone app <span style={{ opacity: 0.5 }}>›</span>
+            </Link>
+          </div>
+        </div>
+        <div className="ios-grid-art">
+          <PhoneFan />
         </div>
       </div>
     </section>
@@ -534,6 +584,7 @@ function McpSection() {
 
 const FREE_FEATURES = [
   'Full Chrome extension',
+  'iPhone app, works offline',
   'Pomodoro + Stopwatch timer',
   'Tasks, priorities and recurrent (no limit)',
   'Habit tracking + weekly history',
@@ -673,6 +724,7 @@ const FAQS = [
   { q: 'What is the Founder Lifetime Deal?', a: 'A one-time payment that gives you Pro forever, including all future features. Available for a limited time after launch as a thank-you to early supporters. Once it closes, it is gone.' },
   { q: 'Can I use Pomodoso on multiple devices?', a: 'The Free plan is single-device: data stays in local storage unless you connect an AI agent, which keeps a server copy for that one device.' + ' Pro includes sync across unlimited devices via encrypted-in-transit cloud sync.' },
   { q: 'Which AI agents work with Pomodoso?', a: `Claude Code, and other clients that support MCP (the Model Context Protocol): remotely, if the client supports HTTP servers with OAuth, or on your own machine over stdio with Node.js 22 or later. The /mcp page has the setup for both. You choose what each agent can read or change, and you can revoke it anytime. Free includes ${MCP_FREE_LIMIT} changes a day across all your agents, renewed at your midnight; reports and app calculations count too, while reading your tasks, habits, meetings and apps is unlimited. Pro and Founder Lifetime are unlimited.` },
+  { q: 'Is there a mobile app?', a: 'Yes. Pomodoso for iPhone is free on the App Store: the timer, tasks, habits and your meetings, with a Live Activity on the Lock Screen. It works offline with no account, and with Pro it syncs with the extension and the web dashboard. Android is not available yet.' },
   { q: 'Which browsers are supported?', a: 'Chrome and Edge are fully supported today. Firefox and Safari support is planned.' },
 ]
 
@@ -713,6 +765,7 @@ function PageFooter() {
           <span style={{ fontSize: 13, fontWeight: 600, color: 'rgba(255,255,255,0.45)' }}>Pomodoso</span>
         </Link>
         <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+          <Link to="/ios" style={s} onMouseEnter={h} onMouseLeave={l}>iPhone app</Link>
           <Link to="/terms" style={s} onMouseEnter={h} onMouseLeave={l}>Terms of Service</Link>
           <Link to="/privacy" style={s} onMouseEnter={h} onMouseLeave={l}>Privacy Policy</Link>
           <Link to="/refund" style={s} onMouseEnter={h} onMouseLeave={l}>Refund Policy</Link>

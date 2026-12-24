@@ -11,6 +11,7 @@ import tailwindcss from '@tailwindcss/vite'
 const PUBLIC_PAGES: { path: string; priority: number }[] = [
   { path: '/', priority: 1.0 },
   { path: '/pricing', priority: 0.8 },
+  { path: '/ios', priority: 0.8 },
   { path: '/apps', priority: 0.7 },
   { path: '/apps/build', priority: 0.5 },
   { path: '/apps/docs', priority: 0.5 },

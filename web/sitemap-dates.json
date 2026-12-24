@@ -1,11 +1,15 @@
 {
   "/": {
-    "hash": "bccc75e4a55b36d0",
-    "date": "2026-12-11"
+    "hash": "07cba33b15a81f3f",
+    "date": "2026-12-24"
   },
   "/pricing": {
     "hash": "dec5a139a7c97ed9",
     "date": "2026-12-11"
+  },
+  "/ios": {
+    "hash": "bbb97c1c462ce368",
+    "date": "2026-12-24"
   },
   "/apps": {
     "hash": "40c4b3f9c6420cd1",

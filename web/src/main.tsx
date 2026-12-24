@@ -47,6 +47,7 @@ export const routes: RouteRecord[] = [
       { path: 'refund', element: <Refund /> },
       { path: 'gdpr', element: <Gdpr /> },
       { path: 'pricing', element: <Pricing /> },
+      { path: 'ios', lazy: () => import('./pages/Ios.tsx').then((m) => ({ Component: m.default })) },
       { path: 'mcp', lazy: () => import('./pages/Mcp.tsx').then((m) => ({ Component: m.default })) },
       { path: 'support', element: <Support /> },
       { path: 'agents/connect', lazy: () => import('./pages/agents/Connect.tsx').then((m) => ({ Component: m.default })) },
