@@ -1,7 +1,7 @@
 schema_version: 1
 id: kanban
 name: Kanban
-version: 1.1.1
+version: 1.2.0
 icon: check
 description: Boards with To do, In progress and Done. Link a board to a task to open it from there.
 author: Pomodoso
@@ -33,6 +33,15 @@ collections:
           - { value: doing, label: In progress, color: "#E0B04A" }
           - { value: done, label: Done, color: "#2D8A7A" }
         default: todo
+      - key: type
+        type: select
+        user_editable: true
+        optional: true
+        options:
+          - { value: feature, label: Feature, color: "#4A78C2" }
+          - { value: bug, label: Bug, color: "#C4554A" }
+          - { value: improvement, label: Improvement, color: "#8A63B8" }
+          - { value: chore, label: Chore, color: "#8C6D4F" }
       - { key: notes, type: longtext, optional: true }
 
 views:
@@ -67,7 +76,7 @@ views:
         collection: card
         filter: { board: $record }
         group_by: status
-        card: { title: title }
+        card: { title: title, subtitle: type }
         sort: manual
 
 today:

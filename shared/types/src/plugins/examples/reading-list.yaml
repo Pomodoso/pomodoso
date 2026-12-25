@@ -1,7 +1,7 @@
 schema_version: 1
 id: reading-list
 name: Reading list
-version: 1.3.0
+version: 1.4.0
 icon: bookmark
 description: Articles, videos and papers to get to later, organized with tags.
 author: Pomodoso
@@ -18,6 +18,8 @@ collections:
       - { key: tags, type: tags, optional: true }
       - { key: status, type: select, options: [to_read, done], default: to_read }
       - { key: done_on, type: date, label: Read on, optional: true }
+      - { key: rating, type: rating, optional: true }
+      - { key: notes, type: longtext, optional: true }
 
 computed:
   to_read: { count: link, where: { status: to_read } }
@@ -50,11 +52,12 @@ views:
           - { label: Read this week, value: $read_week }
           - { label: This month, value: $read_month }
           - { label: This year, value: $read_year }
+      - { type: text, text: "Tap ✎ on something you've read to rate it and add notes." }
       - type: list
         collection: link
         filter: { status: done }
         primary: title
-        secondary: [done_on]
+        secondary: [rating, done_on]
         open: url
         sort: { field: done_on, order: desc }
 

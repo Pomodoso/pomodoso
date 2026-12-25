@@ -1,5 +1,5 @@
 import type { RecurrenceRule, TaskPlacement } from '@pomodoso/types';
-import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, resolveTaskPlacement, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue } from '@pomodoso/types';
+import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, resolveTaskPlacement, placementChanges, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue, thisWeekStatusChanges, thisWeekTasks } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -92,9 +92,14 @@ function countPriorities(
   ).length;
 }
 
-/** Brought into Today by hand before its day: it's here now, so the date is done. */
-function clearedSchedule(t: { scheduledFor: string | null }): { scheduledFor: null; updatedAt: string } | Record<string, never> {
-  return t.scheduledFor ? { scheduledFor: null, updatedAt: new Date().toISOString() } : {};
+/**
+ * What a move writes on the task itself (see placementChanges). Today and
+ * Priority membership alone leaves updatedAt be, so it only comes with a change.
+ */
+function movedTo(to: TaskPlacement, t: { thisWeekAt: string | null; scheduledFor: string | null }) {
+  const now = new Date().toISOString();
+  const changes = placementChanges(to, t, now);
+  return Object.keys(changes).length > 0 ? { ...changes, updatedAt: now } : {};
 }
 
 export function useTasks() {
@@ -137,7 +142,7 @@ export function useTasks() {
     for (const t of due) {
       const intoToday = !t.isToday && !t.isPriority;
       db.update(task)
-        .set({ scheduledFor: null, updatedAt: now, ...(intoToday ? { isToday: true } : {}) })
+        .set({ scheduledFor: null, thisWeekAt: null, updatedAt: now, ...(intoToday ? { isToday: true } : {}) })
         .where(eq(task.id, t.id))
         .run();
       if (intoToday) touched.add(t.workspaceId);
@@ -199,6 +204,16 @@ export function useTasks() {
     return { ...t, meta, recurrenceRule, completedOccurrences, links, noteEntries };
   });
 
+  const thisWeek = thisWeekTasks(withMeta, t => ({
+    thisWeekAt: t.thisWeekAt,
+    scheduledFor: t.scheduledFor,
+    recurring: !!t.recurrenceRule,
+    inPriorities: t.isPriority,
+    inToday: t.isToday,
+    status: t.status,
+    thisWeekResolvedAt: t.thisWeekResolvedAt,
+  }), at => isUpdatedToday(at, today));
+
   // targetWorkspaceId is explicit because under "All workspaces" there is no
   // active one to infer from — falling back silently would drop the task into
   // whichever workspace happened to be the oldest.
@@ -236,6 +251,7 @@ export function useTasks() {
         projectId,
         isPriority: placement === 'priority',
         isToday: placement === 'today',
+        thisWeekAt: placement === 'week' ? now : null,
         sortOrder,
         createdAt: now,
         updatedAt: now,
@@ -275,7 +291,13 @@ export function useTasks() {
       // should not leave it dated as finished.
       const resolvedNow = isResolvedStatus(status);
       db.update(task)
-        .set({ status, statusId: nextStatusId, updatedAt: nowIso, completedAt: resolvedNow ? (current?.completedAt ?? nowIso) : null })
+        .set({
+          status,
+          statusId: nextStatusId,
+          updatedAt: nowIso,
+          completedAt: resolvedNow ? (current?.completedAt ?? nowIso) : null,
+          ...thisWeekStatusChanges(current, status, nowIso, at => isUpdatedToday(at, today)),
+        })
         .where(eq(task.id, id))
         .run();
     }
@@ -352,7 +374,7 @@ export function useTasks() {
     db.update(task)
       .set({
         recurrence: nextRecurrence,
-        ...(rule && { isPriority: false, isToday: false, scheduledFor: null }),
+        ...(rule && { isPriority: false, isToday: false, scheduledFor: null, thisWeekAt: null }),
         completedDates: '[]',
         updatedAt: new Date().toISOString(),
       })
@@ -461,7 +483,7 @@ export function useTasks() {
     const current = (tasks ?? []).find(t => t.id === id);
     if (!current || parseRecurrence(current.recurrence)) return false;
     if (current.isPriority) {
-      db.update(task).set({ isPriority: false }).where(eq(task.id, id)).run();
+      db.update(task).set({ isPriority: false, ...movedTo('backlog', current) }).where(eq(task.id, id)).run();
       markTaskOrderDirty(current.workspaceId);
       triggerSync();
       return true;
@@ -469,7 +491,7 @@ export function useTasks() {
     if (isResolvedStatus(current.status)) return false;
     if (countPriorities(tasks ?? [], today) >= maxPriorities) return false;
     db.update(task)
-      .set({ isPriority: true, isToday: false, ...clearedSchedule(current) })
+      .set({ isPriority: true, isToday: false, ...movedTo('priority', current) })
       .where(eq(task.id, id))
       .run();
     markTaskOrderDirty(current.workspaceId);
@@ -482,7 +504,7 @@ export function useTasks() {
     const current = (tasks ?? []).find(t => t.id === id);
     if (!current || parseRecurrence(current.recurrence)) return false;
     if (current.isToday) {
-      db.update(task).set({ isToday: false }).where(eq(task.id, id)).run();
+      db.update(task).set({ isToday: false, ...movedTo('backlog', current) }).where(eq(task.id, id)).run();
       markTaskOrderDirty(current.workspaceId);
       triggerSync();
       return true;
@@ -490,10 +512,32 @@ export function useTasks() {
     if (isResolvedStatus(current.status)) return false;
     addToToday(current.workspaceId, id, sortOrder => {
       db.update(task)
-        .set({ isToday: true, isPriority: false, sortOrder, ...clearedSchedule(current) })
+        .set({ isToday: true, isPriority: false, sortOrder, ...movedTo('today', current) })
         .where(eq(task.id, id))
         .run();
     });
+    triggerSync();
+    return true;
+  }
+
+  // Into This week, or out of it to the Backlog if it's already there.
+  // Returns false (no-op) if the task is resolved (see togglePriority).
+  function toggleThisWeek(id: string): boolean {
+    const current = (tasks ?? []).find(t => t.id === id);
+    if (!current || parseRecurrence(current.recurrence)) return false;
+    const inWeek = thisWeek.some(t => t.id === id);
+    if (!inWeek && isResolvedStatus(current.status)) return false;
+    db.update(task)
+      .set({
+        isPriority: false,
+        isToday: false,
+        // A mark left behind by a client that moved the task out is dropped
+        // first, so it enters This week now.
+        ...movedTo(inWeek ? 'backlog' : 'week', inWeek ? current : { ...current, thisWeekAt: null }),
+      })
+      .where(eq(task.id, id))
+      .run();
+    if (current.isPriority || current.isToday) markTaskOrderDirty(current.workspaceId);
     triggerSync();
     return true;
   }
@@ -507,7 +551,7 @@ export function useTasks() {
     if (date && date <= today) {
       const intoToday = !current.isToday && !current.isPriority && !isResolvedStatus(current.status);
       db.update(task)
-        .set({ scheduledFor: null, updatedAt: now, ...(intoToday ? { isToday: true } : {}) })
+        .set({ scheduledFor: null, thisWeekAt: null, updatedAt: now, ...(intoToday ? { isToday: true } : {}) })
         .where(eq(task.id, id))
         .run();
       if (intoToday) markTaskOrderDirty(current.workspaceId);
@@ -516,7 +560,13 @@ export function useTasks() {
     }
     const leaveToday = date !== null && (current.isToday || current.isPriority);
     db.update(task)
-      .set({ scheduledFor: date, updatedAt: now, ...(leaveToday ? { isToday: false, isPriority: false } : {}) })
+      .set({
+        scheduledFor: date,
+        updatedAt: now,
+        // A day takes it out of This week; clearing the date leaves it where it is.
+        ...(date !== null && { thisWeekAt: null }),
+        ...(leaveToday ? { isToday: false, isPriority: false } : {}),
+      })
       .where(eq(task.id, id))
       .run();
     if (leaveToday) markTaskOrderDirty(current.workspaceId);
@@ -616,6 +666,8 @@ export function useTasks() {
     updateTask,
     togglePriority,
     toggleToday,
+    thisWeek,
+    toggleThisWeek,
     scheduleTask,
     setRecurrence,
     undoOccurrence,

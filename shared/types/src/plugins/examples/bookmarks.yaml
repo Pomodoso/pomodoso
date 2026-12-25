@@ -1,0 +1,62 @@
+schema_version: 1
+id: bookmarks
+name: Bookmarks
+version: 1.0.0
+icon: link
+description: Save links you want to find again, with tags and favorites.
+author: Pomodoso
+license: MIT
+
+collections:
+  - key: bookmark
+    kind: item
+    title_field: title
+    fields:
+      - { key: url, type: url }
+      - { key: title, type: text }
+      - { key: description, type: longtext, optional: true }
+      - { key: tags, type: tags, optional: true }
+      - { key: favorite, type: boolean, default: false }
+
+computed:
+  saved: { count: bookmark }
+  favorites: { count: bookmark, where: { favorite: true } }
+
+views:
+  - id: main
+    label: All
+    blocks:
+      - type: add-button
+        label: Save current tab
+        adds: bookmark
+        prefill: { url: $tab.url, title: $tab.title }
+      - { type: add-button, label: Add a bookmark, adds: bookmark }
+      - { type: tag-filter, collection: bookmark, field: tags }
+      - type: list
+        collection: bookmark
+        primary: title
+        secondary: [favorite, tags]
+        open: url
+        sort: { field: created_at, order: desc }
+        swipe: { label: Favorite, set: { favorite: true } }
+  - id: favorites
+    label: Favorites
+    blocks:
+      - { type: tag-filter, collection: bookmark, field: tags }
+      - type: list
+        collection: bookmark
+        filter: { favorite: true }
+        primary: title
+        secondary: [tags]
+        open: url
+        sort: { field: created_at, order: desc }
+        swipe: { label: Unfavorite, set: { favorite: false } }
+
+today:
+  default_on: false
+  widget:
+    type: stats
+    label: Bookmarks
+    items:
+      - { label: Saved, value: $saved }
+      - { label: Favorites, value: $favorites }

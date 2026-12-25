@@ -34,6 +34,8 @@ interface TaskDetailStateProps {
   onMoveToBacklog?: () => void;
   onAddToPriorities?: () => void;
   onAddToTasks?: () => void;
+  onAddToThisWeek?: () => void;
+  isInThisWeek?: boolean;
   onUpdateTask?: (updates: Partial<SelectedTask>) => void;
   onAddTime: (entry: TimeLogEntry) => Promise<void>;
   onDeleteTime: (id: string) => Promise<void>;
@@ -74,7 +76,7 @@ function formatNoteDate(isoDate: string, timezone: string | undefined): string {
   return sameYear ? `${month} ${day} · ${time}` : `${month} ${day}, ${d.getFullYear()} · ${time}`;
 }
 
-export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave, editableProjectIds, placement, onPlacementChange, maxPriorities }: TaskDetailStateProps) {
+export function TaskDetailState({ task, pendingOccurrence, projects, workspaces, activeWsId, timezone, isInToday, isInPriorities, prioritiesFull, onBack, onDelete, onMoveToBacklog, onAddToPriorities, onAddToTasks, onAddToThisWeek, isInThisWeek, onUpdateTask, onAddTime, onDeleteTime, onSchedule, onAddProject, onUpdateProject, onDeleteProject, onStart, onSelectTask, onCreateFollowup, creating = false, onSave, editableProjectIds, placement, onPlacementChange, maxPriorities }: TaskDetailStateProps) {
   const parentTask = useLiveQuery(
     // Annotated so both branches produce the same promise type — see the
     // matching comment in HomeState.tsx for why the bare Promise.resolve
@@ -301,41 +303,47 @@ export function TaskDetailState({ task, pendingOccurrence, projects, workspaces,
     <div className="task-detail" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
 
       {/* Header */}
-      <div style={{ flexShrink: 0, padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ flexShrink: 0, padding: '10px 14px', borderBottom: '1px solid var(--color-border)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <button onClick={onBack} style={iconBtn} title={creating ? 'Cancel' : 'Back'}>←</button>
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-muted)', flex: 1 }}>{creating ? 'New task' : 'Task detail'}</span>
-        {creating ? (
-          <button
-            onClick={saveDraft}
-            disabled={!title.trim() || !wsId}
-            style={{
-              padding: '5px 12px', fontSize: 12, fontWeight: 650, border: 'none', borderRadius: 'var(--radius-sm)',
-              background: title.trim() && wsId ? 'var(--color-accent)' : 'var(--color-border)',
-              color: title.trim() && wsId ? '#fff' : 'var(--color-text-faint)',
-              cursor: title.trim() && wsId ? 'pointer' : 'default',
-            }}
-          >Save</button>
-        ) : confirmDelete ? (
-          <>
-            <GhostBtn onClick={() => setConfirmDelete(false)}>Cancel</GhostBtn>
-            <GhostBtn onClick={onDelete} danger>Delete</GhostBtn>
-          </>
-        ) : (
-          <>
-            {!recurrenceRule && isInToday && onMoveToBacklog && (
-              <GhostBtn onClick={onMoveToBacklog}>↓ Backlog</GhostBtn>
-            )}
-            {!recurrenceRule && !isInPriorities && onAddToPriorities && (
-              <GhostBtn onClick={onAddToPriorities} {...(prioritiesFull ? { disabled: true, title: 'Priorities full (max 3)' } : {})}>
-                ↑ Priority
-              </GhostBtn>
-            )}
-            {!recurrenceRule && !isInToday && onAddToTasks && (
-              <GhostBtn onClick={onAddToTasks}>+ Today</GhostBtn>
-            )}
-            <GhostBtn onClick={() => setConfirmDelete(true)} danger>Delete</GhostBtn>
-          </>
-        )}
+        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-text-muted)', flex: 1, whiteSpace: 'nowrap' }}>{creating ? 'New task' : 'Task detail'}</span>
+        {/* Its own group, so a full set of actions drops to a second line whole. */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+          {creating ? (
+            <button
+              onClick={saveDraft}
+              disabled={!title.trim() || !wsId}
+              style={{
+                padding: '5px 12px', fontSize: 12, fontWeight: 650, border: 'none', borderRadius: 'var(--radius-sm)',
+                background: title.trim() && wsId ? 'var(--color-accent)' : 'var(--color-border)',
+                color: title.trim() && wsId ? '#fff' : 'var(--color-text-faint)',
+                cursor: title.trim() && wsId ? 'pointer' : 'default',
+              }}
+            >Save</button>
+          ) : confirmDelete ? (
+            <>
+              <GhostBtn onClick={() => setConfirmDelete(false)}>Cancel</GhostBtn>
+              <GhostBtn onClick={onDelete} danger>Delete</GhostBtn>
+            </>
+          ) : (
+            <>
+              {!recurrenceRule && (isInToday || isInThisWeek) && onMoveToBacklog && (
+                <GhostBtn onClick={onMoveToBacklog}>↓ Backlog</GhostBtn>
+              )}
+              {!recurrenceRule && !isInThisWeek && status !== 'done' && status !== 'cancelled' && onAddToThisWeek && (
+                <GhostBtn onClick={onAddToThisWeek}>+ Week</GhostBtn>
+              )}
+              {!recurrenceRule && !isInPriorities && onAddToPriorities && (
+                <GhostBtn onClick={onAddToPriorities} {...(prioritiesFull ? { disabled: true, title: 'Priorities full (max 3)' } : {})}>
+                  ↑ Priority
+                </GhostBtn>
+              )}
+              {!recurrenceRule && !isInToday && onAddToTasks && (
+                <GhostBtn onClick={onAddToTasks}>+ Today</GhostBtn>
+              )}
+              <GhostBtn onClick={() => setConfirmDelete(true)} danger>Delete</GhostBtn>
+            </>
+          )}
+        </div>
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: 'var(--color-border-strong) transparent' }}>

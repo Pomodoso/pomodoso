@@ -61,7 +61,7 @@ function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: 
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
   const { id, occurrence: routeOccurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
-  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
+  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
   const [recurrenceModalVisible, setRecurrenceModalVisible] = useState(false);
   const { projects, addProject, updateProject, removeProject } = useProjects();
@@ -122,6 +122,8 @@ export default function TaskDetailScreen() {
     .some(row => row.occurrence === occurrence && !row.resolved);
   const priorityRowDisabled = !task.isPriority && taskResolved;
   const todayRowDisabled = !task.isToday && taskResolved;
+  const inThisWeek = thisWeek.some(t => t.id === task.id);
+  const weekRowDisabled = !inThisWeek && taskResolved;
   // Same inclusion rule as useTasks.ts's stats/useTaskHistory's loggedFor —
   // only completed/interrupted focus sessions represent real logged time.
   const taskSessions = sessions
@@ -315,6 +317,22 @@ export default function TaskDetailScreen() {
           />
           <Text style={styles.rowText}>
             {task.isToday ? "In today's tasks" : todayRowDisabled ? 'Completed tasks can’t be added' : 'Not scheduled for today'}
+          </Text>
+        </Pressable>
+
+        <Text style={styles.sectionLabel}>This week</Text>
+        <Pressable
+          style={[styles.row, weekRowDisabled && styles.rowDisabled]}
+          onPress={() => toggleThisWeek(task.id)}
+          disabled={weekRowDisabled}
+        >
+          <Ionicons
+            name={inThisWeek ? 'calendar' : 'calendar-outline'}
+            size={18}
+            color={inThisWeek ? colors.info : colors.textTertiary}
+          />
+          <Text style={styles.rowText}>
+            {inThisWeek ? 'In this week' : weekRowDisabled ? 'Completed tasks can’t be added' : 'Not in this week'}
           </Text>
         </Pressable>
 
