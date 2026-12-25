@@ -162,7 +162,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
                     const active = weekdays.includes(i);
                     return (
                       <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleWeekday(i)} accessibilityRole="checkbox" accessibilityLabel={DAY_NAMES[(i + 6) % 7]} accessibilityState={{ checked: active }}>
-                        <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]}>{label}</Text>
+                        <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
                       </Pressable>
                     );
                   })}
@@ -298,10 +298,10 @@ const styles = StyleSheet.create({
   freqBtnActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   freqBtnText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
   freqBtnTextActive: { color: colors.accent },
-  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  inlineRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
   inlineLabel: { fontSize: 13, color: colors.textSecondary },
   smallInput: {
-    width: 52,
+    minWidth: 52,
     paddingHorizontal: 8,
     paddingVertical: 7,
     borderRadius: 8,

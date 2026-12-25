@@ -303,7 +303,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                 const active = days.includes(i);
                 return (
                   <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleDay(i)} accessibilityRole="checkbox" accessibilityLabel={DAY_NAMES[i]} accessibilityState={{ checked: active }}>
-                    <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]}>{label}</Text>
+                    <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
                   </Pressable>
                 );
               })}

@@ -45,7 +45,14 @@ export function TimerRing({ size, progress, timeLabel, timeAccessibilityLabel, c
         />
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.center]}>
-        <Text style={[styles.time, { fontSize: size * 0.24 }]} accessibilityLabel={timeAccessibilityLabel}>{timeLabel}</Text>
+        <Text
+          style={[styles.time, { fontSize: size * 0.24 }]}
+          accessibilityLabel={timeAccessibilityLabel}
+          // The digits live inside a ring of fixed size.
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.2}
+        >{timeLabel}</Text>
         {children}
       </View>
     </View>
@@ -53,7 +60,7 @@ export function TimerRing({ size, progress, timeLabel, timeAccessibilityLabel, c
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: 'center', justifyContent: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: STROKE * 3 },
   time: {
     fontFamily: fontMono,
     fontWeight: '600',

@@ -40,7 +40,7 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
                 accessibilityLabel={`${n} priority tasks`}
                 accessibilityState={{ selected: settings.maxPriorities === n }}
               >
-                <Text style={[styles.pillText, settings.maxPriorities === n && styles.pillTextActive]}>{n}</Text>
+                <Text style={[styles.pillText, settings.maxPriorities === n && styles.pillTextActive]} maxFontSizeMultiplier={1.4}>{n}</Text>
               </Pressable>
             ))}
           </View>
@@ -103,7 +103,7 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
                 accessibilityLabel={DAY_NAMES[i]}
                 accessibilityState={{ checked: settings.workDays.includes(i) }}
               >
-                <Text style={[styles.pillText, settings.workDays.includes(i) && styles.pillTextActive]}>{label}</Text>
+                <Text style={[styles.pillText, settings.workDays.includes(i) && styles.pillTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
               </Pressable>
             ))}
           </View>

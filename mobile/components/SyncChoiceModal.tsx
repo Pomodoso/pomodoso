@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 import { resolveSyncChoiceAndSync } from '@/utils/sync';
@@ -36,7 +36,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
     // required on Android (hardware back) and deliberately does nothing.
     <Modal visible transparent animationType="fade" onRequestClose={() => {}}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.card} bounces={false}>
           <Text style={styles.title}>This device already has data</Text>
           <Text style={styles.body}>
             You signed in on a device that already has tasks and habits on it. Choose what happens to them.
@@ -71,7 +71,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
             </View>
             {busy === 'cloud' && <ActivityIndicator color={colors.accent} />}
           </Pressable>}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -85,9 +85,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  card: {
+  scroll: {
+    flexGrow: 0,
     width: '100%',
     maxWidth: 420,
+  },
+  card: {
     backgroundColor: colors.surface,
     borderRadius: 16,
     padding: 20,

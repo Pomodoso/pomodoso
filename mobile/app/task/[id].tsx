@@ -544,6 +544,7 @@ const styles = StyleSheet.create({
   addFieldBtnText: { fontSize: 13, color: colors.textTertiary },
   sessionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   addTimeForm: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -557,7 +558,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   addTimeInput: {
-    width: 44,
+    minWidth: 44,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 8,

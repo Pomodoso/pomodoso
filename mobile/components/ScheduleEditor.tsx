@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
   textMuted: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.textTertiary },
   faint: { fontWeight: '400', color: colors.textTertiary },
   remove: { fontSize: 13, fontWeight: '600', color: colors.accent },
-  chips: { flexDirection: 'row', gap: 8 },
+  chips: { flexWrap: 'wrap', flexDirection: 'row', gap: 8 },
   chip: { paddingVertical: 7, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
   chipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   chipText: { fontSize: 12.5, color: colors.textSecondary },

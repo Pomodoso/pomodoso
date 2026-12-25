@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { projectArchived, projectArchiveEndDate } from '@pomodoso/types';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { BackButton } from '@/components/BackButton';
 import { PROJECT_PALETTE } from '@/constants/projectPalette';
 import { colors } from '@/constants/theme';
@@ -21,6 +22,7 @@ import { useTodayDate } from '@/hooks/useTodayDate';
 // unarchive and delete. Archiving ends the project yesterday; see
 // projectArchived in @pomodoso/types.
 export default function ProjectsSettingsScreen(): React.JSX.Element {
+  const largeText = useLargeText();
   const today = useTodayDate();
   const { projects, addProject, updateProject, removeProject } = useProjects();
   const { workspaceId, isAll, workspaces } = useWorkspace();
@@ -48,9 +50,9 @@ export default function ProjectsSettingsScreen(): React.JSX.Element {
       );
     }
     return (
-      <View key={p.id} style={[styles.card, isArchived && styles.cardArchived]}>
+      <View key={p.id} style={[styles.card, largeText && styles.cardLarge, isArchived && styles.cardArchived]}>
         <View style={[styles.dot, { backgroundColor: p.color }]} />
-        <View style={styles.main}>
+        <View style={[styles.main, largeText && styles.mainLarge]}>
           <Text style={styles.name} numberOfLines={1}>{p.name}</Text>
           {(spansWorkspaces || p.endDate) && (
             <Text style={styles.sub}>
@@ -236,6 +238,8 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
   hint: { fontSize: 12.5, color: colors.textTertiary, lineHeight: 18, marginBottom: 16 },
   empty: { fontSize: 13, color: colors.textTertiary, marginBottom: 12 },
+  cardLarge: { flexWrap: 'wrap' },
+  mainLarge: { flexBasis: '80%' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

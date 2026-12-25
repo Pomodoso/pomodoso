@@ -113,7 +113,7 @@ export function HabitWeek({ habits, logOf, today, weekStart, size = 34 }: { habi
         const label = state === 'future' ? 'not yet' : p.due === 0 ? 'nothing due' : `${p.met} of ${p.due} done`;
         return (
           <View key={date} style={styles.day} accessible accessibilityLabel={`${date}: ${label}`}>
-            <Text style={[styles.dayLetter, isToday && styles.dayLetterToday]}>{WEEK_LETTERS[(i + weekStart) % 7]}</Text>
+            <Text style={[styles.dayLetter, isToday && styles.dayLetterToday]} maxFontSizeMultiplier={1.4}>{WEEK_LETTERS[(i + weekStart) % 7]}</Text>
             <DayCircle due={p.due} met={p.met} state={state} isToday={isToday} size={size} />
           </View>
         );

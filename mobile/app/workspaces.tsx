@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { BackButton } from '@/components/BackButton';
 import { ProUpsell } from '@/components/ProUpsell';
 import { colors } from '@/constants/theme';
@@ -19,6 +20,7 @@ import { ALL_SENTINEL, useWorkspace } from '@/hooks/useWorkspace';
 // even though it can't actually matter here — db/client.ts's initDb always
 // seeds one before this screen could ever be reached).
 export default function WorkspacesScreen() {
+  const largeText = useLargeText();
   const { workspaceId, isAll, workspaces, addWorkspace, updateWorkspace, removeWorkspace, setActiveWorkspace } = useWorkspace();
   const auth = useAuth();
   const canAddWorkspace = auth.entitlements.features.multi_workspace || workspaces.length < 1;
@@ -104,8 +106,8 @@ export default function WorkspacesScreen() {
               </View>
             </View>
           ) : (
-            <View key={ws.id} style={styles.card}>
-              <Pressable accessibilityRole="button" style={styles.wsMain} onPress={() => setActiveWorkspace(ws.id)} disabled={!isAll && ws.id === workspaceId} accessibilityLabel={ws.name} accessibilityState={{ selected: !isAll && ws.id === workspaceId }}>
+            <View key={ws.id} style={[styles.card, largeText && styles.cardLarge]}>
+              <Pressable accessibilityRole="button" style={[styles.wsMain, largeText && styles.mainLarge]} onPress={() => setActiveWorkspace(ws.id)} disabled={!isAll && ws.id === workspaceId} accessibilityLabel={ws.name} accessibilityState={{ selected: !isAll && ws.id === workspaceId }}>
                 <View style={[styles.dot, { backgroundColor: ws.color }]}>
                   <Text style={styles.dotText}>{ws.name[0]?.toUpperCase()}</Text>
                 </View>
@@ -196,6 +198,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
   hint: { fontSize: 12.5, color: colors.textTertiary, lineHeight: 18, marginBottom: 16 },
+  cardLarge: { flexWrap: 'wrap' },
+  mainLarge: { flexBasis: '80%' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

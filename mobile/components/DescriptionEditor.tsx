@@ -101,7 +101,7 @@ export function DescriptionEditor({ value, onChange, onCommit, label = 'Descript
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 18 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  header: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   label: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.textTertiary },
   tabs: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
   tab: { paddingHorizontal: 10, paddingVertical: 4 },

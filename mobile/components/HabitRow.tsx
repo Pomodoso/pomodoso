@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { DAY_NAMES, daysSummary } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
 
@@ -59,14 +60,15 @@ export function HabitRow({
   paused = false,
 }: HabitRowProps) {
   const schedule = daysSummary(days);
+  const largeText = useLargeText();
 
   return (
     <View style={[styles.card, paused && styles.cardPaused, readOnly && styles.cardReadOnly]}>
-      <View style={styles.top}>
+      <View style={[styles.top, largeText && styles.topLarge]}>
         <View style={[styles.icon, !done && styles.iconPending]}>
           <Ionicons name={icon} size={19} color={done ? colors.success : colors.textTertiary} />
         </View>
-        <Pressable accessibilityRole="button" style={styles.nameBlock} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
+        <Pressable accessibilityRole="button" style={[styles.nameBlock, largeText && styles.nameBlockLarge]} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
           <Text style={styles.name}>{name}</Text>
           {paused ? (
             <Text style={styles.paused}>⚠ Challenge paused</Text>
@@ -139,6 +141,9 @@ const styles = StyleSheet.create({
   },
   iconPending: { backgroundColor: colors.bg },
   nameBlock: { flex: 1, minWidth: 0 },
+  // The control goes under the name, which would otherwise wrap letter by letter.
+  topLarge: { flexWrap: 'wrap' },
+  nameBlockLarge: { flexBasis: '70%' },
   name: { fontSize: 15, fontWeight: '600', color: colors.text },
   streak: { fontSize: 11.5, color: colors.textTertiary, marginTop: 2 },
   week: { flexDirection: 'row', gap: 5, marginTop: 10 },

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { isResolvedStatus, STATUS_DOT_COLOR, STATUS_LABEL } from '@/constants/taskStatus';
 import { colors, fontMono } from '@/constants/theme';
 import type { TaskStatus } from '@/db/schema';
@@ -23,6 +24,7 @@ interface TaskRowProps {
 
 export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, scheduledLabel, onPress, onLongPress, onPlayPress, onStatusPress }: TaskRowProps) {
   const resolved = isResolvedStatus(status);
+  const largeText = useLargeText();
   const dotColor = STATUS_DOT_COLOR[status];
 
   // The project is shown once, by the dot after the title. A left border in
@@ -49,7 +51,7 @@ export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, sch
         accessibilityLabel={[title, ticket, scheduledLabel && `scheduled ${scheduledLabel}`, meta, STATUS_LABEL[status]].filter(Boolean).join(', ')}
       >
         <View style={styles.titleRow}>
-          <Text style={[styles.title, resolved && styles.titleDone]} numberOfLines={2}>
+          <Text style={[styles.title, resolved && styles.titleDone]} numberOfLines={largeText ? 4 : 2}>
             {title}
           </Text>
           {status === 'cancelled' && <Text style={styles.cancelled}>{STATUS_LABEL.cancelled}</Text>}
@@ -58,13 +60,13 @@ export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, sch
         <View style={styles.metaRow}>
           {ticket && (
             <View style={styles.ticketPill}>
-              <Text style={styles.ticketPillText}>{ticket}</Text>
+              <Text style={styles.ticketPillText} maxFontSizeMultiplier={1.5}>{ticket}</Text>
             </View>
           )}
           {scheduledLabel && (
             <View style={styles.schedulePill}>
               <Ionicons name="calendar-outline" size={11} color={colors.info} />
-              <Text style={styles.schedulePillText}>{scheduledLabel}</Text>
+              <Text style={styles.schedulePillText} maxFontSizeMultiplier={1.5}>{scheduledLabel}</Text>
             </View>
           )}
           <Text style={styles.meta}>{meta}</Text>
@@ -107,7 +109,7 @@ const styles = StyleSheet.create({
   cancelled: { fontSize: 12, color: colors.textSecondary },
   titleDone: { textDecorationLine: 'line-through', color: colors.textTertiary },
   projectDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   ticketPill: {
     backgroundColor: colors.infoSoft,
     borderRadius: 4,

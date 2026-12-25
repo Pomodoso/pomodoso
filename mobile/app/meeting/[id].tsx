@@ -253,9 +253,9 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.text },
   rowTextMuted: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.textTertiary },
   projectDot: { width: 10, height: 10, borderRadius: 5 },
-  logRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  logRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 6 },
   numInput: {
-    width: 54, fontSize: 15, color: colors.text, backgroundColor: colors.surface, borderWidth: 1,
+    minWidth: 54, fontSize: 15, color: colors.text, backgroundColor: colors.surface, borderWidth: 1,
     borderColor: colors.border, borderRadius: 8, paddingVertical: 8, textAlign: 'center',
   },
   unit: { fontSize: 13, color: colors.textSecondary, marginRight: 6 },

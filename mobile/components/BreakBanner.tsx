@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
   emoji: { fontSize: 32, marginBottom: 8 },
   title: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 4 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16 },
-  actions: { flexDirection: 'row', gap: 8, width: '100%' },
+  actions: { flexWrap: 'wrap', flexDirection: 'row', gap: 8, width: '100%' },
   primaryBtn: {
     flex: 1,
     alignItems: 'center',

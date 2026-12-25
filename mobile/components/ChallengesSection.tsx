@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', backgroundColor: colors.accent },
   progressFillComplete: { backgroundColor: colors.success },
   meta: { fontSize: 11, fontWeight: '600', color: colors.textTertiary, marginTop: 6 },
-  actionRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  actionRow: { flexWrap: 'wrap', flexDirection: 'row', gap: 6, marginTop: 10 },
   actionRowCompact: { marginTop: 8 },
   action: {
     flex: 1, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8,

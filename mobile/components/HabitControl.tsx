@@ -32,13 +32,13 @@ export function HabitControl({ name = 'habit', kind, done, count, goal, timeUnit
     return (
       <View style={[styles.counter, disabled && styles.disabled]}>
         <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(-step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Decrease ${name}`}>
-          <Text style={styles.counterBtnText}>−</Text>
+          <Text style={styles.counterBtnText} maxFontSizeMultiplier={1.4}>−</Text>
         </Pressable>
-        <Text style={styles.counterValue} accessibilityLabel={`${name}: ${timeUnit ? fmtHabitTime(count) : count} of ${timeUnit ? fmtHabitTime(goal ?? 0) : goal}`}>
+        <Text style={styles.counterValue} maxFontSizeMultiplier={1.6} accessibilityLabel={`${name}: ${timeUnit ? fmtHabitTime(count) : count} of ${timeUnit ? fmtHabitTime(goal ?? 0) : goal}`}>
           {timeUnit ? `${fmtHabitTime(count)}/${fmtHabitTime(goal ?? 0)}` : `${count}/${goal}`}
         </Text>
         <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Increase ${name}`}>
-          <Text style={styles.counterBtnText}>+</Text>
+          <Text style={styles.counterBtnText} maxFontSizeMultiplier={1.4}>+</Text>
         </Pressable>
         {clock && (
           <Pressable

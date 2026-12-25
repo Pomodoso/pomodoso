@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { PluginIcon } from '@/components/apps/primitives';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -15,6 +16,7 @@ import { API_URL } from '@/lib/supabase';
 // extension, apps open read-only when signed out.
 
 export default function AppsScreen(): React.JSX.Element {
+  const largeText = useLargeText();
   const plugins = usePlugins();
   const { session } = useAuth();
   const [tab, setTab] = useState<'installed' | 'browse' | null>(null);
@@ -31,9 +33,9 @@ export default function AppsScreen(): React.JSX.Element {
           </Pressable>
         )}
         {API_URL ? (
-          <View style={styles.tabs}>
+          <View style={[styles.tabs, largeText && { flexDirection: 'column' }]}>
             {(['installed', 'browse'] as const).map(t => (
-              <Pressable key={t} style={[styles.tab, shown === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: shown === t }}>
+              <Pressable key={t} style={[styles.tab, largeText && { flex: 0 }, shown === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: shown === t }}>
                 <Text style={[styles.tabText, shown === t && styles.tabTextOn]}>
                   {t === 'installed' ? `Installed · ${plugins?.length ?? 0}` : 'Browse'}
                 </Text>

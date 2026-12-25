@@ -131,11 +131,14 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
             </Pressable>
           </View>
 
+          {/* One scroll for everything under the title, so large text never
+              pushes Restore or the legal links off the sheet. */}
+          <ScrollView bounces={false}>
           <Text style={styles.benefits}>
             Sync across devices · Unlimited workspaces · Web dashboard · Full history
           </Text>
 
-          <ScrollView style={styles.list} contentContainerStyle={{ gap: 10 }}>
+          <View style={[styles.list, { gap: 10 }]}>
             {products === null ? (
               <ActivityIndicator color={colors.accent} style={{ marginVertical: 24 }} />
             ) : products.length === 0 ? (
@@ -169,7 +172,7 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
                 </Pressable>
               ))
             )}
-          </ScrollView>
+          </View>
 
           {/* Required by App Store review, not optional: an app that sells
               anything without a restore path is rejected. It also covers the
@@ -199,6 +202,7 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
               <Text style={styles.legalLink}>Privacy Policy</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>

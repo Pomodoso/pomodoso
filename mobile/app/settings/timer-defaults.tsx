@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 12.5, fontWeight: '500', color: colors.textTertiary },
   pillTextActive: { fontWeight: '700', color: colors.surface },
   customInput: {
-    width: 62,
+    minWidth: 62,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
@@ -194,10 +194,10 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   unitLabel: { fontSize: 11, color: colors.textTertiary },
-  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  inlineRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
   inlineLabel: { fontSize: 12.5, color: colors.textTertiary },
   smallInput: {
-    width: 52,
+    minWidth: 52,
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: 8,

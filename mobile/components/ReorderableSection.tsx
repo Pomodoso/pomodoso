@@ -171,6 +171,7 @@ export function ReorderableSection<T>({
 
 const styles = StyleSheet.create({
   headerRow: {
+    flexWrap: 'wrap', columnGap: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerActions: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 6 },
   toggle: {
     flexDirection: 'row',
     alignItems: 'center',
