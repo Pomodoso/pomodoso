@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 
 import {
   fieldLabel,
@@ -23,6 +23,8 @@ interface RecordFormProps {
   choices?: FieldChoices | undefined;
   /** Persisted links can be retained; defaults and prefills are new choices. */
   saved?: Record<string, unknown> | undefined;
+  /** The ▶/⏸ of a saved record's `timer` field. */
+  clock?: ((field: PluginField) => ReactNode) | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -39,7 +41,7 @@ interface RecordFormProps {
 }
 
 /** One input per field of a collection. Submitting is blocked until required fields are filled. */
-export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps) {
+export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, clock, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps) {
   const isEvent = collection.kind === 'event';
   const [when, setWhen] = useState(() => toLocalInput(occurredAt ?? new Date().toISOString()));
   // Untouched, a new event happens when it's saved, not when the form opened.
@@ -53,9 +55,17 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   });
   // Blocks a second submit while the first write is in flight (it would add a duplicate).
   const [pending, setPending] = useState(false);
-  const { data, options } = recordFormState(collection, draft, saved, choices);
+  // A `timer` field follows the stored value until it's typed in, so saving
+  // the form doesn't undo what the clock added while it was open.
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
+  const live = { ...draft };
+  for (const f of collection.fields) if (f.timer && saved && !typed.has(f.key)) live[f.key] = saved[f.key];
+  const { data, options } = recordFormState(collection, live, saved, choices);
   const missing = missingFields(collection, data);
-  const set = (key: string, v: unknown) => setData((d) => ({ ...d, [key]: v }));
+  const set = (key: string, v: unknown) => {
+    setData((d) => ({ ...d, [key]: v }));
+    setTyped((t) => new Set(t).add(key));
+  };
 
   return (
     <form
@@ -96,6 +106,10 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
           </span>
           {f.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>{f.description}</span> : null}
           <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={(v) => set(f.key, v)} />
+          {f.timer && clock ? (
+            // Pressing the clock drops what was typed: the field shows the saved value again.
+            <span onClickCapture={() => setTyped((t) => new Set([...t].filter((k) => k !== f.key)))}>{clock(f)}</span>
+          ) : null}
         </label>
       ))}
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>

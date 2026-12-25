@@ -11,7 +11,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 - Every record also has built-in fields you can list, sort and filter by without declaring them: `created_at` and `updated_at`, plus `occurred_at` on events and `day` on dailies.
 - Literal values must fit their field: numbers within min/max, select values from `options`.
 - The file is at most 256 KB.
-- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.5); older clients don't see it in the directory.
+- Newer blocks and values need a newer Pomodoso. The validator reports the app format version a file needs (now up to 0.6); older clients don't see it in the directory.
 - Validate against https://pomodoso.com/schema/plugin.v1.json; Pomodoso also checks that every collection, field and `$reference` you name exists, and says what's available when one doesn't.
 
 ## The file
@@ -65,6 +65,7 @@ Each field:
   - `unit`: text
   - `collection`: key
   - `where`: map of key → text | number | true | false | object
+  - `timer`: true
 
 Field types:
 
@@ -79,7 +80,7 @@ Field types:
 - `multiselect`: Several options from `options`.
 - `tags`: Free-form tags, typed comma-separated. No `options`.
 - `rating`: Stars (default 1–5).
-- `duration`: Minutes.
+- `duration`: Minutes. In an item collection, `timer: true` (Apps 0.6) adds a ▶/⏸ clock on the record that adds what it ran to the field; the value can still be typed. One app clock runs at a time, on the device.
 - `image_url`: An image link (https), shown as a cover in boards.
 - `ref`: A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Optional `where` (Apps 0.5) filters picker choices on the target collection, not existing links. Deleting that record deletes the ones that point to it.
 - `task`: A task from the user's Pomodoso task list, picked from them. The app stores only its id and shows its title; the task shows the record back, to open it. Apps can't read or change tasks.
@@ -672,7 +673,7 @@ rules:
 schema_version: 1
 id: bookshelf
 name: Bookshelf
-version: 1.2.0
+version: 1.3.0
 icon: book
 description: Books you want to read, are reading and have read.
 author: Pomodoso
@@ -693,6 +694,7 @@ collections:
       - { key: cover, type: image_url, optional: true }
       - { key: link, type: url, optional: true }
       - { key: finished_on, type: date, optional: true }
+      - { key: time_spent, type: duration, label: Time read, optional: true, min: 0, timer: true }
 
 computed:
   reading: { count: book, where: { status: reading } }
@@ -702,6 +704,8 @@ computed:
   pages_this_year: { sum: book, field: pages, where: { status: read }, range: this_year, by: finished_on }
   days_this_year: { calendar: year, show: passed }
   pages_per_day: { ratio: [$pages_this_year, $days_this_year] }
+  # Time on the books finished this year (the clock keeps no dated sessions).
+  time_this_year: { sum: book, field: time_spent, where: { status: read }, range: this_year, by: finished_on }
   pages_in_progress: { sum: book, field: current_page, where: { status: reading } }
 
 views:
@@ -729,6 +733,7 @@ views:
           - { label: Pages read this year, value: $pages_this_year }
           - { label: Pages a day, value: $pages_per_day }
           - { label: In current books, value: $pages_in_progress }
+          - { label: Time on books read this year, value: $time_this_year, format: duration }
       - type: text
         text: Add each book's pages to count them. Open a book you're reading to note the page you're on.
       - type: chart

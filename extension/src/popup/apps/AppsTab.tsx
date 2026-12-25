@@ -34,6 +34,8 @@ import { Browse, directoryAvailable } from './Browse';
 import { openListing, reportInstall, SignInToOpen } from './directory';
 import { describeStep, updateFor, useDirectoryUpdates, type AvailableUpdate } from './useDirectoryUpdates';
 import { appPageUrl, pluginActions, usePluginTasks } from './appEnv';
+import { useAppTimer } from './useAppTimer';
+import { dropAppTimer } from '../../appTimer';
 import { toEngineRecord } from '@pomodoso/types/plugins';
 import { usePluginData } from './usePluginData';
 import { WEB_URL } from '../../webUrl';
@@ -701,6 +703,8 @@ function RestorePreview({ text, backup, readOnly, onBack, onInstalled }: {
         disabled={readOnly || needsConfirm || live === undefined}
         onClick={async () => {
           const r = await importPlugin(text);
+          // A clock on this app would add its time to the records just replaced.
+          if (r.ok) await dropAppTimer(r.plugin.id);
           if (r.ok) onInstalled(r.plugin.id);
           else setIssues(r.issues);
         }}
@@ -774,6 +778,7 @@ function AppScreen({ plugin, timezone, weekStart, tab, readOnly, onBack, onSetti
   const webTab = useMemo(() => (/^https?:\/\//i.test(tab.url) ? { ...tab, ...(image ? { image } : {}) } : undefined), [tab, image]);
   const { records, evaluator } = usePluginData(plugin, timezone, weekStart, webTab);
   const tasks = usePluginTasks();
+  const timer = useAppTimer();
   const tabs = m.views.filter((v) => v.of === undefined);
   const recordView = opened ? m.views.find((v) => v.id === opened.view) : undefined;
   const record = opened ? records?.find((r) => r.id === opened.record) : undefined;
@@ -836,6 +841,7 @@ function AppScreen({ plugin, timezone, weekStart, tab, readOnly, onBack, onSetti
             actions,
             openRecord,
             tasks,
+            timer,
           } satisfies PluginEnv}
         />
       ) : null}

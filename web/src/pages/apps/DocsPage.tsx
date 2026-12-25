@@ -233,6 +233,9 @@ export default function DocsPage() {
           <p style={muted}>
             Select options are written as plain keys (<code>[water, tea, coffee]</code>, shown humanized) or as <code>{'{ value, label, color }'}</code> when you want a different label or a color (<code>"#2D8A7A"</code>) for boards and the year grid.
           </p>
+          <p style={muted}>
+            <b>Time on a record.</b> In Apps 0.6+, a <code>duration</code> field of an <code>item</code> collection can say <code>timer: true</code>, as in <code>{'{ key: time_spent, type: duration, optional: true, timer: true }'}</code>. Its rows, cards, record screen and edit form get a ▶/⏸ clock: stopping adds the time to the field, in minutes. Nobody has to use it, and the value can still be typed. One app clock runs at a time; it stays on the device it started on, and doesn't touch the pomodoro or habit clocks. In the web previews and dashboard the button is shown but does nothing.
+          </p>
         </Section>
 
         <Section id="values" title="Settings and values">

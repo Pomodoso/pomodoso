@@ -1,6 +1,7 @@
 import { SYNC_EPOCH_KEY, readSyncChoice, writeSyncChoice, type ExtensionMessage, type ExtensionResponse, type PendingSyncChoice, type SyncChoice } from '@pomodoso/types';
 
 import { db } from './db';
+import { dropAppTimer } from './appTimer';
 import { dropHabitTimer } from './habitTimer';
 
 export type { SyncChoice };
@@ -89,6 +90,7 @@ export async function replaceLocalData(applySnapshot: () => Promise<void>): Prom
   if (!response?.ok) throw new Error('Could not reset the local Pomodoro after replacing data.');
   // Same for a habit clock: forgotten with the habits it ran on, alarm included.
   await dropHabitTimer();
+  await dropAppTimer();
 }
 
 // ─── Prompting ────────────────────────────────────────────────────────────────

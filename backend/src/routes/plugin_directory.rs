@@ -78,7 +78,7 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 /// (src/plugins/apps-version.ts; a test there keeps the two equal). Its
 /// schema is plugin.v1.json; earlier versions' schemas are frozen in
 /// schema/apps/, oldest first.
-pub const APPS_VERSION: &str = "0.5";
+pub const APPS_VERSION: &str = "0.6";
 /// What a client that doesn't send `apps_version` understands (extension 1.4.0).
 pub const BASE_APPS_VERSION: &str = "0.1";
 const FROZEN_SCHEMAS: &[(&str, &str)] = &[
@@ -86,6 +86,7 @@ const FROZEN_SCHEMAS: &[(&str, &str)] = &[
     ("0.2", include_str!("../../schema/apps/0.2.json")),
     ("0.3", include_str!("../../schema/apps/0.3.json")),
     ("0.4", include_str!("../../schema/apps/0.4.json")),
+    ("0.5", include_str!("../../schema/apps/0.5.json")),
 ];
 
 fn frozen_schemas() -> &'static [(&'static str, jsonschema::Validator)] {
@@ -849,6 +850,21 @@ mod tests {
         );
         assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
         assert_eq!(schema_min_apps_version(&m), "0.3");
+    }
+
+    #[test]
+    fn a_timer_field_requires_apps_0_6() {
+        let mut m = water();
+        m["collections"][0] = json!({ "key": "glass", "kind": "item", "fields": [
+            { "key": "ml", "type": "duration", "optional": true, "timer": true }
+        ] });
+        m["views"][0]["blocks"] =
+            json!([{ "type": "list", "collection": "glass", "primary": "ml" }]);
+        m.as_object_mut().unwrap().remove("today");
+        m.as_object_mut().unwrap().remove("computed");
+        m.as_object_mut().unwrap().remove("settings");
+        assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
+        assert_eq!(schema_min_apps_version(&m), "0.6");
     }
 
     #[test]

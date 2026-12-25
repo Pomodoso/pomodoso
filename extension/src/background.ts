@@ -13,6 +13,8 @@ import { connectCalendar, syncTodayMeetings } from './calendarSync';
 import { clearActiveTimerFromWorker, performBackgroundSync, pushActiveTimerFromWorker } from './syncEngine';
 import { providerRuleAllows } from './ticketRules';
 import { googleSignInFlow } from './authFlow';
+import { APP_TIMER_MESSAGE, type AppTimerOp } from './appTimer';
+import { runAppTimerOp } from './appTimerBackground';
 import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } from './installRequest';
 import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
@@ -458,6 +460,13 @@ function handleMessage(
   // The habit clock: every change runs here, one at a time (habitTimer.ts).
   if (type === HABIT_TIMER_MESSAGE) {
     runHabitTimerOpInBackground((message as unknown as { op: HabitTimerOp }).op)
+      .then(() => sendResponse({ ok: true, data: null }))
+      .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+    return true;
+  }
+  // The app clock, likewise (appTimerBackground.ts).
+  if (type === APP_TIMER_MESSAGE) {
+    runAppTimerOp((message as unknown as { op: AppTimerOp }).op)
       .then(() => sendResponse({ ok: true, data: null }))
       .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     return true;

@@ -18,7 +18,7 @@ export interface HabitTimerState {
 }
 
 /** Whole seconds run since the last commit. */
-export function habitTimerElapsed(state: HabitTimerState, now: number): number {
+export function habitTimerElapsed(state: Pick<HabitTimerState, 'startedAt'>, now: number): number {
   return Math.max(0, Math.floor((now - state.startedAt) / 1000));
 }
 
