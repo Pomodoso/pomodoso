@@ -16,7 +16,7 @@ export { applyMigration, type MigrationResult } from './migrate.ts';
 export { parsePluginFile, validatePluginData, type PluginParseResult } from './parse.ts';
 export { prepareRecordData, resolveSelectInputs, type OptionRef, type PreparedRecordData, type RecordLink, type ResolveSelectResult, type SelectError } from './record-write.ts';
 export { addDays, localDayOf } from './dates.ts';
-export { EMPTY_PROMPT_STATE, breakKey, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptHooks, type PromptCandidate, type PromptHook, type PromptState } from './prompts.ts';
+export { DAY_END_DAYS, EMPTY_PROMPT_STATE, PROMPT_ARM_MS, breakKey, earlierDayQuestion, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptDay, promptHooks, type PendingDayEnd, type PromptCandidate, type PromptHook, type PromptState } from './prompts.ts';
 export { appClockLabel, appTimerData, timerFields } from './timer.ts';
 export { APP_TIMER_KEY, type AppTimerState } from './timer-state.ts';
 export { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData, rowsFromExport, toEngineRecord, type PluginRecordRow, type PluginRow } from './rows.ts';
