@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import type { PluginRecord } from './compute.ts';
+import { requiredAppsVersion } from './apps-version.ts';
+import { createEvaluator, type PluginRecord } from './compute.ts';
 import { checkUpdate } from './diff.ts';
 import type { PluginIssue } from './issues.ts';
 import type { PluginManifest } from './manifest.ts';
 import { applyMigration } from './migrate.ts';
 import { parsePluginFile, validatePluginData } from './parse.ts';
+import { missingFields } from './view.ts';
 
 type Mutable = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- test fixtures poke at arbitrary paths
 
@@ -40,6 +42,33 @@ const fieldOf = (m: Mutable, key: string) => book(m).fields.find((f: Mutable) =>
 /** Replays a migration over records written under bookshelf v1. */
 const replay = (records: PluginRecord[], migrate: Parameters<typeof applyMigration>[1]) => applyMigration(records, migrate, v1);
 const messages = (issues: PluginIssue[]) => issues.map((i) => i.message).join('\n');
+
+test('reading list 1.3.0 is an additive update of 1.2.0 that keeps its records', () => {
+  const r = parsePluginFile(readFileSync(new URL('./examples/reading-list.yaml', import.meta.url), 'utf8'));
+  if (!r.ok) assert.fail(JSON.stringify(r.issues));
+  const latest = { ...r.manifest, version: '1.3.0' };
+  // 1.2.0: `url` was required and saving the current tab was the only way to add.
+  const old = structuredClone(latest) as Mutable;
+  old.version = '1.2.0';
+  delete old.collections[0].fields.find((f: Mutable) => f.key === 'url').optional;
+  old.views[0].blocks = old.views[0].blocks.filter((b: Mutable) => b.type !== 'add-button' || b.prefill);
+  const prev = validatePluginData(old);
+  if (!prev.ok) assert.fail(JSON.stringify(prev.issues));
+
+  const update = checkUpdate(prev.manifest, latest);
+  assert.equal(update.kind, 'additive');
+  assert.deepEqual(update.issues, []);
+  assert.equal(update.migrates, false);
+  assert.equal(requiredAppsVersion(latest), requiredAppsVersion(prev.manifest));
+
+  const saved: PluginRecord = { id: 'a', collection: 'link', created_at: '2026-10-01T00:00:00Z', data: { url: 'https://a', title: 'A' } };
+  const paper: PluginRecord = { id: 'b', collection: 'link', created_at: '2026-10-02T00:00:00Z', data: { title: 'A printed paper' } };
+  const link = latest.collections[0]!;
+  assert.deepEqual(missingFields(link, saved.data), []);
+  assert.deepEqual(missingFields(link, paper.data), []);
+  const ctx = { today: '2026-10-21', now: '2026-10-21T18:00:00Z', timeZone: 'UTC', weekStart: 0, installedOn: '2026-10-01', records: [saved, paper] };
+  assert.equal(createEvaluator(latest, ctx).computed('to_read'), 2);
+});
 
 // ─── Additive ───────────────────────────────────────────────────────────────
 
