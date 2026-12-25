@@ -121,7 +121,7 @@ export function BrandSplash({ onDone }: { onDone: () => void }): React.JSX.Eleme
             cy={48}
             r={RADIUS}
             fill="none"
-            stroke={colors.accent}
+            stroke={colors.brand}
             strokeWidth={6}
             strokeLinecap="round"
             strokeDasharray={CIRCUMFERENCE}
@@ -134,7 +134,7 @@ export function BrandSplash({ onDone }: { onDone: () => void }): React.JSX.Eleme
 
         <Animated.View style={[styles.fill, dotStyle]}>
           <Svg width={SIZE} height={SIZE} viewBox="0 0 96 96">
-            <Circle cx={48} cy={12} r={9} fill={colors.accent} />
+            <Circle cx={48} cy={12} r={9} fill={colors.brand} />
           </Svg>
         </Animated.View>
 

@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
   actionTextPrimary: { color: '#fff' },
   actionHint: { fontSize: 9, color: colors.textTertiary, marginTop: 1, textAlign: 'center' },
-  actionHintPrimary: { color: '#fff', opacity: 0.85 },
+  actionHintPrimary: { color: '#fff' },
   noSkips: { flex: 1, fontSize: 10, color: colors.textTertiary, alignSelf: 'center', lineHeight: 14 },
   costLine: { fontSize: 10, color: colors.textTertiary, marginTop: 4, lineHeight: 14 },
 });
