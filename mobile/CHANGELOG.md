@@ -5,7 +5,7 @@
 ### Today
 
 - **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.
-- **Today's velocity** — A bar at the top shows how much of today's list is done.
+- **Today's velocity** — A bar above your tasks shows how much of today's list is done.
 - **Choose where a new task goes** — The new task sheet has **Add to**: Backlog, This week, Today or Priority.
 
 ### Schedule
@@ -15,8 +15,8 @@
 
 ### Apps
 
-- **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf. It runs on its own, apart from the Pomodoro.
-- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on.
+- **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf. It runs on its own, apart from the Pomodoro. Needs an app that offers it, like the updated Bookshelf.
+- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on. Needs an app that offers it; if you already have Bookshelf, update it in the extension with sync on.
 - **Questions about earlier days** — Apps that track your days also ask about days you missed, up to a week back.
 
 ### Accessibility
