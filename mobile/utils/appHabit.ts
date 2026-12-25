@@ -21,6 +21,12 @@ import { rebaseHabitClock } from '@/hooks/useHabitTimer';
 import { addHabitCount, markHabitDone, parseSkippedDays, recordCompletionIfFinished } from '@/utils/habitProgress';
 import { triggerSync } from '@/utils/sync';
 
+/** A habit that took progress, and the day it was credited to. */
+export interface HabitCredit {
+  habitId: string;
+  day: string;
+}
+
 /** The connected habit, when it's compatible and can take progress credited to `day`. */
 function linkedHabit(plugin: PluginRow, day: string): typeof habits.$inferSelect | undefined {
   const id = habitLinkId(plugin.settings);
@@ -52,16 +58,16 @@ export function atomically<T>(write: () => T): T {
 }
 
 /** The app's clock saved `seconds`. Returns the habit credited, for finishHabitCredit. */
-export function creditHabitTime(plugin: PluginRow, seconds: number, day: string): string | undefined {
+export function creditHabitTime(plugin: PluginRow, seconds: number, day: string): HabitCredit | undefined {
   if (seconds <= 0 || !plugin.manifest.habit?.time) return undefined;
   const habit = linkedHabit(plugin, day);
   if (!habit?.timeUnit) return undefined;
   addHabitCount(habit.id, day, seconds);
-  return habit.id;
+  return { habitId: habit.id, day };
 }
 
 /** A record started matching `habit.done`. Returns the habit credited. */
-export function creditHabitDone(plugin: PluginRow, recordId: string, today: string): string | undefined {
+export function creditHabitDone(plugin: PluginRow, recordId: string, today: string): HabitCredit | undefined {
   const habit = linkedHabit(plugin, today);
   if (!habit || habit.timeUnit) return undefined;
   const raw = db.select().from(settings).where(eq(settings.key, APP_HABIT_COUNTED_KEY)).all()[0]?.value;
@@ -77,16 +83,16 @@ export function creditHabitDone(plugin: PluginRow, recordId: string, today: stri
   else markHabitDone(habit.id, today);
   const value = JSON.stringify({ day: today, ids: [...counted, recordId] });
   db.insert(settings).values({ key: APP_HABIT_COUNTED_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
-  return habit.id;
+  return { habitId: habit.id, day: today };
 }
 
 /** What follows the commit, as after a mark by hand. Never inside a transaction. */
-export function finishHabitCredit(habitId: string | undefined): void {
-  if (!habitId) return;
+export function finishHabitCredit(credit: HabitCredit | undefined): void {
+  if (!credit) return;
   try {
-    recordCompletionIfFinished(habitId);
+    recordCompletionIfFinished(credit.habitId, credit.day);
     // A clock running on it works out its goal moment from the new count.
-    rebaseHabitClock(habitId);
+    rebaseHabitClock(credit.habitId);
   } catch (e) {
     console.warn('Could not finish up after counting toward the habit', e);
   }

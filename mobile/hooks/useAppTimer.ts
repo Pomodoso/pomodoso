@@ -7,7 +7,7 @@ import { Alert } from 'react-native';
 import type { PluginTimer } from '@/components/apps/TimerButton';
 import { db } from '@/db/client';
 import { pluginRecord, settings } from '@/db/schema';
-import { atomically, creditHabitTime, finishHabitCredit } from '@/utils/appHabit';
+import { atomically, creditHabitTime, finishHabitCredit, type HabitCredit } from '@/utils/appHabit';
 import { deviceTimeZone, livePlugin, writeRecordUpdate, type PluginClock } from '@/utils/plugins';
 import { recordFromColumns } from '@/utils/pluginStore';
 
@@ -38,7 +38,7 @@ export function forgetAppClock(): void {
 function stopAppClock(clock: PluginClock): void {
   const state = readState();
   if (!state) return;
-  const credits: (string | undefined)[] = [];
+  const credits: (HabitCredit | undefined)[] = [];
   db.transaction(() => {
     const stored = db.select().from(pluginRecord).where(eq(pluginRecord.id, state.recordId)).all()[0];
     const record = stored && !stored.deletedAt ? recordFromColumns(stored) : undefined;

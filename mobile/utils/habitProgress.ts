@@ -67,12 +67,12 @@ export function markHabitDone(habitId: string, day: string): void {
  *
  * Reads the habit back out of SQLite rather than trusting `merged`: the
  * toggle that triggered this hasn't reached the live query yet, and that is
- * the very day that decides completion.
+ * the very day that decides completion. `day` is the one just written: a clock
+ * stopped later credits the day it started, and the run is read as of it.
  */
-export function recordCompletionIfFinished(id: string): void {
+export function recordCompletionIfFinished(id: string, day = todayStr()): void {
   const row = db.select().from(habits).where(eq(habits.id, id)).all()[0];
   if (!row?.challengeLengthDays || row.challengeCompletedAt) return;
-  const day = todayStr();
   const state: ChallengeState = {
     lengthDays: row.challengeLengthDays,
     startedAt: row.challengeStartedAt ?? day,

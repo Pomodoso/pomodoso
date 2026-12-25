@@ -17,7 +17,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import { plugin as pluginTable, pluginRecord } from '@/db/schema';
-import { atomically, creditHabitDone, finishHabitCredit } from '@/utils/appHabit';
+import { atomically, creditHabitDone, finishHabitCredit, type HabitCredit } from '@/utils/appHabit';
 import { uid } from '@/utils/id';
 import { pluginFromColumns, putPlugins, putRecords, recordFromColumns } from '@/utils/pluginStore';
 import { triggerSync } from '@/utils/sync';
@@ -183,7 +183,7 @@ function withRules(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow 
  * counts it toward the connected habit: both together, though a habit that
  * can't be written never costs the record. Returns the habit credited.
  */
-function storeRecord(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow | undefined, row: PluginRecordRow): string | undefined {
+function storeRecord(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow | undefined, row: PluginRecordRow): HabitCredit | undefined {
   return atomically(() => {
     putRecords([row]);
     if (plugin.manifest.habit?.done?.collection !== row.collection) return undefined;
@@ -257,7 +257,7 @@ export function updateRecord(plugin: PluginRow, id: string, data: Record<string,
  * updateRecord's writes, for a caller with its own transaction: it passes the
  * result to finishHabitCredit once that commits.
  */
-export function writeRecordUpdate(plugin: PluginRow, id: string, data: Record<string, unknown>, clock: PluginClock, opts: { occurredAt?: string } = {}): string | undefined {
+export function writeRecordUpdate(plugin: PluginRow, id: string, data: Record<string, unknown>, clock: PluginClock, opts: { occurredAt?: string } = {}): HabitCredit | undefined {
   const stored = db.select().from(pluginRecord).where(eq(pluginRecord.id, id)).all()[0];
   if (!stored || stored.deletedAt) return undefined;
   const existing = recordFromColumns(stored);
