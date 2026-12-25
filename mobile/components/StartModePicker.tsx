@@ -29,17 +29,17 @@ export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartM
             <Text style={styles.prompt}>Start with...</Text>
 
             <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('pomodoro')} accessibilityLabel="Pomodoro, 25 minute focus session">
-              <Text style={styles.optionEmoji}>🍅</Text>
+              <Text style={styles.optionEmoji} maxFontSizeMultiplier={1.2}>🍅</Text>
               <View style={styles.optionText}>
-                <Text style={styles.optionTitle}>Pomodoro</Text>
+                <Text style={styles.optionTitle} numberOfLines={1} adjustsFontSizeToFit>Pomodoro</Text>
                 <Text style={styles.optionDesc}>25 min focus session</Text>
               </View>
             </Pressable>
 
             <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('stopwatch')} accessibilityLabel="Stopwatch, open-ended, counts up">
-              <Text style={styles.optionEmoji}>⏱</Text>
+              <Text style={styles.optionEmoji} maxFontSizeMultiplier={1.2}>⏱</Text>
               <View style={styles.optionText}>
-                <Text style={styles.optionTitle}>Stopwatch</Text>
+                <Text style={styles.optionTitle} numberOfLines={1} adjustsFontSizeToFit>Stopwatch</Text>
                 <Text style={styles.optionDesc}>Open-ended, counts up</Text>
               </View>
             </Pressable>
