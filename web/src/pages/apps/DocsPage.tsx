@@ -315,7 +315,7 @@ export default function DocsPage() {
 
         <Section id="hooks" title="Hooks">
           <p style={muted}>
-            Hooks connect the app to the rest of Pomodoso: a question during the break after a pomodoro or the next morning, and lines in the daily and weekly reports. A question takes exactly one answer: <code>yes</code> (adds a record) or <code>pick</code> (sets a select on a daily record).
+            Hooks connect the app to the rest of Pomodoso: a question during the break after a pomodoro or the next morning, and lines in the daily and weekly reports. A question takes exactly one answer: <code>yes</code> (adds a record) or <code>pick</code> (sets a select on a daily record). The next day, a <code>pick</code> also catches up on the last 7 days left empty, newest first, naming each date instead of using your <code>ask</code>.
           </p>
           {HOOK_EVENTS.map((h) => (
             <Example key={h} id={`hook-${h}`} name={h} doc={HOOK_DOCS[h]} yaml={GUIDE_HOOK_EXAMPLES[h]} part={{ hooks: GUIDE_HOOK_EXAMPLES[h] }} seed={seed} />

@@ -16,7 +16,6 @@ collections:
       - { key: title, type: text }
       - { key: description, type: longtext, optional: true }
       - { key: tags, type: tags, optional: true }
-      - { key: image, type: image_url, optional: true }
       - { key: favorite, type: boolean, default: false }
 
 computed:
@@ -30,7 +29,7 @@ views:
       - type: add-button
         label: Save current tab
         adds: bookmark
-        prefill: { url: $tab.url, title: $tab.title, image: $tab.image }
+        prefill: { url: $tab.url, title: $tab.title }
       - { type: add-button, label: Add a bookmark, adds: bookmark }
       - { type: tag-filter, collection: bookmark, field: tags }
       - type: list
