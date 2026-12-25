@@ -16,6 +16,8 @@ interface ReorderableSectionProps<T> {
   title: string;
   items: T[];
   keyOf: (item: T) => string;
+  /** What the move buttons call a row. */
+  nameOf?: (item: T) => string;
   /** The new order of THIS section's ids, top to bottom. */
   onReorder: (orderedIds: string[]) => void;
   /** `startReorder` is for the row's long-press: it enters move mode with
@@ -50,7 +52,7 @@ interface ReorderableSectionProps<T> {
 export function ReorderableSection<T>({
   title,
   items,
-  keyOf,
+  keyOf, nameOf = () => `${title} item`,
   onReorder,
   renderItem,
   actions = [],
@@ -106,7 +108,7 @@ export function ReorderableSection<T>({
         <View style={styles.headerActions}>
           {!editing && headerRight}
           {canReorder && (
-            <Pressable style={[styles.toggle, editing && styles.toggleActive]} onPress={() => (editing ? stopReorder() : setEditing(true))} hitSlop={6}>
+            <Pressable accessibilityRole="button" style={[styles.toggle, editing && styles.toggleActive]} onPress={() => (editing ? stopReorder() : setEditing(true))} hitSlop={6} accessibilityLabel={editing ? `Done reordering ${title}` : `Reorder ${title}`}>
               <Ionicons
                 name={editing ? 'checkmark' : 'swap-vertical'}
                 size={12}
@@ -128,30 +130,33 @@ export function ReorderableSection<T>({
             <View style={styles.controls}>
               {actions.map(action => (
                 <Pressable
+                  accessibilityRole="button"
                   key={action.label}
                   style={[styles.ctrlBtn, action.enabled?.(item) === false && styles.ctrlBtnDisabled]}
                   onPress={() => action.onPress(item)}
                   disabled={action.enabled?.(item) === false}
-                  accessibilityLabel={action.label}
+                  accessibilityLabel={`${action.label}: ${nameOf(item)}`}
                   hitSlop={4}
                 >
                   <Ionicons name={action.icon} size={15} color={colors.accent} />
                 </Pressable>
               ))}
               <Pressable
+                accessibilityRole="button"
                 style={[styles.ctrlBtn, !canMove(index, -1) && styles.ctrlBtnDisabled]}
                 onPress={() => move(index, -1)}
                 disabled={!canMove(index, -1)}
-                accessibilityLabel={`Move ${title} item up`}
+                accessibilityLabel={`Move ${nameOf(item)} up`}
                 hitSlop={4}
               >
                 <Ionicons name="chevron-up" size={15} color={colors.textSecondary} />
               </Pressable>
               <Pressable
+                accessibilityRole="button"
                 style={[styles.ctrlBtn, !canMove(index, 1) && styles.ctrlBtnDisabled]}
                 onPress={() => move(index, 1)}
                 disabled={!canMove(index, 1)}
-                accessibilityLabel={`Move ${title} item down`}
+                accessibilityLabel={`Move ${nameOf(item)} down`}
                 hitSlop={4}
               >
                 <Ionicons name="chevron-down" size={15} color={colors.textSecondary} />

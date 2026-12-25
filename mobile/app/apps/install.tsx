@@ -1,11 +1,11 @@
-import { Ionicons } from '@expo/vector-icons';
 import { getDirectoryPage, PublicApiClient, recordInstall } from '@pomodoso/api';
 import { validatePluginData, type PluginManifest } from '@pomodoso/types/plugins';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { Button, PluginIcon, ui } from '@/components/apps/primitives';
 import { SettingsFields } from '@/components/apps/SettingsFields';
 import { colors } from '@/constants/theme';
@@ -61,9 +61,7 @@ export default function InstallScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Install app</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -136,7 +134,7 @@ function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToda
       {m.today ? (
         <View style={styles.switchRow}>
           <Text style={{ flex: 1, fontSize: 15, color: colors.text }}>Show on Today</Text>
-          <Switch value={showOnToday} onValueChange={setShowOnToday} trackColor={{ true: colors.accent, false: colors.border }} />
+          <Switch accessibilityLabel="Show on Today" value={showOnToday} onValueChange={setShowOnToday} trackColor={{ true: colors.accent, false: colors.border }} />
         </View>
       ) : null}
 

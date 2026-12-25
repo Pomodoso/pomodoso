@@ -27,10 +27,10 @@ export function BreakBanner({ variant, taskTitle, breakLabel, onPrimary, onSecon
         </Text>
       )}
       <View style={styles.actions}>
-        <Pressable style={styles.primaryBtn} onPress={onPrimary}>
+        <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={onPrimary}>
           <Text style={styles.primaryBtnText}>{isOffer ? `Start ${breakLabel}` : 'Start next pomodoro'}</Text>
         </Pressable>
-        <Pressable style={styles.secondaryBtn} onPress={onSecondary}>
+        <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={onSecondary}>
           <Text style={styles.secondaryBtnText}>{isOffer ? 'Skip' : 'Dismiss'}</Text>
         </Pressable>
       </View>

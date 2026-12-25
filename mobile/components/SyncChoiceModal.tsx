@@ -43,6 +43,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
           </Text>
 
           <Pressable
+            accessibilityRole="button"
             style={[styles.option, busy === 'merge' && styles.optionBusy]}
             onPress={() => void choose('merge')}
             disabled={busy !== null}
@@ -57,6 +58,7 @@ export function SyncChoiceModal(): React.JSX.Element | null {
           </Pressable>
 
           {pending.canReplace && <Pressable
+            accessibilityRole="button"
             style={[styles.option, busy === 'cloud' && styles.optionBusy]}
             onPress={() => void choose('cloud')}
             disabled={busy !== null}

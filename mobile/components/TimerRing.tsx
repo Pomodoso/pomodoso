@@ -7,13 +7,15 @@ interface TimerRingProps {
   size: number;
   progress: number; // 0..1
   timeLabel: string;
+  /** Read instead of the digits. */
+  timeAccessibilityLabel?: string;
   color?: string;
   children?: React.ReactNode;
 }
 
 const STROKE = 6;
 
-export function TimerRing({ size, progress, timeLabel, color = colors.accent, children }: TimerRingProps) {
+export function TimerRing({ size, progress, timeLabel, timeAccessibilityLabel, color = colors.accent, children }: TimerRingProps) {
   const radius = (size - STROKE) / 2;
   const circumference = 2 * Math.PI * radius;
 
@@ -43,7 +45,7 @@ export function TimerRing({ size, progress, timeLabel, color = colors.accent, ch
         />
       </Svg>
       <View style={[StyleSheet.absoluteFill, styles.center]}>
-        <Text style={[styles.time, { fontSize: size * 0.24 }]}>{timeLabel}</Text>
+        <Text style={[styles.time, { fontSize: size * 0.24 }]} accessibilityLabel={timeAccessibilityLabel}>{timeLabel}</Text>
         {children}
       </View>
     </View>

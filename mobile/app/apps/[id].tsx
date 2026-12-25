@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { Button, PluginIcon, ui } from '@/components/apps/primitives';
 import { PluginView, type PluginActions } from '@/components/apps/PluginView';
 import { SettingsFields } from '@/components/apps/SettingsFields';
@@ -96,7 +97,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
         icon={onRecord ? undefined : <PluginIcon icon={m.icon} name={m.name} size={26} />}
         onBack={onRecord ? () => setOpened(null) : () => router.back()}
         right={
-          <Pressable onPress={() => setSettingsOpen(true)} hitSlop={8} accessibilityLabel="App settings">
+          <Pressable accessibilityRole="button" onPress={() => setSettingsOpen(true)} hitSlop={8} accessibilityLabel="App settings">
             <Ionicons name="settings-outline" size={21} color={colors.textSecondary} />
           </Pressable>
         }
@@ -106,7 +107,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
           {tabs.map((v, i) => {
             const on = v.id === view.id;
             return (
-              <Pressable key={v.id} onPress={() => setViewId(v.id)} style={[styles.viewTab, on && styles.viewTabOn]}>
+              <Pressable key={v.id} onPress={() => setViewId(v.id)} style={[styles.viewTab, on && styles.viewTabOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
                 <Text style={[styles.viewTabText, on && styles.viewTabTextOn]}>{v.label ?? (i === 0 ? m.name : v.id)}</Text>
               </Pressable>
             );
@@ -114,7 +115,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
         </ScrollView>
       ) : null}
       {readOnly ? (
-        <Pressable style={styles.banner} onPress={() => router.push('/login')}>
+        <Pressable accessibilityRole="button" style={styles.banner} onPress={() => router.push('/login')}>
           <Text style={styles.bannerText}>Read-only. Sign in to add entries.</Text>
         </Pressable>
       ) : null}
@@ -174,7 +175,7 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
     <SafeAreaView style={styles.safe}>
       <View style={styles.sheetHeader}>
         <Text style={styles.sheetTitle}>{m.name} settings</Text>
-        <Pressable onPress={onClose} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
           <Text style={{ fontSize: 15, color: colors.accent, fontWeight: '600' }}>Done</Text>
         </Pressable>
       </View>
@@ -184,6 +185,7 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
           <View style={styles.switchRow}>
             <Text style={{ flex: 1, fontSize: 15, color: colors.text }}>Show on Today</Text>
             <Switch
+              accessibilityLabel="Show on Today"
               value={plugin.settings[SHOW_ON_TODAY_KEY] === true}
               disabled={readOnly}
               onValueChange={v => save(SHOW_ON_TODAY_KEY, v)}
@@ -205,9 +207,7 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
 function Header({ title, icon, onBack, right }: { title: string; icon?: React.ReactNode; onBack: () => void; right?: React.ReactNode }): React.JSX.Element {
   return (
     <View style={styles.header}>
-      <Pressable onPress={onBack} hitSlop={8} accessibilityLabel="Back">
-        <Ionicons name="chevron-back" size={24} color={colors.text} />
-      </Pressable>
+      <BackButton onPress={onBack} />
       {icon}
       <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
       {right ?? <View style={{ width: 21 }} />}

@@ -6,6 +6,8 @@ import { fmtHabitTime, habitTimeStep } from '@pomodoso/types';
 import { colors, fontMono } from '@/constants/theme';
 
 interface HabitControlProps {
+  /** The habit's name, for what the controls are called. */
+  name?: string;
   kind: 'boolean' | 'counter';
   done: boolean;
   count: number;
@@ -24,27 +26,28 @@ interface HabitControlProps {
 // Shared between the Habits tab and Home's Today strip — both need the exact
 // same boolean-check / counter-stepper interaction, matching how the
 // extension's Today view and Habits tab both reuse the same habit row shape.
-export function HabitControl({ kind, done, count, goal, timeUnit = false, unitAmount, onToggle, onIncrement, disabled = false, clock }: HabitControlProps) {
+export function HabitControl({ name = 'habit', kind, done, count, goal, timeUnit = false, unitAmount, onToggle, onIncrement, disabled = false, clock }: HabitControlProps) {
   if (kind === 'counter') {
     const step = timeUnit ? habitTimeStep(unitAmount) : 1;
     return (
       <View style={[styles.counter, disabled && styles.disabled]}>
-        <Pressable style={styles.counterBtn} onPress={() => onIncrement(-step)} hitSlop={6} disabled={disabled}>
+        <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(-step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Decrease ${name}`}>
           <Text style={styles.counterBtnText}>−</Text>
         </Pressable>
-        <Text style={styles.counterValue}>
+        <Text style={styles.counterValue} accessibilityLabel={`${name}: ${timeUnit ? fmtHabitTime(count) : count} of ${timeUnit ? fmtHabitTime(goal ?? 0) : goal}`}>
           {timeUnit ? `${fmtHabitTime(count)}/${fmtHabitTime(goal ?? 0)}` : `${count}/${goal}`}
         </Text>
-        <Pressable style={styles.counterBtn} onPress={() => onIncrement(step)} hitSlop={6} disabled={disabled}>
+        <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Increase ${name}`}>
           <Text style={styles.counterBtnText}>+</Text>
         </Pressable>
         {clock && (
           <Pressable
+            accessibilityRole="button"
             style={[styles.counterBtn, clock.running && styles.clockOn]}
             onPress={clock.onPress}
             hitSlop={6}
             disabled={disabled}
-            accessibilityLabel={clock.running ? 'Stop the clock' : 'Start the clock'}
+            accessibilityLabel={`${clock.running ? 'Stop' : 'Start'} the clock for ${name}`}
           >
             <Ionicons name={clock.running ? 'pause' : 'play'} size={13} color={clock.running ? colors.surface : colors.textSecondary} />
           </Pressable>
@@ -59,6 +62,8 @@ export function HabitControl({ kind, done, count, goal, timeUnit = false, unitAm
       onPress={onToggle}
       hitSlop={8}
       disabled={disabled}
+      accessibilityRole="checkbox"
+      accessibilityLabel={`Mark ${name} done`}
       accessibilityState={{ disabled, checked: done }}
     >
       {done && <Ionicons name="checkmark" size={15} color={colors.surface} />}

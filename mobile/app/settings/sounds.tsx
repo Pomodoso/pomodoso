@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { colors } from '@/constants/theme';
 import { useSettings } from '@/hooks/useSettings';
 import { playSound } from '@/utils/sounds';
@@ -26,9 +27,7 @@ export default function SoundsSettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Sounds</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -40,6 +39,7 @@ export default function SoundsSettingsScreen(): React.JSX.Element {
             <Text style={styles.hint}>Play audio cues for timer events.</Text>
           </View>
           <Switch
+            accessibilityLabel="Sounds enabled"
             value={settings.soundSettings.enabled}
             onValueChange={v => update('soundSettings', { ...settings.soundSettings, enabled: v })}
             trackColor={{ true: colors.accent }}
@@ -51,10 +51,13 @@ export default function SoundsSettingsScreen(): React.JSX.Element {
           <View style={styles.pillRow}>
             {VOLUME_PRESETS.map(v => (
               <Pressable
+                accessibilityRole="button"
                 key={v}
                 style={[styles.pill, settings.soundSettings.volume === v && styles.pillActive]}
                 disabled={!settings.soundSettings.enabled}
                 onPress={() => update('soundSettings', { ...settings.soundSettings, volume: v })}
+                accessibilityLabel={`Volume ${Math.round(v * 100)}%`}
+                accessibilityState={{ selected: settings.soundSettings.volume === v, disabled: !settings.soundSettings.enabled }}
               >
                 <Text style={[styles.pillText, settings.soundSettings.volume === v && styles.pillTextActive]}>{Math.round(v * 100)}%</Text>
               </Pressable>
@@ -71,13 +74,16 @@ export default function SoundsSettingsScreen(): React.JSX.Element {
                 <Text style={styles.hint}>{description}</Text>
               </View>
               <Pressable
+                accessibilityRole="button"
                 style={styles.previewBtn}
+                accessibilityLabel={`Play the ${label} sound`}
                 disabled={!settings.soundSettings.enabled}
                 onPress={() => playSound(event, { ...settings.soundSettings, enabled: true, events: { ...settings.soundSettings.events, [key]: true } })}
               >
                 <Ionicons name="play" size={12} color={colors.textSecondary} />
               </Pressable>
               <Switch
+                accessibilityLabel={label}
                 value={settings.soundSettings.events[key]}
                 disabled={!settings.soundSettings.enabled}
                 onValueChange={v =>

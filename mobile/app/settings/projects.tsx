@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { projectArchived, projectArchiveEndDate } from '@pomodoso/types';
 
+import { BackButton } from '@/components/BackButton';
 import { PROJECT_PALETTE } from '@/constants/projectPalette';
 import { colors } from '@/constants/theme';
 import type { ProjectRow } from '@/db/schema';
@@ -63,25 +64,27 @@ export default function ProjectsSettingsScreen(): React.JSX.Element {
         {confirmDeleteId === p.id ? (
           <View style={styles.rowGap}>
             <Text style={styles.confirmLabel}>Delete?</Text>
-            <Pressable style={styles.confirmYes} onPress={() => { removeProject(p.id); setConfirmDeleteId(null); }}>
+            <Pressable accessibilityRole="button" style={styles.confirmYes} onPress={() => { removeProject(p.id); setConfirmDeleteId(null); }} accessibilityLabel={`Yes, delete ${p.name}`}>
               <Text style={styles.confirmYesText}>Yes</Text>
             </Pressable>
-            <Pressable style={styles.confirmNo} onPress={() => setConfirmDeleteId(null)}>
+            <Pressable accessibilityRole="button" style={styles.confirmNo} onPress={() => setConfirmDeleteId(null)} accessibilityLabel={`No, keep ${p.name}`}>
               <Text style={styles.confirmNoText}>No</Text>
             </Pressable>
           </View>
         ) : (
           <View style={styles.rowGap}>
-            <Pressable style={styles.iconBtn} onPress={() => { setEditingId(p.id); setConfirmDeleteId(null); }} hitSlop={6}>
+            <Pressable accessibilityRole="button" style={styles.iconBtn} onPress={() => { setEditingId(p.id); setConfirmDeleteId(null); }} hitSlop={6} accessibilityLabel={`Edit ${p.name}`}>
               <Ionicons name="pencil" size={14} color={colors.textTertiary} />
             </Pressable>
             <Pressable
+              accessibilityRole="button"
               style={styles.pill}
               onPress={() => updateProject(p.id, { endDate: isArchived ? null : projectArchiveEndDate(today) })}
+              accessibilityLabel={`${isArchived ? 'Unarchive' : 'Archive'} ${p.name}`}
             >
               <Text style={styles.pillText}>{isArchived ? 'Unarchive' : 'Archive'}</Text>
             </Pressable>
-            <Pressable style={styles.iconBtn} onPress={() => setConfirmDeleteId(p.id)} hitSlop={6}>
+            <Pressable accessibilityRole="button" style={styles.iconBtn} onPress={() => setConfirmDeleteId(p.id)} hitSlop={6} accessibilityLabel={`Delete ${p.name}`}>
               <Ionicons name="trash-outline" size={14} color={colors.textTertiary} />
             </Pressable>
           </View>
@@ -93,9 +96,7 @@ export default function ProjectsSettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Projects</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -118,7 +119,7 @@ export default function ProjectsSettingsScreen(): React.JSX.Element {
             onCancel={() => setAdding(false)}
           />
         ) : (
-          <Pressable style={styles.newBtn} onPress={() => { setAdding(true); setEditingId(null); }}>
+          <Pressable accessibilityRole="button" style={styles.newBtn} onPress={() => { setAdding(true); setEditingId(null); }}>
             <Ionicons name="add" size={16} color={colors.accent} />
             <Text style={styles.newBtnText}>New project</Text>
           </Pressable>
@@ -126,7 +127,7 @@ export default function ProjectsSettingsScreen(): React.JSX.Element {
 
         {archived.length > 0 && (
           <View style={{ marginTop: 20 }}>
-            <Pressable style={styles.sectionBtn} onPress={() => setShowArchived(v => !v)}>
+            <Pressable accessibilityRole="button" style={styles.sectionBtn} onPress={() => setShowArchived(v => !v)} accessibilityLabel={`Archived (${archived.length})`} accessibilityState={{ expanded: showArchived }}>
               <Ionicons name={showArchived ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
               <Text style={styles.sectionLabel}>Archived ({archived.length})</Text>
             </Pressable>
@@ -173,18 +174,19 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
         value={name}
         onChangeText={setName}
         autoFocus
+        accessibilityLabel="Project name"
         placeholder="Project name"
         placeholderTextColor={colors.textTertiary}
       />
       <View style={styles.swatchRow}>
-        {PROJECT_PALETTE.map(c => (
-          <Pressable key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} />
+        {PROJECT_PALETTE.map((c, i) => (
+          <Pressable accessibilityRole="button" key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} accessibilityLabel={`Color ${i + 1} of ${PROJECT_PALETTE.length}`} accessibilityState={{ selected: color === c }} />
         ))}
       </View>
       {workspaces && (
         <View style={styles.wsRow}>
           {workspaces.map(w => (
-            <Pressable key={w.id} style={[styles.wsChip, wsId === w.id && styles.wsChipActive]} onPress={() => setWsId(w.id)}>
+            <Pressable accessibilityRole="button" key={w.id} style={[styles.wsChip, wsId === w.id && styles.wsChipActive]} onPress={() => setWsId(w.id)} accessibilityLabel={w.name} accessibilityState={{ selected: wsId === w.id }}>
               <View style={[styles.wsDot, { backgroundColor: w.color }]} />
               <Text style={[styles.wsChipText, wsId === w.id && styles.wsChipTextActive]}>{w.name}</Text>
             </Pressable>
@@ -196,6 +198,7 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
         style={[styles.input, !dateValid && styles.inputError]}
         value={endDate}
         onChangeText={setEndDate}
+        accessibilityLabel="End date"
         placeholder="YYYY-MM-DD"
         placeholderTextColor={colors.textTertiary}
         autoCapitalize="none"
@@ -205,13 +208,14 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
       />
       <View style={styles.rowGap}>
         <Pressable
+          accessibilityRole="button"
           style={[styles.actionBtn, { flex: 1 }, !canSave && { opacity: 0.5 }]}
           disabled={!canSave}
           onPress={() => onSave({ name: name.trim(), color, endDate: trimmedDate || null, ...(wsId ? { workspaceId: wsId } : {}) })}
         >
           <Text style={styles.actionBtnText}>Save</Text>
         </Pressable>
-        <Pressable style={styles.actionBtnOutline} onPress={onCancel}>
+        <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={onCancel}>
           <Text style={styles.actionBtnOutlineText}>Cancel</Text>
         </Pressable>
       </View>

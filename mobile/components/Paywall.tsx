@@ -126,7 +126,7 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
         <View style={styles.sheet}>
           <View style={styles.header}>
             <Text style={styles.title}>Pomodoso Pro</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.textTertiary} />
             </Pressable>
           </View>
@@ -150,10 +150,12 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
             ) : (
               products.map(product => (
                 <Pressable
+                  accessibilityRole="button"
                   key={product.id}
                   style={[styles.plan, busy === product.id && styles.planBusy]}
                   onPress={() => void handleBuy(product)}
                   disabled={busy !== null}
+                  accessibilityLabel={`${product.title}, ${product.price} ${periodLabel(product)}`}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.planTitle}>{product.title}</Text>
@@ -173,7 +175,7 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
               anything without a restore path is rejected. It also covers the
               real cases — a reinstall, a new device, or a purchase whose
               delivery never landed. */}
-          <Pressable style={styles.restore} onPress={() => void handleRestore()} disabled={busy !== null}>
+          <Pressable accessibilityRole="button" style={styles.restore} onPress={() => void handleRestore()} disabled={busy !== null}>
             <Text style={styles.restoreText}>
               {busy === 'restore' ? 'Restoring…' : 'Restore purchases'}
             </Text>
@@ -189,11 +191,11 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
               website. Title, length and price are already above; these were the
               missing half, and their absence is a documented rejection reason. */}
           <View style={styles.legalLinks}>
-            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/terms')} hitSlop={8}>
+            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/terms')} hitSlop={8} accessibilityRole="link">
               <Text style={styles.legalLink}>Terms of Use</Text>
             </Pressable>
             <Text style={styles.legalSeparator}>·</Text>
-            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/privacy')} hitSlop={8}>
+            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/privacy')} hitSlop={8} accessibilityRole="link">
               <Text style={styles.legalLink}>Privacy Policy</Text>
             </Pressable>
           </View>

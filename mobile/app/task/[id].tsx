@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { LinksEditor } from '@/components/LinksEditor';
 import { NotesEditor } from '@/components/NotesEditor';
 import { ProjectPicker } from '@/components/ProjectPicker';
@@ -30,7 +31,7 @@ function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: 
 
   if (!saved && !draft && !adding) {
     return (
-      <Pressable style={styles.addFieldBtn} onPress={() => setAdding(true)}>
+      <Pressable accessibilityRole="button" style={styles.addFieldBtn} onPress={() => setAdding(true)} accessibilityLabel="Add ticket ID">
         <Ionicons name="add" size={14} color={colors.textTertiary} />
         <Text style={styles.addFieldBtnText}>Add ticket ID</Text>
       </Pressable>
@@ -39,6 +40,7 @@ function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: 
   return (
     <TextInput
       style={styles.ticketInput}
+      accessibilityLabel="Ticket ID"
       value={draft?.text ?? saved}
       onChangeText={text => setDraft({ original: draft?.original ?? saved, text })}
       onBlur={() => {
@@ -97,9 +99,7 @@ export default function TaskDetailScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Ionicons name="chevron-back" size={24} color={colors.text} />
-          </Pressable>
+          <BackButton />
         </View>
         <Text style={styles.notFound}>Task not found.</Text>
       </SafeAreaView>
@@ -210,17 +210,15 @@ export default function TaskDetailScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Task</Text>
-        <Pressable onPress={handleDelete} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={handleDelete} hitSlop={8} accessibilityLabel="Delete task">
           <Ionicons name="trash-outline" size={20} color={colors.accent} />
         </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <TextInput style={styles.titleInput} value={title} onChangeText={setTitle} onBlur={handleTitleBlur} multiline />
+        <TextInput accessibilityLabel="Title" style={styles.titleInput} value={title} onChangeText={setTitle} onBlur={handleTitleBlur} multiline />
 
         <TaskTicketIdEditor
           key={task.id}
@@ -231,7 +229,7 @@ export default function TaskDetailScreen() {
         {showDescription ? (
           <DescriptionEditor value={description} onChange={setDescription} onCommit={commitDescription} />
         ) : (
-          <Pressable style={styles.addFieldBtn} onPress={() => setShowDescription(true)}>
+          <Pressable accessibilityRole="button" style={styles.addFieldBtn} onPress={() => setShowDescription(true)} accessibilityLabel="Add description">
             <Ionicons name="add" size={14} color={colors.textTertiary} />
             <Text style={styles.addFieldBtnText}>Add description</Text>
           </Pressable>
@@ -239,7 +237,7 @@ export default function TaskDetailScreen() {
 
         {(!task.recurrenceRule || pending) && <>
         <Text style={styles.sectionLabel}>{pending ? `Status · ${occurrence}` : 'Status'}</Text>
-        <Pressable style={styles.row} onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, occurrence)}>
+        <Pressable accessibilityRole="button" style={styles.row} onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, occurrence)} accessibilityLabel={`Change status, ${resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label}`}>
           <View style={[styles.dot, { backgroundColor: STATUS_DOT_COLOR[task.status] }]} />
           <Text style={styles.rowText}>{resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
@@ -256,9 +254,12 @@ export default function TaskDetailScreen() {
             <View style={styles.wsRow}>
               {workspaces.map(w => (
                 <Pressable
+                  accessibilityRole="button"
                   key={w.id}
                   style={[styles.wsChip, w.id === task.workspaceId && styles.wsChipActive]}
                   onPress={() => { if (w.id !== task.workspaceId) updateTask(task.id, { workspaceId: w.id }); }}
+                  accessibilityLabel={`Move to workspace ${w.name}`}
+                  accessibilityState={{ selected: w.id === task.workspaceId }}
                 >
                   <View style={[styles.dot, { backgroundColor: w.color }]} />
                   <Text style={[styles.wsChipText, w.id === task.workspaceId && styles.wsChipTextActive]}>{w.name}</Text>
@@ -269,7 +270,7 @@ export default function TaskDetailScreen() {
         )}
 
         <Text style={styles.sectionLabel}>Project</Text>
-        <Pressable style={styles.row} onPress={() => requestProject(task.projectId)}>
+        <Pressable accessibilityRole="button" style={styles.row} onPress={() => requestProject(task.projectId)} accessibilityLabel={`Change project, ${project?.name ?? 'No project'}`}>
           {project ? (
             <>
               <View style={[styles.dot, { backgroundColor: project.color }]} />
@@ -287,6 +288,9 @@ export default function TaskDetailScreen() {
           style={[styles.row, (priorityLimitReached || priorityRowDisabled) && styles.rowDisabled]}
           onPress={handleTogglePriority}
           disabled={priorityRowDisabled}
+          accessibilityRole="checkbox"
+          accessibilityLabel={priorityRowDisabled ? 'Priority: completed tasks can’t be added' : priorityLimitReached ? `Priority: limit reached (${settings.maxPriorities})` : "Today's priority"}
+          accessibilityState={{ checked: task.isPriority, disabled: priorityRowDisabled }}
         >
           <Ionicons
             name={task.isPriority ? 'star' : 'star-outline'}
@@ -309,6 +313,9 @@ export default function TaskDetailScreen() {
           style={[styles.row, todayRowDisabled && styles.rowDisabled]}
           onPress={handleToggleToday}
           disabled={todayRowDisabled}
+          accessibilityRole="checkbox"
+          accessibilityLabel={todayRowDisabled ? 'Today: completed tasks can’t be added' : "In today's tasks"}
+          accessibilityState={{ checked: task.isToday, disabled: todayRowDisabled }}
         >
           <Ionicons
             name={task.isToday ? 'today' : 'today-outline'}
@@ -325,6 +332,9 @@ export default function TaskDetailScreen() {
           style={[styles.row, weekRowDisabled && styles.rowDisabled]}
           onPress={() => toggleThisWeek(task.id)}
           disabled={weekRowDisabled}
+          accessibilityRole="checkbox"
+          accessibilityLabel={weekRowDisabled ? 'This week: completed tasks can’t be added' : 'In this week'}
+          accessibilityState={{ checked: inThisWeek, disabled: weekRowDisabled }}
         >
           <Ionicons
             name={inThisWeek ? 'calendar' : 'calendar-outline'}
@@ -347,7 +357,7 @@ export default function TaskDetailScreen() {
         )}
 
         <Text style={styles.sectionLabel}>Recurrence</Text>
-        <Pressable style={styles.row} onPress={() => setRecurrenceModalVisible(true)}>
+        <Pressable accessibilityRole="button" style={styles.row} onPress={() => setRecurrenceModalVisible(true)} accessibilityLabel={`Edit recurrence, ${task.recurrenceRule ? formatRecurrenceLabel(task.recurrenceRule) : 'Not recurring'}`}>
           <Ionicons name="repeat" size={18} color={task.recurrenceRule ? colors.info : colors.textTertiary} />
           {task.recurrenceRule ? (
             <Text style={styles.rowText}>{formatRecurrenceLabel(task.recurrenceRule)}</Text>
@@ -372,6 +382,7 @@ export default function TaskDetailScreen() {
           <View style={styles.addTimeForm}>
             <TextInput
               style={styles.addTimeInput}
+              accessibilityLabel="Hours"
               value={addHours}
               onChangeText={setAddHours}
               keyboardType="number-pad"
@@ -381,6 +392,7 @@ export default function TaskDetailScreen() {
             <Text style={styles.addTimeUnit}>h</Text>
             <TextInput
               style={styles.addTimeInput}
+              accessibilityLabel="Minutes"
               value={addMinutes}
               onChangeText={setAddMinutes}
               keyboardType="number-pad"
@@ -389,10 +401,11 @@ export default function TaskDetailScreen() {
             />
             <Text style={styles.addTimeUnit}>m</Text>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={handleAddTime}>
+            <Pressable accessibilityRole="button" onPress={handleAddTime} accessibilityLabel="Add time entry">
               <Text style={styles.addFormBtnAccent}>Add</Text>
             </Pressable>
             <Pressable
+              accessibilityRole="button"
               onPress={() => {
                 setAddTimeVisible(false);
                 setAddHours('');
@@ -403,7 +416,7 @@ export default function TaskDetailScreen() {
             </Pressable>
           </View>
         ) : (
-          <Pressable style={styles.addFieldBtn} onPress={() => setAddTimeVisible(true)}>
+          <Pressable accessibilityRole="button" style={styles.addFieldBtn} onPress={() => setAddTimeVisible(true)} accessibilityLabel="Add time">
             <Ionicons name="add" size={14} color={colors.textTertiary} />
             <Text style={styles.addFieldBtnText}>Add time</Text>
           </Pressable>
@@ -418,7 +431,7 @@ export default function TaskDetailScreen() {
             <Text style={styles.sessionDuration}>{formatMinutes(Math.round(secondsBetween(creditedStart(s), s.endedAt!) / 60))}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Delete time entry"
+              accessibilityLabel={`Delete time entry, ${formatMinutes(Math.round(secondsBetween(creditedStart(s), s.endedAt!) / 60))} on ${new Date(s.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
               hitSlop={8}
               style={styles.sessionDelete}
               onPress={() => Alert.alert('Delete time entry?', 'This removes the logged time from this task.', [

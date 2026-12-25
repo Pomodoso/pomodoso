@@ -57,7 +57,7 @@ interface NavRowProps {
 
 function NavRow({ icon, title, description, onPress, isLast }: NavRowProps): React.JSX.Element {
   return (
-    <Pressable style={[styles.navRow, isLast && styles.navRowLast]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={[styles.navRow, isLast && styles.navRowLast]} onPress={onPress} accessibilityLabel={`${title}, ${description}`}>
       <View style={styles.navIcon}>
         <Ionicons name={icon} size={17} color={colors.textSecondary} />
       </View>
@@ -123,6 +123,8 @@ export default function SettingsScreen(): React.JSX.Element {
           <Pressable
             style={[styles.navRow, styles.navRowLast]}
             onPress={notificationsGranted === false ? () => void Linking.openSettings() : undefined}
+            accessibilityRole={notificationsGranted === false ? 'button' : 'text'}
+            accessibilityLabel={`Pomodoro alerts, ${notificationsGranted === null ? 'checking' : notificationsGranted ? 'notifications enabled' : 'blocked, opens system settings'}`}
           >
             <View style={styles.navIcon}>
               <Ionicons

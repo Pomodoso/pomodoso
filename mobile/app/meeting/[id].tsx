@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { DescriptionEditor } from '@/components/DescriptionEditor';
 import { FormattedText } from '@/components/FormattedText';
 import { ProjectPicker } from '@/components/ProjectPicker';
@@ -118,6 +119,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
         ) : (
           <TextInput
             style={styles.titleInput}
+            accessibilityLabel="Meeting title"
             value={title}
             onChangeText={setTitle}
             onBlur={commitTitle}
@@ -127,7 +129,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
         )}
 
         {!m.past && (
-          <Pressable style={styles.startBtn} onPress={start}>
+          <Pressable accessibilityRole="button" style={styles.startBtn} onPress={start} accessibilityLabel="Start meeting">
             <Text style={styles.startText}>▶ Start meeting</Text>
           </Pressable>
         )}
@@ -153,9 +155,12 @@ export default function MeetingDetailScreen(): React.JSX.Element {
         <View style={styles.modes}>
           {TRACK_MODES.map(o => (
             <Pressable
+              accessibilityRole="button"
               key={o.value}
               style={[styles.mode, m.trackMode === o.value && styles.modeOn]}
               onPress={() => updateMeeting(m.id, { trackMode: o.value })}
+              accessibilityLabel={`Show in Today: ${o.label}`}
+              accessibilityState={{ selected: m.trackMode === o.value }}
             >
               <Text style={[styles.modeText, m.trackMode === o.value && styles.modeTextOn]}>{o.label}</Text>
             </Pressable>
@@ -163,7 +168,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
         </View>
 
         <Text style={styles.label}>Project</Text>
-        <Pressable style={styles.row} onPress={() => requestProject(m.projectId)}>
+        <Pressable accessibilityRole="button" style={styles.row} onPress={() => requestProject(m.projectId)} accessibilityLabel={`Change project, ${project?.name ?? 'No project'}`}>
           {project ? (
             <>
               <View style={[styles.projectDot, { backgroundColor: project.color }]} />
@@ -185,11 +190,11 @@ export default function MeetingDetailScreen(): React.JSX.Element {
 
         <Text style={styles.label}>Time logged</Text>
         <View style={styles.logRow}>
-          <TextInput style={styles.numInput} value={logH} onChangeText={setLogH} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.textTertiary} />
+          <TextInput style={styles.numInput} accessibilityLabel="Hours logged" value={logH} onChangeText={setLogH} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.textTertiary} />
           <Text style={styles.unit}>h</Text>
-          <TextInput style={styles.numInput} value={logM} onChangeText={setLogM} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.textTertiary} />
+          <TextInput style={styles.numInput} accessibilityLabel="Minutes logged" value={logM} onChangeText={setLogM} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.textTertiary} />
           <Text style={styles.unit}>m</Text>
-          <Pressable style={styles.logBtn} onPress={logTime}>
+          <Pressable accessibilityRole="button" style={styles.logBtn} onPress={logTime} accessibilityLabel={m.logged ? 'Update logged time' : 'Log time'}>
             <Text style={styles.logBtnText}>{m.logged ? 'Update' : 'Log'}</Text>
           </Pressable>
         </View>
@@ -223,9 +228,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
 function Header({ onBack, meta }: { onBack: () => void; meta: string }): React.JSX.Element {
   return (
     <View style={styles.header}>
-      <Pressable onPress={onBack} hitSlop={8} accessibilityLabel="Back">
-        <Ionicons name="chevron-back" size={24} color={colors.text} />
-      </Pressable>
+      <BackButton onPress={onBack} />
       <Text style={styles.headerTitle}>Meeting</Text>
       <Text style={styles.headerMeta}>{meta}</Text>
     </View>

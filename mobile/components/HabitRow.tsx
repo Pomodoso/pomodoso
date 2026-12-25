@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { daysSummary } from '@/constants/habitDays';
+import { DAY_NAMES, daysSummary } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
 
 import { HabitClockBar } from './HabitClockBar';
@@ -66,7 +66,7 @@ export function HabitRow({
         <View style={[styles.icon, !done && styles.iconPending]}>
           <Ionicons name={icon} size={19} color={done ? colors.success : colors.textTertiary} />
         </View>
-        <Pressable style={styles.nameBlock} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
+        <Pressable accessibilityRole="button" style={styles.nameBlock} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
           <Text style={styles.name}>{name}</Text>
           {paused ? (
             <Text style={styles.paused}>⚠ Challenge paused</Text>
@@ -79,6 +79,7 @@ export function HabitRow({
         </Pressable>
         {!readOnly && (
           <HabitControl
+            name={name}
             kind={kind}
             done={done}
             count={count}
@@ -93,7 +94,7 @@ export function HabitRow({
         )}
       </View>
       {clock?.running && !readOnly && <HabitClockBar total={count} goal={goal ?? 0} onStop={clock.onPress} />}
-      <View style={styles.week}>
+      <View style={styles.week} accessible accessibilityLabel={weekSummary(name, weekFilled)}>
         {weekFilled.map((filled, i) => (
           <View
             key={i}
@@ -107,6 +108,12 @@ export function HabitRow({
       </View>
     </View>
   );
+}
+
+/** What the seven squares show by colour alone. */
+function weekSummary(name: string, filled: boolean[]): string {
+  const done = DAY_NAMES.filter((_, i) => filled[i]);
+  return `${name}, this week: ${done.length > 0 ? `done ${done.join(', ')}` : 'nothing done'}`;
 }
 
 const styles = StyleSheet.create({

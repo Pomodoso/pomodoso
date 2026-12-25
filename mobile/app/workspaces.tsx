@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { ProUpsell } from '@/components/ProUpsell';
 import { colors } from '@/constants/theme';
 import { WORKSPACE_PALETTE } from '@/constants/workspacePalette';
@@ -53,9 +54,7 @@ export default function WorkspacesScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Workspaces</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -67,7 +66,7 @@ export default function WorkspacesScreen() {
             above the workspaces, not among them, because it isn't one — it's
             the absence of a filter. */}
         {workspaces.length > 1 && (
-          <Pressable style={styles.card} onPress={() => setActiveWorkspace(ALL_SENTINEL)}>
+          <Pressable accessibilityRole="button" style={styles.card} onPress={() => setActiveWorkspace(ALL_SENTINEL)} accessibilityLabel="All workspaces" accessibilityState={{ selected: isAll }}>
             <View style={styles.wsMain}>
               <View style={[styles.dot, styles.allDot]}>
                 <Ionicons name="albums-outline" size={15} color={colors.textSecondary} />
@@ -86,26 +85,27 @@ export default function WorkspacesScreen() {
                 value={editName}
                 onChangeText={setEditName}
                 autoFocus
+                accessibilityLabel="Workspace name"
                 placeholder="Workspace name"
                 placeholderTextColor={colors.textTertiary}
               />
               <View style={styles.swatchRow}>
-                {WORKSPACE_PALETTE.map(c => (
-                  <Pressable key={c} style={[styles.swatch, { backgroundColor: c }, editColor === c && styles.swatchSelected]} onPress={() => setEditColor(c)} />
+                {WORKSPACE_PALETTE.map((c, i) => (
+                  <Pressable accessibilityRole="button" key={c} style={[styles.swatch, { backgroundColor: c }, editColor === c && styles.swatchSelected]} onPress={() => setEditColor(c)} accessibilityLabel={`Color ${i + 1} of ${WORKSPACE_PALETTE.length}`} accessibilityState={{ selected: editColor === c }} />
                 ))}
               </View>
               <View style={styles.rowGap}>
-                <Pressable style={[styles.actionBtn, { flex: 1 }]} onPress={saveEdit}>
+                <Pressable accessibilityRole="button" style={[styles.actionBtn, { flex: 1 }]} onPress={saveEdit}>
                   <Text style={styles.actionBtnText}>Save</Text>
                 </Pressable>
-                <Pressable style={styles.actionBtnOutline} onPress={() => setEditingId(null)}>
+                <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={() => setEditingId(null)}>
                   <Text style={styles.actionBtnOutlineText}>Cancel</Text>
                 </Pressable>
               </View>
             </View>
           ) : (
             <View key={ws.id} style={styles.card}>
-              <Pressable style={styles.wsMain} onPress={() => setActiveWorkspace(ws.id)} disabled={!isAll && ws.id === workspaceId}>
+              <Pressable accessibilityRole="button" style={styles.wsMain} onPress={() => setActiveWorkspace(ws.id)} disabled={!isAll && ws.id === workspaceId} accessibilityLabel={ws.name} accessibilityState={{ selected: !isAll && ws.id === workspaceId }}>
                 <View style={[styles.dot, { backgroundColor: ws.color }]}>
                   <Text style={styles.dotText}>{ws.name[0]?.toUpperCase()}</Text>
                 </View>
@@ -115,23 +115,25 @@ export default function WorkspacesScreen() {
               {confirmDeleteId === ws.id ? (
                 <View style={styles.rowGap}>
                   <Text style={styles.confirmLabel}>Delete?</Text>
-                  <Pressable style={styles.confirmYes} onPress={() => { removeWorkspace(ws.id); setConfirmDeleteId(null); }}>
+                  <Pressable accessibilityRole="button" style={styles.confirmYes} onPress={() => { removeWorkspace(ws.id); setConfirmDeleteId(null); }} accessibilityLabel={`Yes, delete ${ws.name}`}>
                     <Text style={styles.confirmYesText}>Yes</Text>
                   </Pressable>
-                  <Pressable style={styles.confirmNo} onPress={() => setConfirmDeleteId(null)}>
+                  <Pressable accessibilityRole="button" style={styles.confirmNo} onPress={() => setConfirmDeleteId(null)} accessibilityLabel={`No, keep ${ws.name}`}>
                     <Text style={styles.confirmNoText}>No</Text>
                   </Pressable>
                 </View>
               ) : (
                 <View style={styles.rowGap}>
-                  <Pressable style={styles.iconBtn} onPress={() => startEdit(ws)} hitSlop={6}>
+                  <Pressable accessibilityRole="button" style={styles.iconBtn} onPress={() => startEdit(ws)} hitSlop={6} accessibilityLabel={`Edit ${ws.name}`}>
                     <Ionicons name="pencil" size={14} color={colors.textTertiary} />
                   </Pressable>
                   <Pressable
+                    accessibilityRole="button"
                     style={styles.iconBtn}
                     onPress={() => setConfirmDeleteId(ws.id)}
                     disabled={workspaces.length <= 1}
                     hitSlop={6}
+                    accessibilityLabel={`Delete ${ws.name}`}
                   >
                     <Ionicons name="trash-outline" size={14} color={workspaces.length <= 1 ? colors.border : colors.textTertiary} />
                   </Pressable>
@@ -145,6 +147,7 @@ export default function WorkspacesScreen() {
           <View style={[styles.card, styles.cardEditing]}>
             <TextInput
               style={styles.input}
+              accessibilityLabel="Workspace name"
               value={name}
               onChangeText={setName}
               autoFocus
@@ -152,21 +155,21 @@ export default function WorkspacesScreen() {
               placeholderTextColor={colors.textTertiary}
             />
             <View style={styles.swatchRow}>
-              {WORKSPACE_PALETTE.map(c => (
-                <Pressable key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} />
+              {WORKSPACE_PALETTE.map((c, i) => (
+                <Pressable accessibilityRole="button" key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} accessibilityLabel={`Color ${i + 1} of ${WORKSPACE_PALETTE.length}`} accessibilityState={{ selected: color === c }} />
               ))}
             </View>
             <View style={styles.rowGap}>
-              <Pressable style={[styles.actionBtn, { flex: 1 }]} onPress={handleAdd}>
+              <Pressable accessibilityRole="button" style={[styles.actionBtn, { flex: 1 }]} onPress={handleAdd}>
                 <Text style={styles.actionBtnText}>Create</Text>
               </Pressable>
-              <Pressable style={styles.actionBtnOutline} onPress={() => { setAdding(false); setName(''); }}>
+              <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={() => { setAdding(false); setName(''); }}>
                 <Text style={styles.actionBtnOutlineText}>Cancel</Text>
               </Pressable>
             </View>
           </View>
         ) : canAddWorkspace ? (
-          <Pressable style={styles.newBtn} onPress={() => setAdding(true)}>
+          <Pressable accessibilityRole="button" style={styles.newBtn} onPress={() => setAdding(true)}>
             <Ionicons name="add" size={16} color={colors.accent} />
             <Text style={styles.newBtnText}>New workspace</Text>
           </Pressable>

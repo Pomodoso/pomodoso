@@ -30,7 +30,7 @@ export function ThisWeekSection<T>({ items, renderItem }: { items: T[]; renderIt
 
   return (
     <>
-      <Pressable style={styles.header} onPress={toggle} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+      <Pressable style={styles.header} onPress={toggle} hitSlop={6} accessibilityRole="button" accessibilityLabel={`This week, ${items.length}`} accessibilityState={{ expanded: open }}>
         <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
         <Text style={styles.title}>This week · {items.length}</Text>
       </Pressable>

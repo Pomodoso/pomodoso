@@ -12,9 +12,10 @@ export function HabitClockBar({ total, goal, onStop }: { total: number; goal: nu
   const reached = goal > 0 && total >= goal;
   return (
     <View style={[styles.bar, reached && styles.barDone]}>
-      <Text style={[styles.clock, reached && styles.clockDone]}>{fmtClock(total)}</Text>
+      {/* Minutes only, so VoiceOver isn't given something new every second. */}
+      <Text style={[styles.clock, reached && styles.clockDone]} accessibilityLabel={`${Math.floor(total / 60)} minutes`}>{fmtClock(total)}</Text>
       <Text style={styles.label} numberOfLines={1}>{reached ? '✓ Done · still counting' : `of ${fmtHabitTime(goal)}`}</Text>
-      <Pressable style={styles.stop} onPress={onStop} hitSlop={6}>
+      <Pressable accessibilityRole="button" style={styles.stop} onPress={onStop} hitSlop={6} accessibilityLabel="Stop the clock">
         <Text style={styles.stopText}>⏸ Stop</Text>
       </Pressable>
     </View>

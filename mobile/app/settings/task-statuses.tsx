@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import type { BaseTaskStatus, TaskStatusConfig } from '@pomodoso/types';
 import {
   addCustomTaskStatus,
@@ -14,6 +13,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { STATUS_DOT_COLOR } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
 import { readTaskStatuses, useSettings } from '@/hooks/useSettings';
@@ -56,9 +56,7 @@ export default function TaskStatusesScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Task statuses</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -80,9 +78,11 @@ export default function TaskStatusesScreen(): React.JSX.Element {
                   <View style={[styles.dot, { backgroundColor: STATUS_DOT_COLOR[base] }, hidden && { opacity: 0.35 }]} />
                   <Text style={[styles.label, hidden && styles.labelHidden]}>{BASE_TASK_STATUS_LABELS[base]}</Text>
                   <Pressable
+                    accessibilityRole="button"
                     disabled={!hidden && !removable}
                     onPress={() => apply(c => setBaseStatusHidden(c, base, !hidden))}
                     style={[styles.smallBtn, !hidden && !removable && styles.disabled]}
+                    accessibilityLabel={`${hidden ? 'Show' : 'Hide'} ${BASE_TASK_STATUS_LABELS[base]}`}
                   >
                     <Text style={styles.smallBtnText}>{hidden ? 'Show' : 'Hide'}</Text>
                   </Pressable>
@@ -93,6 +93,7 @@ export default function TaskStatusesScreen(): React.JSX.Element {
                     {editingId === c.id ? (
                       <TextInput
                         autoFocus
+                        accessibilityLabel={`Rename ${c.label}`}
                         value={editLabel}
                         onChangeText={setEditLabel}
                         onBlur={commitEdit}
@@ -100,14 +101,16 @@ export default function TaskStatusesScreen(): React.JSX.Element {
                         style={[styles.input, { flex: 1 }]}
                       />
                     ) : (
-                      <Pressable style={{ flex: 1 }} onPress={() => { setEditingId(c.id); setEditLabel(c.label); }}>
+                      <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => { setEditingId(c.id); setEditLabel(c.label); }} accessibilityLabel={`Rename ${c.label}`}>
                         <Text style={styles.label}>{c.label}</Text>
                       </Pressable>
                     )}
                     <Pressable
+                      accessibilityRole="button"
                       disabled={!removable}
                       onPress={() => apply(cur => removeCustomTaskStatus(cur, c.id))}
                       style={[styles.smallBtn, !removable && styles.disabled]}
+                      accessibilityLabel={`Remove ${c.label}`}
                     >
                       <Text style={styles.smallBtnText}>Remove</Text>
                     </Pressable>
@@ -125,6 +128,7 @@ export default function TaskStatusesScreen(): React.JSX.Element {
         <Text style={styles.fieldLabel}>Add a status</Text>
         <View style={styles.row}>
           <TextInput
+            accessibilityLabel="New status name"
             value={newLabel}
             onChangeText={setNewLabel}
             onSubmitEditing={add}
@@ -133,9 +137,11 @@ export default function TaskStatusesScreen(): React.JSX.Element {
             style={[styles.input, { flex: 1 }]}
           />
           <Pressable
+            accessibilityRole="button"
             disabled={!newLabel.trim()}
             onPress={add}
             style={[styles.addBtn, !newLabel.trim() && styles.disabled]}
+            accessibilityLabel="Add status"
           >
             <Text style={styles.addBtnText}>Add</Text>
           </Pressable>
@@ -143,7 +149,7 @@ export default function TaskStatusesScreen(): React.JSX.Element {
         <Text style={[styles.fieldLabel, { marginTop: 12 }]}>Behaves like</Text>
         <View style={styles.pillRow}>
           {BASE_TASK_STATUSES.map(b => (
-            <Pressable key={b} style={[styles.pill, newBase === b && styles.pillActive]} onPress={() => setNewBase(b)}>
+            <Pressable accessibilityRole="button" key={b} style={[styles.pill, newBase === b && styles.pillActive]} onPress={() => setNewBase(b)} accessibilityLabel={`Behaves like ${BASE_TASK_STATUS_LABELS[b]}`} accessibilityState={{ selected: newBase === b }}>
               <Text style={[styles.pillText, newBase === b && styles.pillTextActive]}>{BASE_TASK_STATUS_LABELS[b]}</Text>
             </Pressable>
           ))}

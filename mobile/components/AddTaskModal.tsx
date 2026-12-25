@@ -54,8 +54,8 @@ export function AddTaskModal({
           it opens for. Padding rather than position: the sheet is already
           bottom-anchored and position would fight its own layout. */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Pressable style={[styles.backdrop, { paddingTop: insets.top }]} onPress={handleCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={[styles.backdrop, { paddingTop: insets.top }]} onPress={handleCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           <Text style={styles.prompt}>New task</Text>
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -63,6 +63,7 @@ export function AddTaskModal({
           >
           <TextInput
             style={styles.input}
+            accessibilityLabel="Task title"
             placeholder="What do you need to do?"
             placeholderTextColor={colors.textTertiary}
             value={title}
@@ -75,9 +76,12 @@ export function AddTaskModal({
             <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.wsRow} contentContainerStyle={styles.wsRowContent}>
               {workspaces.map(w => (
                 <Pressable
+                  accessibilityRole="button"
                   key={w.id}
                   style={[styles.wsChip, w.id === workspaceId && styles.wsChipActive]}
                   onPress={() => onWorkspaceChange(w.id)}
+                  accessibilityLabel={w.name}
+                  accessibilityState={{ selected: w.id === workspaceId }}
                 >
                   <View style={[styles.projectDot, { backgroundColor: w.color }]} />
                   <Text style={[styles.wsChipText, w.id === workspaceId && styles.wsChipTextActive]}>{w.name}</Text>
@@ -106,7 +110,7 @@ export function AddTaskModal({
             })}
           </View>
           {priorityBlockedReason !== null && <Text style={styles.placementHint}>{priorityBlockedReason}</Text>}
-          <Pressable style={styles.projectBtn} onPress={onRequestProject}>
+          <Pressable accessibilityRole="button" style={styles.projectBtn} onPress={onRequestProject} accessibilityLabel={selectedProject ? `Change project, ${selectedProject.name}` : 'Add project'}>
             {selectedProject ? (
               <>
                 <View style={[styles.projectDot, { backgroundColor: selectedProject.color }]} />
@@ -116,10 +120,10 @@ export function AddTaskModal({
               <Text style={styles.projectBtnTextMuted}>+ Add project</Text>
             )}
           </Pressable>
-          <Pressable style={[styles.addBtn, !title.trim() && styles.addBtnDisabled]} onPress={handleSubmit} disabled={!title.trim()}>
+          <Pressable accessibilityRole="button" style={[styles.addBtn, !title.trim() && styles.addBtnDisabled]} onPress={handleSubmit} disabled={!title.trim()}>
             <Text style={styles.addBtnText}>Add task</Text>
           </Pressable>
-          <Pressable style={styles.cancel} onPress={handleCancel}>
+          <Pressable accessibilityRole="button" style={styles.cancel} onPress={handleCancel}>
             <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
           </ScrollView>

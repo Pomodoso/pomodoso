@@ -125,7 +125,7 @@ export function HabitWeek({ habits, logOf, today, weekStart, size = 34 }: { habi
 /** The streak, when there is one: 🔥 12 days. */
 export function HabitStreak({ days, compact = false }: { days: number; compact?: boolean }): React.JSX.Element | null {
   if (days <= 0) return null;
-  if (compact) return <Text style={styles.streakCompact}>🔥 {days}</Text>;
+  if (compact) return <Text style={styles.streakCompact} accessibilityLabel={`Streak: ${days} ${days === 1 ? 'day' : 'days'}`}>🔥 {days}</Text>;
   return (
     <View style={{ alignItems: 'flex-end' }}>
       <Text style={styles.streakDays}>🔥 {days} {days === 1 ? 'day' : 'days'}</Text>
@@ -155,7 +155,7 @@ export function HabitDayCard({ habits, logOf, today, weekStart, streak }: { habi
 /** "▾ Done (3)": a folding group inside the habit list (Done, Challenges). */
 export function DoneToggle({ count, open, onToggle, label = 'Done', note }: { count: number; open: boolean; onToggle: () => void; label?: string; note?: string | undefined }): React.JSX.Element {
   return (
-    <Pressable style={styles.doneToggle} onPress={onToggle} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+    <Pressable style={styles.doneToggle} onPress={onToggle} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${label} (${count})${note ? `, ${note}` : ''}`} accessibilityState={{ expanded: open }}>
       <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
       <Text style={styles.doneToggleText}>{label} ({count})</Text>
       {note ? <Text style={styles.doneToggleNote}>· {note}</Text> : null}

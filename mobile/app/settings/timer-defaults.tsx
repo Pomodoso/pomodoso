@@ -1,9 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { colors } from '@/constants/theme';
 import { useSettings } from '@/hooks/useSettings';
 
@@ -40,8 +40,11 @@ function DurationPicker({ label, presets, value, onChange }: DurationPickerProps
       <View style={styles.pillRow}>
         {presets.map(p => (
           <Pressable
+            accessibilityRole="button"
             key={p.label}
             style={[styles.pill, value === p.seconds && styles.pillActive]}
+            accessibilityLabel={`${label}: ${p.seconds / 60} minutes`}
+            accessibilityState={{ selected: value === p.seconds }}
             onPress={() => {
               onChange(p.seconds);
               setCustomMin(String(Math.round(p.seconds / 60)));
@@ -52,6 +55,7 @@ function DurationPicker({ label, presets, value, onChange }: DurationPickerProps
         ))}
         <TextInput
           style={[styles.customInput, !isPreset && styles.pillActive]}
+          accessibilityLabel={`${label}: custom minutes`}
           value={customMin}
           onChangeText={handleCustomChange}
           keyboardType="number-pad"
@@ -92,9 +96,7 @@ export default function TimerDefaultsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Timer defaults</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -135,6 +137,7 @@ export default function TimerDefaultsScreen(): React.JSX.Element {
           <Text style={styles.inlineLabel}>After every</Text>
           <TextInput
             style={styles.smallInput}
+            accessibilityLabel="Pomodoros between long breaks"
             value={longEveryStr}
             onChangeText={handleLongEveryChange}
             keyboardType="number-pad"
@@ -145,7 +148,7 @@ export default function TimerDefaultsScreen(): React.JSX.Element {
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Daily goal</Text>
           <View style={styles.inlineRow}>
-            <TextInput style={styles.smallInput} value={goalStr} onChangeText={handleGoalChange} keyboardType="number-pad" />
+            <TextInput style={styles.smallInput} accessibilityLabel="Daily goal, pomodoros per day" value={goalStr} onChangeText={handleGoalChange} keyboardType="number-pad" />
             <Text style={styles.inlineLabel}>pomodoros per day</Text>
           </View>
         </View>

@@ -33,13 +33,21 @@ export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, sch
       <Pressable
         style={[styles.statusDot, { borderColor: dotColor }, status !== 'todo' && { backgroundColor: dotColor }]}
         accessibilityRole={onStatusPress ? 'button' : 'text'}
-        accessibilityLabel={onStatusPress ? `Change status: ${STATUS_LABEL[status]}` : STATUS_LABEL[status]}
+        accessibilityLabel={onStatusPress ? `Change status of ${title}` : STATUS_LABEL[status]}
+        accessibilityValue={onStatusPress ? { text: STATUS_LABEL[status] } : undefined}
         onPress={onStatusPress}
         hitSlop={8}
       >
         {resolved && <Ionicons name="checkmark" size={13} color={colors.surface} />}
       </Pressable>
-      <Pressable style={styles.body} onPress={onPress} onLongPress={onLongPress} disabled={!onPress && !onLongPress}>
+      <Pressable
+        accessibilityRole="button"
+        style={styles.body}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        disabled={!onPress && !onLongPress}
+        accessibilityLabel={[title, ticket, scheduledLabel && `scheduled ${scheduledLabel}`, meta, STATUS_LABEL[status]].filter(Boolean).join(', ')}
+      >
         <View style={styles.titleRow}>
           <Text style={[styles.title, resolved && styles.titleDone]} numberOfLines={2}>
             {title}
@@ -68,7 +76,7 @@ export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, sch
         </Pressable>
       )}
       {onPlayPress && (
-        <Pressable style={styles.playBtn} onPress={onPlayPress} hitSlop={8}>
+        <Pressable accessibilityRole="button" style={styles.playBtn} onPress={onPlayPress} hitSlop={8} accessibilityLabel={`Start focus on ${title}`}>
           <Ionicons name="play" size={13} color={colors.accent} />
         </Pressable>
       )}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { colors } from '@/constants/theme';
 import { useGoogleCalendar } from '@/hooks/useGoogleCalendar';
 import { useSettings } from '@/hooks/useSettings';
@@ -84,9 +85,7 @@ export default function CalendarScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Calendar</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -95,9 +94,12 @@ export default function CalendarScreen(): React.JSX.Element {
         <View style={styles.pinRow}>
           <Text style={styles.pinRowLabel}>Meetings today section on Home</Text>
           <Pressable
+            accessibilityRole="button"
             style={[styles.pinButton, settings.showMeetingsInToday && styles.pinButtonActive]}
             onPress={() => update('showMeetingsInToday', !settings.showMeetingsInToday)}
             hitSlop={6}
+            accessibilityLabel="Show meetings in Today"
+            accessibilityState={{ selected: settings.showMeetingsInToday }}
           >
             <Ionicons name="pin" size={11} color={settings.showMeetingsInToday ? colors.accent : colors.textTertiary} />
             <Text style={[styles.pinButtonText, settings.showMeetingsInToday && styles.pinButtonTextActive]}>
@@ -121,7 +123,7 @@ export default function CalendarScreen(): React.JSX.Element {
             </View>
 
             <View style={styles.rowGap}>
-              <Pressable style={[styles.actionBtnOutline, { flex: 1 }, syncing && styles.disabled]} onPress={() => void handleSyncNow()} disabled={syncing}>
+              <Pressable accessibilityRole="button" style={[styles.actionBtnOutline, { flex: 1 }, syncing && styles.disabled]} onPress={() => void handleSyncNow()} disabled={syncing} accessibilityLabel="Sync now">
                 {syncing ? (
                   <ActivityIndicator color={colors.text} size="small" />
                 ) : (
@@ -131,7 +133,7 @@ export default function CalendarScreen(): React.JSX.Element {
                   </>
                 )}
               </Pressable>
-              <Pressable style={[styles.actionBtnOutline, disconnecting && styles.disabled]} onPress={handleDisconnect} disabled={disconnecting}>
+              <Pressable accessibilityRole="button" style={[styles.actionBtnOutline, disconnecting && styles.disabled]} onPress={handleDisconnect} disabled={disconnecting} accessibilityLabel="Disconnect">
                 {disconnecting ? <ActivityIndicator color={colors.text} size="small" /> : <Text style={styles.actionBtnOutlineText}>Disconnect</Text>}
               </Pressable>
             </View>
@@ -144,7 +146,14 @@ export default function CalendarScreen(): React.JSX.Element {
               calendars.map(cal => {
                 const selected = connection.selectedCalendarIds.includes(cal.id);
                 return (
-                  <Pressable key={cal.id} style={styles.calRow} onPress={() => handleToggleCalendar(cal.id)}>
+                  <Pressable
+                    key={cal.id}
+                    style={styles.calRow}
+                    onPress={() => handleToggleCalendar(cal.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={`${cal.summary}${cal.primary ? ' (primary)' : ''}`}
+                    accessibilityState={{ checked: selected }}
+                  >
                     <View style={[styles.calDot, { backgroundColor: cal.backgroundColor ?? colors.textTertiary }]} />
                     <Text style={styles.calName} numberOfLines={1}>
                       {cal.summary}
@@ -163,7 +172,7 @@ export default function CalendarScreen(): React.JSX.Element {
               See today&apos;s meetings alongside your tasks, and log time spent in them. Your calendar connection stays on this device — it
               isn&apos;t shared with other devices signed into your account.
             </Text>
-            <Pressable style={[styles.actionBtn, connecting && styles.disabled]} onPress={() => void handleConnect()} disabled={connecting}>
+            <Pressable accessibilityRole="button" style={[styles.actionBtn, connecting && styles.disabled]} onPress={() => void handleConnect()} disabled={connecting} accessibilityLabel="Connect Google Calendar">
               {connecting ? (
                 <ActivityIndicator color={colors.surface} size="small" />
               ) : (

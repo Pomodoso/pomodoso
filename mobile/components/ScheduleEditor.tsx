@@ -21,7 +21,7 @@ export function ScheduleEditor({ value, today, onChange }: {
   const chip = (label: string, date: string): React.JSX.Element => {
     const active = value === date;
     return (
-      <Pressable key={label} style={[styles.chip, active && styles.chipActive]} onPress={() => onChange(date)}>
+      <Pressable accessibilityRole="button" key={label} style={[styles.chip, active && styles.chipActive]} onPress={() => onChange(date)} accessibilityLabel={`Schedule for ${label}`} accessibilityState={{ selected: active }}>
         <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
       </Pressable>
     );
@@ -40,7 +40,7 @@ export function ScheduleEditor({ value, today, onChange }: {
           <Text style={styles.textMuted}>Not scheduled</Text>
         )}
         {value && (
-          <Pressable onPress={() => onChange(null)} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={() => onChange(null)} hitSlop={8} accessibilityLabel="Remove scheduled day">
             <Text style={styles.remove}>Remove</Text>
           </Pressable>
         )}
@@ -52,6 +52,7 @@ export function ScheduleEditor({ value, today, onChange }: {
       <View style={styles.customRow}>
         <TextInput
           style={[styles.input, trimmed !== '' && !customValid && styles.inputError]}
+          accessibilityLabel="Other day"
           value={custom}
           onChangeText={setCustom}
           placeholder="Other day: YYYY-MM-DD"
@@ -62,9 +63,11 @@ export function ScheduleEditor({ value, today, onChange }: {
           maxLength={10}
         />
         <Pressable
+          accessibilityRole="button"
           style={[styles.setBtn, !customValid && { opacity: 0.5 }]}
           disabled={!customValid}
           onPress={() => { onChange(trimmed); setCustom(''); }}
+          accessibilityLabel="Set scheduled day"
         >
           <Text style={styles.setBtnText}>Set</Text>
         </Pressable>

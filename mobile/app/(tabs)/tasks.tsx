@@ -91,19 +91,21 @@ export default function TasksScreen() {
         <View style={styles.headerActions}>
           {canStart && (
             <Pressable
+              accessibilityRole="button"
               style={styles.modeBadge}
               onPress={() => setIdleMode(idleMode === 'pomodoro' ? 'stopwatch' : 'pomodoro')}
+              accessibilityLabel={`Switch timer mode, now ${idleMode === 'pomodoro' ? 'Pomodoro' : 'Stopwatch'}`}
             >
               <Text style={styles.modeBadgeText}>{idleMode === 'pomodoro' ? '🍅 Pomodoro' : '⏱ Stopwatch'}</Text>
             </Pressable>
           )}
-          <Ionicons name="search-outline" size={20} color={colors.textTertiary} />
+          <Ionicons name="search-outline" size={20} color={colors.textTertiary} accessibilityElementsHidden importantForAccessibility="no" />
         </View>
       </View>
 
       <View style={styles.subTabRow}>
         {(['backlog', 'recurring', 'history'] as const).map(t => (
-          <Pressable key={t} style={[styles.subTabBtn, subTab === t && styles.subTabBtnActive]} onPress={() => setSubTab(t)}>
+          <Pressable key={t} style={[styles.subTabBtn, subTab === t && styles.subTabBtnActive]} onPress={() => setSubTab(t)} accessibilityRole="tab" accessibilityState={{ selected: subTab === t }}>
             <Text style={[styles.subTabText, subTab === t && styles.subTabTextActive]}>{t === 'backlog' ? 'Backlog' : t === 'recurring' ? 'Recurring' : 'History'}</Text>
           </Pressable>
         ))}
@@ -118,6 +120,7 @@ export default function TasksScreen() {
                 items={priorities}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -151,6 +154,7 @@ export default function TasksScreen() {
                 items={todayTasks}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -202,6 +206,7 @@ export default function TasksScreen() {
                 items={backlog}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -251,9 +256,11 @@ export default function TasksScreen() {
           <View style={styles.rangeRow}>
             {RANGE_OPTIONS.map(opt => (
               <Pressable
+                accessibilityRole="button"
                 key={opt.value}
                 style={[styles.filterChip, history.range === opt.value && styles.filterChipActive]}
                 onPress={() => history.setRange(opt.value)}
+                accessibilityState={{ selected: history.range === opt.value }}
               >
                 <Text style={[styles.filterChipText, history.range === opt.value && styles.filterChipTextActive]}>{opt.label}</Text>
               </Pressable>
@@ -299,7 +306,7 @@ export default function TasksScreen() {
         </ScrollView>
       )}
 
-      <Pressable style={styles.fab} onPress={addTaskSheet.open}>
+      <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
       </Pressable>
 

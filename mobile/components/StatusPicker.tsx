@@ -18,8 +18,8 @@ interface StatusPickerProps {
 export function StatusPicker({ visible, taskTitle, options, current, onPick, onCancel }: StatusPickerProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           {taskTitle && (
             <Text style={styles.title} numberOfLines={2}>
               {taskTitle}
@@ -31,7 +31,7 @@ export function StatusPicker({ visible, taskTitle, options, current, onPick, onC
               and an unbounded sheet pushes choices off the screen. */}
           <ScrollView style={styles.list} bounces={false}>
             {options.map(opt => (
-              <Pressable key={opt.statusId ?? opt.base} style={styles.option} onPress={() => onPick(opt)}>
+              <Pressable accessibilityRole="button" key={opt.statusId ?? opt.base} style={styles.option} onPress={() => onPick(opt)} accessibilityLabel={opt.label} accessibilityState={{ selected: current?.base === opt.base && current.statusId === opt.statusId }}>
                 <View style={[styles.dot, { backgroundColor: STATUS_DOT_COLOR[opt.base] }]} />
                 <Text style={styles.optionLabel}>{opt.label}</Text>
                 {current?.base === opt.base && current.statusId === opt.statusId && (
@@ -41,7 +41,7 @@ export function StatusPicker({ visible, taskTitle, options, current, onPick, onC
             ))}
           </ScrollView>
 
-          <Pressable style={styles.cancel} onPress={onCancel}>
+          <Pressable accessibilityRole="button" style={styles.cancel} onPress={onCancel}>
             <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
         </Pressable>

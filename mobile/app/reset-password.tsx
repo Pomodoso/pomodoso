@@ -56,7 +56,7 @@ export default function ResetPasswordScreen() {
           <Text style={styles.emoji}>✓</Text>
           <Text style={styles.title}>Password updated</Text>
           <Text style={styles.hint}>You can now sign in with your new password — here and on the web.</Text>
-          <Pressable style={styles.submitBtn} onPress={() => router.replace('/')}>
+          <Pressable accessibilityRole="button" style={styles.submitBtn} onPress={() => router.replace('/')}>
             <Text style={styles.submitBtnText}>Continue</Text>
           </Pressable>
         </View>
@@ -86,6 +86,7 @@ export default function ResetPasswordScreen() {
 
         <TextInput
           style={styles.input}
+          accessibilityLabel="New password"
           placeholder="New password"
           placeholderTextColor={colors.textTertiary}
           value={password}
@@ -95,6 +96,7 @@ export default function ResetPasswordScreen() {
         />
         <TextInput
           style={styles.input}
+          accessibilityLabel="Repeat new password"
           placeholder="Repeat new password"
           placeholderTextColor={colors.textTertiary}
           value={confirm}
@@ -105,9 +107,11 @@ export default function ResetPasswordScreen() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Pressable
+          accessibilityRole="button"
           style={[styles.submitBtn, (loading || !password || !confirm) && styles.disabled]}
           onPress={() => void handleSubmit()}
           disabled={loading || !password || !confirm}
+          accessibilityLabel="Update password"
         >
           {loading ? <ActivityIndicator color={colors.surface} size="small" /> : <Text style={styles.submitBtnText}>Update password</Text>}
         </Pressable>

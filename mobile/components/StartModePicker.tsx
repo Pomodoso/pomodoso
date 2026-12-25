@@ -18,8 +18,8 @@ interface StartModePickerProps {
 export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartModePickerProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           {taskTitle && (
             <Text style={styles.title} numberOfLines={2}>
               {taskTitle}
@@ -27,7 +27,7 @@ export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartM
           )}
           <Text style={styles.prompt}>Start with...</Text>
 
-          <Pressable style={styles.option} onPress={() => onPick('pomodoro')}>
+          <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('pomodoro')} accessibilityLabel="Pomodoro, 25 minute focus session">
             <Text style={styles.optionEmoji}>🍅</Text>
             <View style={styles.optionText}>
               <Text style={styles.optionTitle}>Pomodoro</Text>
@@ -35,7 +35,7 @@ export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartM
             </View>
           </Pressable>
 
-          <Pressable style={styles.option} onPress={() => onPick('stopwatch')}>
+          <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('stopwatch')} accessibilityLabel="Stopwatch, open-ended, counts up">
             <Text style={styles.optionEmoji}>⏱</Text>
             <View style={styles.optionText}>
               <Text style={styles.optionTitle}>Stopwatch</Text>
@@ -43,7 +43,7 @@ export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartM
             </View>
           </Pressable>
 
-          <Pressable style={styles.cancel} onPress={onCancel}>
+          <Pressable accessibilityRole="button" style={styles.cancel} onPress={onCancel}>
             <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
         </Pressable>

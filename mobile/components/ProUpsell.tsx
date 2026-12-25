@@ -41,14 +41,14 @@ export function ProUpsell({ title, benefit }: { title: string; benefit: string }
 
       {signedIn ? (
         <>
-          <Pressable style={styles.cta} onPress={() => setPaywallOpen(true)}>
+          <Pressable accessibilityRole="button" style={styles.cta} onPress={() => setPaywallOpen(true)}>
             <Text style={styles.ctaText}>Upgrade to Pro</Text>
           </Pressable>
           <Paywall visible={paywallOpen} onClose={() => setPaywallOpen(false)} />
         </>
       ) : (
         <>
-          <Pressable style={styles.cta} onPress={() => router.push('/login')}>
+          <Pressable accessibilityRole="button" style={styles.cta} onPress={() => router.push('/login')}>
             <Ionicons name="person-add-outline" size={15} color={colors.surface} />
             <Text style={styles.ctaText}>Create a free account</Text>
           </Pressable>
