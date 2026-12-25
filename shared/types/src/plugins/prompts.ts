@@ -3,10 +3,14 @@
 //
 // Rules (plugins-plan §7): a question never blocks the timer, it's a card the
 // user can dismiss; at most one plugin question per break, rotating between
-// plugins so none of them takes every break; `day_end` asks about yesterday
-// on the first open of the next day, until it's answered or dismissed.
+// plugins so none of them takes every break; `day_end` asks on the first open
+// of the next day, until it's answered or dismissed. A `pick` also asks about
+// the days before yesterday that are still empty (DAY_END_DAYS in all), newest
+// first; a `yes` only asks about yesterday, since no answer there can't be told
+// from a no.
 
 import type { PluginRecord } from './compute.ts';
+import { addDays } from './dates.ts';
 import type { PluginHook } from './manifest.ts';
 import type { PluginRow } from './rows.ts';
 
@@ -28,7 +32,7 @@ export interface PromptState {
   lastShown: Record<string, number>;
   /** plugin id → `seq` of the break one of its questions was last asked in: turns go by app, not by hook. */
   lastShownApp: Record<string, number>;
-  /** hook id → the day a `day_end` question was answered or dismissed for. */
+  /** hook id → the last day a `day_end` question is closed for, as are all the days before it. */
   dayEnd: Record<string, string>;
 }
 
@@ -85,27 +89,56 @@ export function pickBreakPrompt(candidates: readonly PromptCandidate[], state: P
   };
 }
 
+/** How far back a `day_end` pick asks, yesterday included. */
+export const DAY_END_DAYS = 7;
+
 /**
- * The first `day_end` question still open for `yesterday`. A `pick` is open
- * while yesterday's daily record lacks the field; any question is closed
- * once answered or dismissed. Plugins installed today have no yesterday.
+ * How long a card ignores clicks after it appears. The next day's card takes
+ * the place of the one just answered, so the second click of a double click
+ * would otherwise answer it too.
+ */
+export const PROMPT_ARM_MS = 400;
+
+export interface PendingDayEnd {
+  candidate: PromptCandidate;
+  day: string;
+  /** The same question is open for other days too: dismissing closes them all. */
+  moreDays: boolean;
+}
+
+/**
+ * The `day_end` question to ask now: the newest open day first, and within a
+ * day in `candidates` order. A `pick` is open while that day's daily record
+ * lacks the field; `dayEnd` closes a day and every one before it. Nothing is
+ * asked about days before the plugin was installed.
  */
 export function pendingDayEnd(
   candidates: readonly PromptCandidate[],
   state: PromptState,
   yesterday: string,
   recordsOf: (pluginId: string) => readonly PluginRecord[],
-): PromptCandidate | undefined {
-  return candidates.find((c) => {
-    if (c.plugin.installedOn > yesterday) return false;
-    if (state.dayEnd[hookId(c.plugin.id, c.index)] === yesterday) return false;
+): PendingDayEnd | undefined {
+  const isOpen = (c: PromptCandidate, day: string) => {
+    if (c.plugin.installedOn > day) return false;
+    const closed = state.dayEnd[hookId(c.plugin.id, c.index)];
+    if (closed !== undefined && day <= closed) return false;
     const pick = c.hook.pick;
-    if (!pick) return true;
-    const rec = recordsOf(c.plugin.id).find((r) => r.collection === pick.collection && r.day === yesterday && !r.deleted_at);
+    if (!pick) return day === yesterday;
+    const rec = recordsOf(c.plugin.id).find((r) => r.collection === pick.collection && r.day === day && !r.deleted_at);
     const v = rec?.data[pick.field];
     return v === undefined || v === null || v === '';
-  });
+  };
+  const days = Array.from({ length: DAY_END_DAYS }, (_, back) => addDays(yesterday, -back));
+  for (const day of days) {
+    const candidate = candidates.find((c) => isOpen(c, day));
+    if (candidate) return { candidate, day, moreDays: days.some((d) => d !== day && isOpen(candidate, d)) };
+  }
+  return undefined;
 }
+
+/** A `YYYY-MM-DD` day as "Wed, Dec 23": a calendar date, the same in every timezone. */
+export const promptDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /**
  * Noon of `day` in `timeZone`, as an ISO timestamp: an instant that is on
