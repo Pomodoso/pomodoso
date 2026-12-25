@@ -16,6 +16,7 @@ export * from './recurrence';
 export * from './types/ordering';
 export * from './types/project';
 export * from './types/sync-wire';
+export * from './types/task-placement';
 export * from './types/task-schedule';
 export * from './types/task-status';
 export * from './types/task-ticket-id';

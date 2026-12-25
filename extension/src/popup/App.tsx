@@ -24,7 +24,7 @@ import { taskMatchesTicket, urlsMatch } from '../urlMatch';
 import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
 import { clearPendingSyncChoice } from '../syncChoice';
 import { importDb } from '../backup';
-import { recurrenceClock, changeOccurrence, pendingFirst, recurringToday } from '@pomodoso/types';
+import { recurrenceClock, changeOccurrence, pendingFirst, recurringToday, resolveTaskPlacement, type TaskPlacement } from '@pomodoso/types';
 
 // ─── Re-exported types (consumed by HomeState, TaskDetailState, etc.) ─────────
 export type { TaskStatus, TaskLink, TimeLogEntry, NoteEntry, TaskRow as SelectedTask, ProjectRow as Project, WorkspaceRow as Workspace } from '../db';
@@ -51,6 +51,40 @@ async function putWsOrder(
     ...patch,
   });
 }
+
+// Both run inside the caller's `tasks` + `taskOrders` transaction.
+async function insertIntoPriorities(wsId: string, taskId: string): Promise<void> {
+  const cur = await db.taskOrders.get(wsId);
+  await putWsOrder(wsId, {
+    priorityIds: [...(cur?.priorityIds ?? []).filter(id => id !== taskId), taskId],
+    todayIds: (cur?.todayIds ?? []).filter(id => id !== taskId),
+  });
+}
+
+async function insertIntoToday(wsId: string, taskId: string): Promise<void> {
+  const cur = await db.taskOrders.get(wsId);
+  const ids = cur?.todayIds ?? [];
+  if (ids.includes(taskId)) return;
+  const all = await db.taskOrders.get('all');
+  // Read the same union as mergedAllOrder, before either order includes this add.
+  const union = all?.todayIds.length
+    ? [...new Set((await db.taskOrders.toArray()).filter(o => o.wsId !== 'all').flatMap(o => o.todayIds))]
+    : ids;
+  const rows = await db.tasks.bulkGet(union);
+  const statuses = new Map<string, string>();
+  for (const row of rows) if (row && !row.deletedAt) statuses.set(row.id, row.status);
+  const statusOf = (id: string) => statuses.get(id);
+  if (all?.todayIds.length) {
+    const todayIds = insertSavedTodayTask(union, all.todayIds, taskId, statusOf);
+    if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
+  }
+  await putWsOrder(wsId, {
+    todayIds: insertTodayTask(ids, taskId, statusOf),
+    // Mobile applies backlog positions last; don't let one override Today.
+    backlogIds: cur?.backlogIds?.filter(id => id !== taskId) ?? [],
+  });
+}
+
 const DEFAULT_WORKSPACE: WorkspaceRow = { id: 'default', name: 'Personal', color: '#4A6FA5', updatedAt: now() };
 const INITIAL_RULES: DetectionRuleRow[] = [
   { id: 'r-linear', name: 'Linear', urlPattern: 'linear\\.app\\/[^/]+\\/issue\\/', active: true, kind: 'preset', presetId: 'linear', updatedAt: now() },
@@ -333,6 +367,7 @@ function AppContent() {
   const [selectedTask, setSelectedTask] = useState<(TaskRow & { detailOccurrence?: string }) | null>(null);
   const [draftTask, setDraftTask] = useState<TaskRow | null>(null);
   const [draftProjects, setDraftProjects] = useState<ProjectRow[]>([]);
+  const [draftPlacement, setDraftPlacement] = useState<TaskPlacement>('backlog');
   const discardDraft = () => { setDraftTask(null); setDraftProjects([]); };
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialPage, setSettingsInitialPage] = useState<'main' | 'calendar' | 'account'>('main');
@@ -621,12 +656,7 @@ function AppContent() {
       if (!existing) await db.tasks.put({ ...task, updatedAt: now() });
       // Brought in by hand before its day: it's here now, so the date is done.
       else if (existing.scheduledFor) await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
-      const targetWsId = orderWsFor(task, existing);
-      const cur = await db.taskOrders.get(targetWsId);
-      await putWsOrder(targetWsId, {
-        priorityIds: [...(cur?.priorityIds ?? []), task.id],
-        todayIds: (cur?.todayIds ?? []).filter(id => id !== task.id),
-      });
+      await insertIntoPriorities(orderWsFor(task, existing), task.id);
     });
     triggerSync();
   }, [prioritiesFull, priorityIds, orderWsFor]);
@@ -639,28 +669,7 @@ function AppContent() {
       if (!existing) await db.tasks.put({ ...task, updatedAt: now() });
       // Brought in by hand before its day: it's here now, so the date is done.
       else if (existing.scheduledFor) await db.tasks.update(task.id, { scheduledFor: undefined, updatedAt: now() });
-      const targetWsId = orderWsFor(task, existing);
-      const cur = await db.taskOrders.get(targetWsId);
-      const ids = cur?.todayIds ?? [];
-      if (ids.includes(task.id)) return;
-      const all = await db.taskOrders.get('all');
-      // Read the same union as mergedAllOrder, before either order includes this add.
-      const union = all?.todayIds.length
-        ? [...new Set((await db.taskOrders.toArray()).filter(o => o.wsId !== 'all').flatMap(o => o.todayIds))]
-        : ids;
-      const rows = await db.tasks.bulkGet(union);
-      const statuses = new Map<string, string>();
-      for (const row of rows) if (row && !row.deletedAt) statuses.set(row.id, row.status);
-      const statusOf = (id: string) => statuses.get(id);
-      if (all?.todayIds.length) {
-        const todayIds = insertSavedTodayTask(union, all.todayIds, task.id, statusOf);
-        if (todayIds !== all.todayIds) await db.taskOrders.update('all', { todayIds });
-      }
-      await putWsOrder(targetWsId, {
-        todayIds: insertTodayTask(ids, task.id, statusOf),
-        // Mobile applies backlog positions last; don't let one override Today.
-        backlogIds: cur?.backlogIds?.filter(id => id !== task.id) ?? [],
-      });
+      await insertIntoToday(orderWsFor(task, existing), task.id);
     });
     triggerSync();
   }, [isInToday, orderWsFor]);
@@ -1152,8 +1161,9 @@ function AppContent() {
     setSelectedTask(newTask);
   }, [allTasks, taskStatusConfig]);
 
-  const beginCreate = useCallback(() => {
+  const beginCreate = useCallback((placement: TaskPlacement) => {
     setDraftProjects([]);
+    setDraftPlacement(placement);
     setDraftTask({
       id: crypto.randomUUID(),
       title: '',
@@ -1174,13 +1184,20 @@ function AppContent() {
     const ts = now();
     // A project replaced or unselected in the draft must not become an orphan.
     const project = draftProjects.find(p => p.id === patch.projectId);
-    await db.transaction('rw', [db.projects, db.tasks], async () => {
+    const task = { ...draftTask, ...patch, title, workspaceId, updatedAt: ts };
+    const placement = resolveTaskPlacement(draftPlacement, {
+      status: task.status, prioritiesFull, scheduledFor: task.scheduledFor, recurring: !!task.recurrence,
+    });
+    await db.transaction('rw', [db.projects, db.tasks, db.taskOrders], async () => {
       if (project) await db.projects.add({ ...project, workspaceId, updatedAt: ts });
-      await db.tasks.put({ ...draftTask, ...patch, title, workspaceId, updatedAt: ts });
+      await db.tasks.put(task);
+      // The order of the workspace picked in the draft, not the one on screen.
+      if (placement === 'priority') await insertIntoPriorities(workspaceId, task.id);
+      else if (placement === 'today') await insertIntoToday(workspaceId, task.id);
     });
     triggerSync();
     discardDraft();
-  }, [draftTask, draftProjects, activeWsId]);
+  }, [draftTask, draftProjects, draftPlacement, prioritiesFull, activeWsId]);
 
   const TITLE_MAX = 128;
 
@@ -1330,7 +1347,18 @@ function AppContent() {
           onSave={(updates) => void saveDraft(updates)}
           onAddTime={async () => {}}
           onDeleteTime={async () => {}}
-          onSchedule={(date) => setDraftTask(prev => prev ? { ...prev, scheduledFor: date ?? undefined } : prev)}
+          onSchedule={(date) => {
+            setDraftTask(prev => prev ? { ...prev, scheduledFor: date ?? undefined } : prev);
+            if (date) setDraftPlacement('backlog');
+          }}
+          placement={draftPlacement}
+          onPlacementChange={(placement) => {
+            setDraftPlacement(placement);
+            // Brought in by hand: the date is done, same as addToTasks.
+            if (placement !== 'backlog') setDraftTask(prev => prev ? { ...prev, scheduledFor: undefined } : prev);
+          }}
+          prioritiesFull={prioritiesFull}
+          maxPriorities={maxPriorities}
           onAddProject={(p) => setDraftProjects(prev => [...prev, { ...p, updatedAt: now() }])}
           onUpdateProject={(id, updates) => setDraftProjects(prev => prev.map(p => p.id === id ? { ...p, ...updates, updatedAt: now() } : p))}
           onDeleteProject={(id) => setDraftProjects(prev => prev.filter(p => p.id !== id))}

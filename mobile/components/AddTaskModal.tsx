@@ -1,3 +1,4 @@
+import { TASK_PLACEMENTS, type TaskPlacement } from '@pomodoso/types';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +20,10 @@ interface AddTaskModalProps {
   workspaces: WorkspaceRow[];
   workspaceId: string;
   onWorkspaceChange: (id: string) => void;
+  placement: TaskPlacement;
+  onPlacementChange: (placement: TaskPlacement) => void;
+  /** Why Priority can't be picked, or null when it can. */
+  priorityBlockedReason: string | null;
   onRequestProject: () => void;
   onSubmit: (title: string) => void;
   onCancel: () => void;
@@ -26,7 +31,7 @@ interface AddTaskModalProps {
 
 export function AddTaskModal({
   visible, projects, selectedProjectId, workspaces, workspaceId, onWorkspaceChange,
-  onRequestProject, onSubmit, onCancel,
+  placement, onPlacementChange, priorityBlockedReason, onRequestProject, onSubmit, onCancel,
 }: AddTaskModalProps) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
@@ -80,6 +85,27 @@ export function AddTaskModal({
               ))}
             </ScrollView>
           )}
+          <View style={styles.placementRow} accessibilityLabel="Add to">
+            <Text style={styles.placementLabel}>Add to</Text>
+            {TASK_PLACEMENTS.map(({ value, label }) => {
+              const selected = value === placement;
+              const disabled = value === 'priority' && priorityBlockedReason !== null;
+              return (
+                <Pressable
+                  key={value}
+                  style={[styles.wsChip, selected && styles.wsChipActive, disabled && styles.addBtnDisabled]}
+                  onPress={() => onPlacementChange(value)}
+                  disabled={disabled}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add to ${label}`}
+                  accessibilityState={{ selected, disabled }}
+                >
+                  <Text style={[styles.wsChipText, selected && styles.wsChipTextActive]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {priorityBlockedReason !== null && <Text style={styles.placementHint}>{priorityBlockedReason}</Text>}
           <Pressable style={styles.projectBtn} onPress={onRequestProject}>
             {selectedProject ? (
               <>
@@ -141,6 +167,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     marginBottom: 14,
   },
+  placementRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10 },
+  placementLabel: { fontSize: 12.5, color: colors.textTertiary },
+  placementHint: { fontSize: 12, color: colors.textTertiary, marginBottom: 6 },
   projectDot: { width: 10, height: 10, borderRadius: 5 },
   wsRow: { marginBottom: 10 },
   wsRowContent: { gap: 8, paddingRight: 4 },

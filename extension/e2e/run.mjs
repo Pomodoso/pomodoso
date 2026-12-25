@@ -95,6 +95,86 @@ async function testDraftProject(browser) {
   await browser.send('Target.closeTarget', { targetId: popup.targetId });
 }
 
+/** "Add to" in the new-task form: each choice lands where it says, or nowhere. */
+async function testDraftPlacement(browser) {
+  const popup = await seedThenOpenPopup(browser, async tab => {
+    await seedTasks(tab, []);
+    await tab.js(`new Promise((resolve, reject) => {
+      const req = indexedDB.open('pomodoso');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('settings', 'readwrite');
+        tx.objectStore('settings').put({ key: 'max_priorities', value: 1 });
+        tx.oncomplete = () => { db.close(); resolve(true); };
+        tx.onerror = () => reject(tx.error);
+      };
+    })`);
+  });
+  await sleep(1200);
+  const rows = store => popup.js(`new Promise((resolve, reject) => {
+    const req = indexedDB.open('pomodoso');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const query = db.transaction('${store}').objectStore('${store}').getAll();
+      query.onsuccess = () => resolve(query.result);
+      query.onerror = () => reject(query.error);
+      db.close();
+    };
+  })`);
+  const selected = () => popup.js(`document.querySelector('[aria-label="Add to"] [aria-pressed="true"]')?.innerText`);
+  const begin = async title => {
+    await popup.js(`document.querySelector('button[aria-label="Add task"]').click()`);
+    await sleep(300);
+    await popup.call('Input.insertText', { text: title });
+    await popup.clickButton('/^Personal$/');
+  };
+  const save = async () => { await popup.clickButton('/^Save$/'); await sleep(600); };
+  const placeOf = async title => {
+    const task = (await rows('tasks')).find(t => t.title === title);
+    if (!task) return 'missing';
+    const orders = await rows('taskOrders');
+    const inList = key => orders.some(o => o.wsId === task.workspaceId && (o[key] ?? []).includes(task.id));
+    return [inList('priorityIds') && 'priority', inList('todayIds') && 'today'].filter(Boolean).join('+') || 'backlog';
+  };
+
+  await begin('Cancelled draft');
+  await popup.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await sleep(300);
+  check('placement: cancel leaves no task and no order',
+    !(await rows('tasks')).length && (await rows('taskOrders')).every(o => !o.todayIds.length && !o.priorityIds.length));
+
+  await begin('From Today');
+  check('placement: Today is preselected from Today', await selected() === 'Today');
+  await popup.clickButton('/Schedule for a day/');
+  await popup.clickButton('/Tomorrow/');
+  check('placement: picking a date moves the choice to Backlog', await selected() === 'Backlog');
+  await popup.clickButton('/^Today$/');
+  check('placement: picking Today clears the date', await popup.js(`!document.body.innerText.includes('Moves into Today')`));
+  await save();
+  check('placement: a task added from Today lands in Today', await placeOf('From Today') === 'today');
+
+  await begin('A priority');
+  await popup.js(`[...document.querySelectorAll('[aria-label="Add to"] button')].find(b => b.innerText === 'Priority').click()`);
+  await save();
+  check('placement: Priority lands in priorities only', await placeOf('A priority') === 'priority');
+
+  await begin('Over the limit');
+  check('placement: a full Priority is disabled and says why', await popup.js(
+    `[...document.querySelectorAll('[aria-label="Add to"] button')].find(b => b.innerText === 'Priority').disabled && document.body.innerText.includes('Priorities full (max 1)')`));
+  await popup.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await sleep(300);
+
+  await popup.clickButton('/^Tasks$/');
+  await sleep(500);
+  await begin('From Tasks');
+  check('placement: Backlog is preselected from Tasks', await selected() === 'Backlog');
+  await save();
+  check('placement: a task added from Tasks stays in the backlog', await placeOf('From Tasks') === 'backlog');
+  await browser.send('Target.closeTarget', { targetId: popup.targetId });
+}
+
 /** Row centres of the sortable rows currently rendered. */
 const SORTABLE_ROWS = `JSON.stringify(
   [...document.querySelectorAll('[aria-roledescription="sortable"]')].map(el => {
@@ -960,6 +1040,7 @@ async function run(test, browser) {
 const browser = await launch(EXTENSION_DIR);
 try {
   await run(testDraftProject, browser);
+  await run(testDraftPlacement, browser);
   await run(testRecurringToday, browser);
   await run(testOccurrenceTimer, browser);
   await run(testSyncedTaskId, browser);
