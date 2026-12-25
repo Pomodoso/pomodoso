@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { PluginRecord } from './compute.ts';
-import { localDayOf } from './dates.ts';
+import { addDays, localDayOf } from './dates.ts';
 import type { PluginHook, PluginManifest } from './manifest.ts';
-import { EMPTY_PROMPT_STATE, breakKey, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptHooks } from './prompts.ts';
+import { EMPTY_PROMPT_STATE, breakKey, earlierDayQuestion, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptDay, promptHooks } from './prompts.ts';
 import type { PluginRow } from './rows.ts';
 
 function plugin(id: string, hooks: PluginHook[], extra: Partial<PluginRow> = {}): PluginRow {
@@ -59,13 +59,92 @@ test('day_end asks about yesterday until it is answered or dismissed', () => {
   const cands = promptHooks([pixels], 'day_end');
   const day = (state: string | undefined): PluginRecord[] =>
     state === undefined ? [] : [{ id: 'r', collection: 'day_state', day: '2026-10-27', created_at: '2026-10-27T22:00:00Z', data: { state } }];
-  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => day(undefined))?.hook.ask, 'How was today?');
-  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => day('great')), undefined);
+  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => day(undefined))?.candidate.hook.ask, 'How was today?');
+  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => day('great'))?.day, '2026-10-26');
   const dismissed = { ...EMPTY_PROMPT_STATE, dayEnd: { [hookId('ccc', 0)]: '2026-10-27' } };
   assert.equal(pendingDayEnd(cands, dismissed, '2026-10-27', () => []), undefined);
   // Installed today: there's no yesterday to ask about.
   const fresh = promptHooks([{ ...pixels, installedOn: '2026-10-28' }], 'day_end');
   assert.equal(pendingDayEnd(fresh, EMPTY_PROMPT_STATE, '2026-10-27', () => []), undefined);
+});
+
+const daily = (day: string, data: Record<string, unknown> = { state: 'ok' }, extra: Partial<PluginRecord> = {}): PluginRecord =>
+  ({ id: day, collection: 'day_state', day, created_at: `${day}T22:00:00Z`, data, ...extra });
+
+/** Answers each question as the card does, and returns the days asked in order. */
+function answerAll(plugins: PluginRow[], yesterday: string, state = EMPTY_PROMPT_STATE) {
+  const cands = promptHooks(plugins, 'day_end');
+  const records: Record<string, PluginRecord[]> = {};
+  const asked: string[] = [];
+  for (let next; (next = pendingDayEnd(cands, state, yesterday, (id) => records[id] ?? [])); ) {
+    asked.push(`${next.day.slice(5)} ${next.candidate.plugin.id}`);
+    (records[next.candidate.plugin.id] ??= []).push(daily(next.day));
+  }
+  return asked;
+}
+
+test('a day_end pick asks about the last 7 days, newest first, app by app within a day', () => {
+  const other = plugin('dddd', pixels.manifest.hooks!);
+  assert.deepEqual(answerAll([pixels], '2026-10-27'), ['10-27 ccc', '10-26 ccc', '10-25 ccc', '10-24 ccc', '10-23 ccc', '10-22 ccc', '10-21 ccc']);
+  assert.deepEqual(answerAll([pixels, other], '2026-10-27').slice(0, 4), ['10-27 ccc', '10-27 dddd', '10-26 ccc', '10-26 dddd']);
+});
+
+test('nothing is asked about days before the install day', () => {
+  assert.deepEqual(answerAll([{ ...pixels, installedOn: '2026-10-26' }], '2026-10-27'), ['10-27 ccc', '10-26 ccc']);
+});
+
+test('a closed day closes every day before it', () => {
+  const closed = (day: string) => ({ ...EMPTY_PROMPT_STATE, dayEnd: { [hookId('ccc', 0)]: day } });
+  assert.deepEqual(answerAll([pixels], '2026-10-27', closed('2026-10-27')), []);
+  assert.deepEqual(answerAll([pixels], '2026-10-27', closed('2026-10-25')), ['10-27 ccc', '10-26 ccc']);
+});
+
+test('a filled day is skipped; a deleted or empty record is not an answer', () => {
+  const cands = promptHooks([pixels], 'day_end');
+  const ask = (records: PluginRecord[]) => pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => records)?.day;
+  assert.equal(ask([daily('2026-10-27'), daily('2026-10-26')]), '2026-10-25');
+  assert.equal(ask([daily('2026-10-27', { state: 'ok' }, { deleted_at: '2026-10-28T00:00:00Z' })]), '2026-10-27');
+  for (const data of [{}, { state: '' }, { state: null }]) assert.equal(ask([daily('2026-10-27', data)]), '2026-10-27');
+});
+
+test('a day_end yes only asks about yesterday', () => {
+  const yes = plugin('a', [{ on: 'day_end', ask: 'Smoked?', yes: { add: 'x' } }]);
+  const cands = promptHooks([yes], 'day_end');
+  assert.deepEqual(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => []), { candidate: cands[0], day: '2026-10-27', moreDays: false });
+  const closed = { ...EMPTY_PROMPT_STATE, dayEnd: { [hookId('a', 0)]: '2026-10-27' } };
+  assert.equal(pendingDayEnd(cands, closed, '2026-10-27', () => []), undefined);
+});
+
+test('moreDays says whether the same question is open for other days', () => {
+  const cands = promptHooks([pixels], 'day_end');
+  const rest = [1, 2, 3, 4, 5, 6].map((back) => daily(addDays('2026-10-27', -back)));
+  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => [])?.moreDays, true);
+  assert.equal(pendingDayEnd(cands, EMPTY_PROMPT_STATE, '2026-10-27', () => rest)?.moreDays, false);
+});
+
+test('a prompt day reads as its calendar date in any timezone', () => {
+  const tz = process.env['TZ'];
+  try {
+    for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      process.env['TZ'] = zone;
+      assert.equal(promptDay('2026-12-23'), 'Wed, Dec 23');
+    }
+  } finally {
+    if (tz === undefined) delete process.env['TZ'];
+    else process.env['TZ'] = tz;
+  }
+});
+
+test('the question for an earlier day names the field, so two picks of one app differ', () => {
+  const manifest = {
+    collections: [{ key: 'day_state', fields: [{ key: 'mood', type: 'select', label: 'Mood' }, { key: 'sleep_quality', type: 'select' }] }],
+    hooks: ['mood', 'sleep_quality'].map((field) => ({ on: 'day_end', ask: 'How was it?', pick: { collection: 'day_state', field } })),
+  } as unknown as PluginManifest;
+  const cands = promptHooks([{ ...pixels, manifest }], 'day_end');
+  assert.deepEqual(cands.map((c) => earlierDayQuestion(c, '2026-12-23')), [
+    "You haven't filled in Mood for Wed, Dec 23",
+    "You haven't filled in Sleep quality for Wed, Dec 23",
+  ]);
 });
 
 test('turns go by app: an app with two questions alternates them in its own turns', () => {
