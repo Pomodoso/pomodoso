@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { BackButton } from '@/components/BackButton';
 import { Button, PluginIcon, ui } from '@/components/apps/primitives';
@@ -72,6 +73,7 @@ function actionsFor(plugin: PluginRow, clock: PluginClock): PluginActions {
 }
 
 function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; initialView?: string | undefined; initialRecord?: string | undefined }): React.JSX.Element {
+  const reduceMotion = useReducedMotion();
   const m = plugin.manifest;
   const { session } = useAuth();
   const readOnly = session === null;
@@ -141,7 +143,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
           />
         ) : null}
       </ScrollView>
-      <Modal visible={settingsOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSettingsOpen(false)}>
+      <Modal visible={settingsOpen} animationType={reduceMotion ? 'fade' : 'slide'} presentationStyle="pageSheet" onRequestClose={() => setSettingsOpen(false)}>
         <AppSettings plugin={plugin} readOnly={readOnly} onClose={() => setSettingsOpen(false)} />
       </Modal>
     </SafeAreaView>

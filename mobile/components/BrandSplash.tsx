@@ -2,9 +2,11 @@ import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
+  ReduceMotion,
   runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withSequence,
@@ -43,13 +45,28 @@ const EXIT_MS = 380;
 const TAGLINE = 'Track your work, not your energy';
 
 export function BrandSplash({ onDone }: { onDone: () => void }): React.JSX.Element {
-  const progress = useSharedValue(0);
+  // With Reduce Motion on, the mark and the words are already there: nothing
+  // draws, bounces or slides, and it only fades out.
+  const reduceMotion = useReducedMotion();
+  const initial = reduceMotion ? 1 : 0;
+  const progress = useSharedValue(initial);
   const settle = useSharedValue(1);
-  const wordmark = useSharedValue(0);
-  const tagline = useSharedValue(0);
+  const wordmark = useSharedValue(initial);
+  const tagline = useSharedValue(initial);
   const cover = useSharedValue(1);
 
   useEffect(() => {
+    // withTiming's callback runs on the UI thread; runOnJS hops back so the
+    // parent can unmount this. A fade is not motion, so it stays.
+    cover.value = withDelay(
+      DRAW_MS + TAGLINE_MS + HOLD_MS,
+      withTiming(0, { duration: EXIT_MS, easing: Easing.in(Easing.quad), reduceMotion: ReduceMotion.Never }, finished => {
+        if (finished) runOnJS(onDone)();
+      }),
+      ReduceMotion.Never,
+    );
+    if (reduceMotion) return;
+
     progress.value = withTiming(1, { duration: DRAW_MS, easing: Easing.out(Easing.cubic) });
 
     // A small overshoot exactly as the ring closes — the moment a pomodoro
@@ -64,16 +81,7 @@ export function BrandSplash({ onDone }: { onDone: () => void }): React.JSX.Eleme
     // Staggered behind the wordmark so the two read as a sequence rather than
     // one block appearing.
     tagline.value = withDelay(DRAW_MS + 140, withTiming(1, { duration: TAGLINE_MS, easing: Easing.out(Easing.quad) }));
-
-    // withTiming's callback runs on the UI thread; runOnJS hops back so the
-    // parent can unmount this.
-    cover.value = withDelay(
-      DRAW_MS + TAGLINE_MS + HOLD_MS,
-      withTiming(0, { duration: EXIT_MS, easing: Easing.in(Easing.quad) }, finished => {
-        if (finished) runOnJS(onDone)();
-      }),
-    );
-  }, [progress, settle, wordmark, tagline, cover, onDone]);
+  }, [progress, settle, wordmark, tagline, cover, onDone, reduceMotion]);
 
   const ringProps = useAnimatedProps(() => ({
     strokeDashoffset: CIRCUMFERENCE * (1 - progress.value),
@@ -109,7 +117,7 @@ export function BrandSplash({ onDone }: { onDone: () => void }): React.JSX.Eleme
   // underneath instead of a screen switching off.
   const coverStyle = useAnimatedStyle(() => ({
     opacity: cover.value,
-    transform: [{ scale: 1 + (1 - cover.value) * 0.04 }],
+    transform: [{ scale: reduceMotion ? 1 : 1 + (1 - cover.value) * 0.04 }],
   }));
 
   return (

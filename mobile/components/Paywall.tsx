@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -31,6 +32,7 @@ function periodLabel(product: IapProduct): string {
 }
 
 export function Paywall({ visible, onClose }: { visible: boolean; onClose: () => void }): React.JSX.Element | null {
+  const reduceMotion = useReducedMotion();
   const auth = useAuth();
   const [products, setProducts] = useState<IapProduct[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -121,7 +123,7 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
   if (!visible) return null;
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
