@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pomodoso",
     "slug": "pomodoso",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -14,7 +14,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.pomodoso.app",
       "appleTeamId": "35392GG43S",
-      "buildNumber": "13",
+      "buildNumber": "14",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
