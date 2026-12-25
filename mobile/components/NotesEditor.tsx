@@ -29,23 +29,24 @@ export function NotesEditor({ notes, onChange }: NotesEditorProps) {
 
   return (
     <View>
-      {notes.map(note => (
+      {notes.map((note, i) => (
         <View key={note.id} style={styles.noteRow}>
           <TextInput
             style={styles.noteInput}
+            accessibilityLabel={`Note ${i + 1}`}
             value={note.content}
             onChangeText={text => handleContentChange(note.id, text)}
             placeholder="Note…"
             placeholderTextColor={colors.textTertiary}
             multiline
           />
-          <Pressable onPress={() => handleRemove(note.id)} hitSlop={8} style={styles.noteRemove}>
+          <Pressable accessibilityRole="button" onPress={() => handleRemove(note.id)} hitSlop={8} style={styles.noteRemove} accessibilityLabel={`Remove note ${i + 1}`}>
             <Ionicons name="close" size={16} color={colors.textTertiary} />
           </Pressable>
         </View>
       ))}
 
-      <Pressable style={styles.addBtn} onPress={handleAdd}>
+      <Pressable accessibilityRole="button" style={styles.addBtn} onPress={handleAdd} accessibilityLabel="Add note">
         <Ionicons name="add" size={14} color={colors.textTertiary} />
         <Text style={styles.addBtnText}>Add note</Text>
       </Pressable>

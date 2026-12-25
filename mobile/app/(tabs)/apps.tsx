@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { PluginIcon } from '@/components/apps/primitives';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -15,6 +16,7 @@ import { API_URL } from '@/lib/supabase';
 // extension, apps open read-only when signed out.
 
 export default function AppsScreen(): React.JSX.Element {
+  const largeText = useLargeText();
   const plugins = usePlugins();
   const { session } = useAuth();
   const [tab, setTab] = useState<'installed' | 'browse' | null>(null);
@@ -26,14 +28,14 @@ export default function AppsScreen(): React.JSX.Element {
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Apps</Text>
         {!session && (
-          <Pressable style={styles.banner} onPress={() => router.push('/login')}>
+          <Pressable accessibilityRole="button" style={styles.banner} onPress={() => router.push('/login')}>
             <Text style={styles.bannerText}>Sign in to add entries to your apps. Without an account they open read-only.</Text>
           </Pressable>
         )}
         {API_URL ? (
-          <View style={styles.tabs}>
+          <View style={[styles.tabs, largeText && { flexDirection: 'column' }]}>
             {(['installed', 'browse'] as const).map(t => (
-              <Pressable key={t} style={[styles.tab, shown === t && styles.tabOn]} onPress={() => setTab(t)}>
+              <Pressable key={t} style={[styles.tab, largeText && { flex: 0 }, shown === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: shown === t }}>
                 <Text style={[styles.tabText, shown === t && styles.tabTextOn]}>
                   {t === 'installed' ? `Installed · ${plugins?.length ?? 0}` : 'Browse'}
                 </Text>
@@ -51,10 +53,13 @@ export default function AppsScreen(): React.JSX.Element {
                 const ok = isSupported(p);
                 return (
                   <Pressable
+                    accessibilityRole="button"
                     key={p.id}
                     style={[styles.row, i > 0 && styles.divider, !ok && { opacity: 0.5 }]}
                     disabled={!ok}
                     onPress={() => router.push(`/apps/${p.id}`)}
+                    accessibilityLabel={`Open ${p.manifest.name}`}
+                    accessibilityHint={ok ? p.manifest.description : 'Needs a newer version of Pomodoso'}
                   >
                     <PluginIcon icon={p.manifest.icon} name={p.manifest.name} size={36} />
                     <View style={{ flex: 1 }}>
@@ -107,6 +112,7 @@ function Browse({ installed }: { installed: ReadonlySet<string> }): React.JSX.El
     <View style={{ gap: 12 }}>
       <TextInput
         style={styles.search}
+        accessibilityLabel="Search apps"
         value={q}
         onChangeText={setQ}
         placeholder="Search apps"
@@ -120,7 +126,7 @@ function Browse({ installed }: { installed: ReadonlySet<string> }): React.JSX.El
       {listings && listings.length > 0 ? (
         <View style={styles.list}>
           {listings.map((l, i) => (
-            <Pressable key={l.slug} style={[styles.row, i > 0 && styles.divider]} onPress={() => router.push(`/apps/install?slug=${encodeURIComponent(l.slug)}`)}>
+            <Pressable accessibilityRole="button" key={l.slug} style={[styles.row, i > 0 && styles.divider]} onPress={() => router.push(`/apps/install?slug=${encodeURIComponent(l.slug)}`)} accessibilityLabel={`${l.name}${installed.has(l.slug) ? ', installed' : ''}`} accessibilityHint={l.description ?? undefined}>
               <PluginIcon icon={l.icon ?? undefined} name={l.name} size={36} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>

@@ -24,9 +24,11 @@ export const ui = StyleSheet.create({
 
 type ButtonKind = 'primary' | 'secondary' | 'ghost';
 
-export function Button({ kind, label, onPress, disabled, style, textStyle }: {
+export function Button({ kind, label, onPress, disabled, style, textStyle, accessibilityLabel }: {
   kind: ButtonKind;
   label: string;
+  /** For a label that is only a glyph, or that doesn't say what it acts on. */
+  accessibilityLabel?: string | undefined;
   onPress: () => void;
   disabled?: boolean | undefined;
   style?: ViewStyle | undefined;
@@ -38,6 +40,7 @@ export function Button({ kind, label, onPress, disabled, style, textStyle }: {
       disabled={disabled}
       style={[btn.base, kind === 'primary' ? btn.primary : kind === 'secondary' ? btn.secondary : btn.ghost, disabled && btn.disabled, style]}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
     >
       <Text style={[btn.text, kind === 'primary' ? btn.textPrimary : kind === 'secondary' ? btn.textSecondary : btn.textGhost, textStyle]}>{label}</Text>
     </Pressable>
@@ -56,8 +59,9 @@ const btn = StyleSheet.create({
   textGhost: { color: colors.textSecondary, fontWeight: '500' },
 });
 
-export function Chip({ label, on, color, onPress, disabled }: {
+export function Chip({ label, on, color, onPress, disabled, accessibilityLabel }: {
   label: string;
+  accessibilityLabel?: string | undefined;
   on: boolean;
   color?: string | undefined;
   onPress: () => void;
@@ -65,8 +69,11 @@ export function Chip({ label, on, color, onPress, disabled }: {
 }): React.JSX.Element {
   return (
     <Pressable
+      accessibilityRole="button"
       onPress={onPress}
       disabled={disabled}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: on, disabled: disabled === true }}
       style={[chip.base, on && { borderColor: color ?? colors.accent, backgroundColor: colors.accentSoft }, disabled && { opacity: 0.6 }]}
     >
       {color ? <View style={[chip.swatch, { backgroundColor: color }]} /> : null}
@@ -189,7 +196,9 @@ export function SeriesChart({ kind, group, series, reference, width }: {
     if (p.value === null) segments.push([]);
     else segments[segments.length - 1]!.push([i * slot + slot / 2, y(p.value)]);
   });
+  const spoken = series.flatMap(p => (p.value === null ? [] : [`${shortLabel(p.start, group)}: ${p.value}`])).join(', ');
   return (
+    <View accessible accessibilityRole="image" accessibilityLabel={`${kind} chart. ${spoken || 'No data'}`}>
     <Svg width={width} height={(width * H) / W} viewBox={`0 0 ${W} ${H}`}>
       {kind === 'bar'
         ? series.map((p, i) => {
@@ -228,6 +237,7 @@ export function SeriesChart({ kind, group, series, reference, width }: {
         ) : null,
       )}
     </Svg>
+    </View>
   );
 }
 
@@ -283,11 +293,13 @@ export function YearGrid({ year, weekStart, colorOf, today, onPick, width }: {
     if (day <= today) onPick(day);
   };
   return (
-    <Pressable disabled={!onPick} onPress={e => pick(e.nativeEvent.locationX, e.nativeEvent.locationY)}>
+    <View accessible accessibilityRole="image" accessibilityLabel={`${year} year grid`}>
+    <Pressable accessible={false} disabled={!onPick} onPress={e => pick(e.nativeEvent.locationX, e.nativeEvent.locationY)}>
       <Svg width={width} height={vbH * scale} viewBox={`0 0 ${vbW} ${vbH}`}>
         {cells}
       </Svg>
     </Pressable>
+    </View>
   );
 }
 

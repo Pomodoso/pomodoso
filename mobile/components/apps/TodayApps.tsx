@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePluginClock, usePluginData, usePlugins } from '@/hooks/usePlugins';
 import { addRecord, deleteRecord, localToday, setDaily, setTodayOrder, updateRecord, type PluginClock } from '@/utils/plugins';
@@ -54,7 +55,7 @@ export function TodayApps(): React.JSX.Element | null {
       <View style={styles.header}>
         <Text style={styles.title}>Apps</Text>
         {moving && (
-          <Pressable style={styles.done} onPress={() => setMoving(null)} hitSlop={6}>
+          <Pressable accessibilityRole="button" style={styles.done} onPress={() => setMoving(null)} hitSlop={6} accessibilityLabel="Done moving apps">
             <Ionicons name="checkmark" size={12} color={colors.accent} />
             <Text style={styles.doneText}>Done</Text>
           </Pressable>
@@ -96,10 +97,11 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
   /** Move mode: the card's own controls are off, and the picked one shows ‹ ›. */
   mover: Mover | undefined;
 }): React.JSX.Element | null {
+  const largeText = useLargeText();
   const { evaluator } = usePluginData(plugin, clock);
   if (!evaluator) return null;
   const today = localToday(clock.timeZone);
-  const wide = widgetIsWide(plugin.manifest, evaluator, today);
+  const wide = largeText || widgetIsWide(plugin.manifest, evaluator, today);
   const width = wide ? row : (row - GAP) / 2;
   const guard = (f: () => void) => {
     try {
@@ -110,7 +112,7 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
   };
   return (
     <View style={[{ width }, mover?.picked && styles.picked]}>
-      <View pointerEvents={mover ? 'none' : 'auto'} style={mover && !mover.picked ? styles.dimmed : undefined}>
+      <View pointerEvents={mover ? 'none' : 'auto'} accessibilityElementsHidden={mover !== undefined} style={mover && !mover.picked ? styles.dimmed : undefined}>
       <TodayWidget
         manifest={plugin.manifest}
         settings={plugin.settings}
@@ -136,13 +138,20 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
       {mover && (
         // Over the card: in move mode a tap picks it, and the picked one
         // carries the arrows.
-        <Pressable style={StyleSheet.absoluteFill} onPress={mover.pick}>
+        <Pressable
+          accessibilityRole="button"
+          // Once picked it holds the arrows, so it must not be one element over them.
+          accessible={!mover.picked}
+          accessibilityLabel={`Move ${plugin.manifest.name}`}
+          style={StyleSheet.absoluteFill}
+          onPress={mover.pick}
+        >
           {mover.picked && (
             <View style={styles.arrows}>
-              <Pressable style={[styles.arrow, !mover.earlier && styles.arrowOff]} onPress={mover.earlier} disabled={!mover.earlier} hitSlop={4} accessibilityLabel="Move earlier">
+              <Pressable accessibilityRole="button" style={[styles.arrow, !mover.earlier && styles.arrowOff]} onPress={mover.earlier} disabled={!mover.earlier} hitSlop={4} accessibilityLabel={`Move ${plugin.manifest.name} earlier`}>
                 <Ionicons name="chevron-back" size={16} color={colors.textSecondary} />
               </Pressable>
-              <Pressable style={[styles.arrow, !mover.later && styles.arrowOff]} onPress={mover.later} disabled={!mover.later} hitSlop={4} accessibilityLabel="Move later">
+              <Pressable accessibilityRole="button" style={[styles.arrow, !mover.later && styles.arrowOff]} onPress={mover.later} disabled={!mover.later} hitSlop={4} accessibilityLabel={`Move ${plugin.manifest.name} later`}>
                 <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
               </Pressable>
             </View>

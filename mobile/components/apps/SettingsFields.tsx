@@ -25,7 +25,7 @@ export function SettingsFields({ manifest, values, disabled, onChange }: {
           return (
             <View key={s.key} style={styles.switchRow}>
               <Text style={[ui.label, { flex: 1 }]}>{s.label}</Text>
-              <Switch value={v === true} disabled={disabled} onValueChange={x => onChange(s.key, x)} trackColor={{ true: colors.accent, false: colors.border }} />
+              <Switch accessibilityLabel={s.label} value={v === true} disabled={disabled} onValueChange={x => onChange(s.key, x)} trackColor={{ true: colors.accent, false: colors.border }} />
             </View>
           );
         }
@@ -33,13 +33,13 @@ export function SettingsFields({ manifest, values, disabled, onChange }: {
           <View key={s.key} style={{ gap: 6 }}>
             <Text style={ui.label}>{s.label}</Text>
             {s.type === 'number' ? (
-              <NumberSetting value={typeof v === 'number' ? v : undefined} min={s.min} max={s.max} disabled={disabled} onChange={n => onChange(s.key, n)} />
+              <NumberSetting label={s.label} value={typeof v === 'number' ? v : undefined} min={s.min} max={s.max} disabled={disabled} onChange={n => onChange(s.key, n)} />
             ) : s.type === 'text' ? (
-              <TextInput style={ui.input} editable={!disabled} value={typeof v === 'string' ? v : ''} onChangeText={t => onChange(s.key, t)} />
+              <TextInput accessibilityLabel={s.label} style={ui.input} editable={!disabled} value={typeof v === 'string' ? v : ''} onChangeText={t => onChange(s.key, t)} />
             ) : s.type === 'select' ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {(s.options ?? []).map(normalizeOption).map(o => (
-                  <Chip key={o.value} label={o.label} on={v === o.value} disabled={disabled} onPress={() => onChange(s.key, o.value)} />
+                  <Chip key={o.value} label={o.label} accessibilityLabel={`${s.label}: ${o.label}`} on={v === o.value} disabled={disabled} onPress={() => onChange(s.key, o.value)} />
                 ))}
               </View>
             ) : null}
@@ -50,7 +50,8 @@ export function SettingsFields({ manifest, values, disabled, onChange }: {
   );
 }
 
-function NumberSetting({ value, min, max, disabled, onChange }: {
+function NumberSetting({ label, value, min, max, disabled, onChange }: {
+  label: string;
   value: number | undefined;
   min?: number | undefined;
   max?: number | undefined;
@@ -68,6 +69,7 @@ function NumberSetting({ value, min, max, disabled, onChange }: {
   return (
     <>
       <TextInput
+        accessibilityLabel={label}
         style={[ui.input, problem ? { borderColor: colors.accent } : null]}
         editable={!disabled}
         keyboardType="decimal-pad"

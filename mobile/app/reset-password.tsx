@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors } from '@/constants/theme';
@@ -56,7 +56,7 @@ export default function ResetPasswordScreen() {
           <Text style={styles.emoji}>✓</Text>
           <Text style={styles.title}>Password updated</Text>
           <Text style={styles.hint}>You can now sign in with your new password — here and on the web.</Text>
-          <Pressable style={styles.submitBtn} onPress={() => router.replace('/')}>
+          <Pressable accessibilityRole="button" style={styles.submitBtn} onPress={() => router.replace('/')}>
             <Text style={styles.submitBtnText}>Continue</Text>
           </Pressable>
         </View>
@@ -80,12 +80,13 @@ export default function ResetPasswordScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.centered}>
+      <ScrollView contentContainerStyle={styles.centeredScroll} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Set a new password</Text>
         <Text style={styles.hint}>Choose a new password for your Pomodoso account.</Text>
 
         <TextInput
           style={styles.input}
+          accessibilityLabel="New password"
           placeholder="New password"
           placeholderTextColor={colors.textTertiary}
           value={password}
@@ -95,6 +96,7 @@ export default function ResetPasswordScreen() {
         />
         <TextInput
           style={styles.input}
+          accessibilityLabel="Repeat new password"
           placeholder="Repeat new password"
           placeholderTextColor={colors.textTertiary}
           value={confirm}
@@ -105,19 +107,23 @@ export default function ResetPasswordScreen() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Pressable
+          accessibilityRole="button"
           style={[styles.submitBtn, (loading || !password || !confirm) && styles.disabled]}
           onPress={() => void handleSubmit()}
           disabled={loading || !password || !confirm}
+          accessibilityLabel="Update password"
         >
           {loading ? <ActivityIndicator color={colors.surface} size="small" /> : <Text style={styles.submitBtnText}>Update password</Text>}
         </Pressable>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  // The form scrolls when large text no longer fits.
+  centeredScroll: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   emoji: { fontSize: 32, marginBottom: 10, color: colors.accent },
   title: { fontSize: 17, fontWeight: '700', color: colors.text, marginBottom: 8, textAlign: 'center' },

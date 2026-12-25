@@ -1,9 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { DAY_LABELS } from '@/constants/habitDays';
+import { BackButton } from '@/components/BackButton';
+import { DAY_LABELS, DAY_NAMES } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
 import type { AppSettings } from '@/hooks/useSettings';
 import { useSettings } from '@/hooks/useSettings';
@@ -22,9 +22,7 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>General</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -35,11 +33,14 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
           <View style={styles.pillRow}>
             {[1, 2, 3, 4, 5].map(n => (
               <Pressable
+                accessibilityRole="button"
                 key={n}
                 style={[styles.numBox, settings.maxPriorities === n && styles.pillActive]}
                 onPress={() => update('maxPriorities', n)}
+                accessibilityLabel={`${n} priority tasks`}
+                accessibilityState={{ selected: settings.maxPriorities === n }}
               >
-                <Text style={[styles.pillText, settings.maxPriorities === n && styles.pillTextActive]}>{n}</Text>
+                <Text style={[styles.pillText, settings.maxPriorities === n && styles.pillTextActive]} maxFontSizeMultiplier={1.4}>{n}</Text>
               </Pressable>
             ))}
           </View>
@@ -51,9 +52,12 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
           <View style={styles.pillRow}>
             {([true, false] as const).map(on => (
               <Pressable
+                accessibilityRole="button"
                 key={String(on)}
                 style={[styles.pill, settings.autoSortByStatus === on && styles.pillActive]}
                 onPress={() => update('autoSortByStatus', on)}
+                accessibilityLabel={`Sort Today by status: ${on ? 'On' : 'Off'}`}
+                accessibilityState={{ selected: settings.autoSortByStatus === on }}
               >
                 <Text style={[styles.pillText, settings.autoSortByStatus === on && styles.pillTextActive]}>
                   {on ? 'On' : 'Off'}
@@ -72,9 +76,11 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
           <View style={styles.pillRow}>
             {([0, 6] as const).map(day => (
               <Pressable
+                accessibilityRole="button"
                 key={day}
                 style={[styles.pill, settings.weekStart === day && styles.pillActive]}
                 onPress={() => update('weekStart', day as AppSettings['weekStart'])}
+                accessibilityState={{ selected: settings.weekStart === day }}
               >
                 <Text style={[styles.pillText, settings.weekStart === day && styles.pillTextActive]}>
                   {day === 0 ? 'Monday' : 'Sunday'}
@@ -93,8 +99,11 @@ export default function GeneralSettingsScreen(): React.JSX.Element {
                 key={i}
                 style={[styles.dayBox, settings.workDays.includes(i) && styles.pillActive]}
                 onPress={() => toggleWorkDay(i)}
+                accessibilityRole="checkbox"
+                accessibilityLabel={DAY_NAMES[i]}
+                accessibilityState={{ checked: settings.workDays.includes(i) }}
               >
-                <Text style={[styles.pillText, settings.workDays.includes(i) && styles.pillTextActive]}>{label}</Text>
+                <Text style={[styles.pillText, settings.workDays.includes(i) && styles.pillTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
               </Pressable>
             ))}
           </View>

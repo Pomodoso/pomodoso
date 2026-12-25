@@ -80,7 +80,7 @@ export default function HabitsScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.pageTitle}>Habits</Text>
-        <Pressable onPress={openCreate} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={openCreate} hitSlop={8} accessibilityLabel="Add habit">
           <Ionicons name="add" size={20} color={colors.text} />
         </Pressable>
       </View>
@@ -105,14 +105,18 @@ export default function HabitsScreen() {
           title="Today"
           items={pendingHabits}
           keyOf={h => h.id}
+          nameOf={h => h.name}
           // Done and closed habits are off this list, so the drop is re-slotted
           // into the full order before it's saved, or they'd fall out of it.
           onReorder={ids => reorderHabits(reorderSubset(habits.map(h => h.id), ids))}
           headerRight={
             <Pressable
+              accessibilityRole="button"
               style={[styles.pinButton, settings.showHabitsInToday && styles.pinButtonActive]}
               onPress={() => update('showHabitsInToday', !settings.showHabitsInToday)}
               hitSlop={6}
+              accessibilityLabel="Show habits in Today"
+              accessibilityState={{ selected: settings.showHabitsInToday }}
             >
               <Ionicons name="pin" size={11} color={settings.showHabitsInToday ? colors.accent : colors.textTertiary} />
               <Text style={[styles.pinButtonText, settings.showHabitsInToday && styles.pinButtonTextActive]}>
@@ -258,7 +262,7 @@ export default function HabitsScreen() {
 /** "▸ Ended (2)": folds a group of habits that left the list. */
 function GroupToggle({ label, count, open, onToggle }: { label: string; count: number; open: boolean; onToggle: () => void }): React.JSX.Element {
   return (
-    <Pressable style={styles.groupToggle} onPress={onToggle} hitSlop={6}>
+    <Pressable accessibilityRole="button" style={styles.groupToggle} onPress={onToggle} hitSlop={6} accessibilityLabel={`${label} (${count})`} accessibilityState={{ expanded: open }}>
       <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
       <Text style={styles.groupToggleText}>{label} ({count})</Text>
     </Pressable>

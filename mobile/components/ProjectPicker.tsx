@@ -87,14 +87,14 @@ export function ProjectPicker({ visible, projects, selectedId, onSelect, onCreat
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleCancel}>
-      <Pressable style={styles.backdrop} onPress={handleCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={handleCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           {mode.kind === 'list' && (
             <>
               <Text style={styles.prompt}>Project</Text>
 
               <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-                <Pressable style={styles.option} onPress={() => onSelect(null)}>
+                <Pressable accessibilityRole="button" style={styles.option} onPress={() => onSelect(null)} accessibilityLabel="No project" accessibilityState={{ selected: selectedId === null }}>
                   <View style={[styles.dot, styles.dotNone]} />
                   <Text style={styles.optionLabel}>No project</Text>
                   {selectedId === null && <Ionicons name="checkmark" size={17} color={colors.accent} />}
@@ -102,24 +102,24 @@ export function ProjectPicker({ visible, projects, selectedId, onSelect, onCreat
 
                 {shown.map(p => (
                   <View key={p.id} style={styles.projectRow}>
-                    <Pressable style={styles.option} onPress={() => onSelect(p.id)}>
+                    <Pressable accessibilityRole="button" style={styles.option} onPress={() => onSelect(p.id)} accessibilityLabel={p.name} accessibilityState={{ selected: selectedId === p.id }}>
                       <View style={[styles.dot, { backgroundColor: p.color }]} />
                       <Text style={styles.optionLabel}>{p.name}</Text>
                       {selectedId === p.id && <Ionicons name="checkmark" size={17} color={colors.accent} />}
                     </Pressable>
-                    <Pressable style={styles.editBtn} onPress={() => openEdit(p)} hitSlop={8}>
+                    <Pressable accessibilityRole="button" style={styles.editBtn} onPress={() => openEdit(p)} hitSlop={8} accessibilityLabel={`Edit project ${p.name}`}>
                       <Ionicons name="pencil" size={14} color={colors.textTertiary} />
                     </Pressable>
                   </View>
                 ))}
 
-                <Pressable style={styles.newBtn} onPress={openCreate}>
+                <Pressable accessibilityRole="button" style={styles.newBtn} onPress={openCreate} accessibilityLabel="New project">
                   <Ionicons name="add" size={16} color={colors.accent} />
                   <Text style={styles.newBtnText}>New project</Text>
                 </Pressable>
               </ScrollView>
 
-              <Pressable style={styles.cancel} onPress={handleCancel}>
+              <Pressable accessibilityRole="button" style={styles.cancel} onPress={handleCancel}>
                 <Text style={styles.cancelText}>Close</Text>
               </Pressable>
             </>
@@ -130,6 +130,7 @@ export function ProjectPicker({ visible, projects, selectedId, onSelect, onCreat
               <Text style={styles.prompt}>{mode.kind === 'create' ? 'New project' : 'Edit project'}</Text>
               <TextInput
                 style={styles.input}
+                accessibilityLabel="Project name"
                 placeholder="Project name"
                 placeholderTextColor={colors.textTertiary}
                 value={name}
@@ -137,19 +138,19 @@ export function ProjectPicker({ visible, projects, selectedId, onSelect, onCreat
                 autoFocus
               />
               <View style={styles.swatchRow}>
-                {PROJECT_PALETTE.map(c => (
-                  <Pressable key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} />
+                {PROJECT_PALETTE.map((c, i) => (
+                  <Pressable accessibilityRole="button" key={c} style={[styles.swatch, { backgroundColor: c }, color === c && styles.swatchSelected]} onPress={() => setColor(c)} accessibilityLabel={`Color ${i + 1} of ${PROJECT_PALETTE.length}`} accessibilityState={{ selected: color === c }} />
                 ))}
               </View>
-              <Pressable style={[styles.addBtn, !name.trim() && styles.addBtnDisabled]} onPress={handleSave} disabled={!name.trim()}>
+              <Pressable accessibilityRole="button" style={[styles.addBtn, !name.trim() && styles.addBtnDisabled]} onPress={handleSave} disabled={!name.trim()}>
                 <Text style={styles.addBtnText}>Save</Text>
               </Pressable>
               {mode.kind === 'edit' && (
-                <Pressable style={styles.deleteBtn} onPress={handleDelete}>
+                <Pressable accessibilityRole="button" style={styles.deleteBtn} onPress={handleDelete}>
                   <Text style={styles.deleteBtnText}>{confirmingDelete ? 'Tap again to delete' : 'Delete project'}</Text>
                 </Pressable>
               )}
-              <Pressable style={styles.cancel} onPress={() => { setConfirmingDelete(false); setMode({ kind: 'list' }); }}>
+              <Pressable accessibilityRole="button" style={styles.cancel} onPress={() => { setConfirmingDelete(false); setMode({ kind: 'list' }); }}>
                 <Text style={styles.cancelText}>Back</Text>
               </Pressable>
             </>

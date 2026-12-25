@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { colors } from '@/constants/theme';
 import { db } from '@/db/client';
 import { habits, pomodoroSession, task } from '@/db/schema';
@@ -74,9 +75,7 @@ export default function DataSettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Data</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -86,9 +85,11 @@ export default function DataSettingsScreen(): React.JSX.Element {
           <Text style={styles.fieldLabel}>Export</Text>
           <Text style={styles.hint}>Download all your tasks, habits, sessions, and settings as a JSON file.</Text>
           <Pressable
+            accessibilityRole="button"
             style={[styles.actionBtn, exporting && styles.actionBtnDisabled]}
             onPress={() => void handleExport()}
             disabled={exporting}
+            accessibilityLabel="Export data"
           >
             {exporting ? (
               <ActivityIndicator color={colors.surface} size="small" />
@@ -105,9 +106,11 @@ export default function DataSettingsScreen(): React.JSX.Element {
           <Text style={styles.fieldLabel}>Import</Text>
           <Text style={styles.hint}>Restore data from a previously exported file. This replaces all current data.</Text>
           <Pressable
+            accessibilityRole="button"
             style={[styles.actionBtnOutline, importing && styles.actionBtnDisabled]}
             onPress={() => void handleImport()}
             disabled={importing}
+            accessibilityLabel="Choose file to import"
           >
             {importing ? (
               <ActivityIndicator color={colors.text} size="small" />

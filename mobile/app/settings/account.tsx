@@ -5,6 +5,7 @@ import { ApiError } from '@pomodoso/api';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { ProUpsell } from '@/components/ProUpsell';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -111,9 +112,7 @@ export default function AccountSettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.headerTitle}>Account & Sync</Text>
         <View style={{ width: 24 }} />
       </View>
@@ -128,7 +127,7 @@ export default function AccountSettingsScreen(): React.JSX.Element {
                 <Text style={styles.accountEmail}>{auth.session.user.email}</Text>
                 <Text style={[styles.hint, isPro && styles.proHint]}>{isPro ? '✓ Pro' : 'Free plan'}</Text>
               </View>
-              <Pressable style={styles.actionBtnOutline} onPress={handleSignOut}>
+              <Pressable accessibilityRole="button" style={styles.actionBtnOutline} onPress={handleSignOut}>
                 <Text style={styles.actionBtnOutlineText}>Sign out</Text>
               </Pressable>
             </View>
@@ -139,12 +138,12 @@ export default function AccountSettingsScreen(): React.JSX.Element {
                 : 'The other device can download the last agent changes. Changes on this device stay here.'}</Text>
             )}
             {limited && deviceStatus === 'elsewhere' && (
-              <Pressable style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={confirmSwitchDevice} disabled={syncing}>
+              <Pressable accessibilityRole="button" style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={confirmSwitchDevice} disabled={syncing}>
                 <Text style={styles.actionBtnOutlineText}>Use this device instead</Text>
               </Pressable>
             )}
             {(isPro || limited && deviceStatus === 'ready') && (
-              <Pressable style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={() => void handleSyncNow()} disabled={syncing}>
+              <Pressable accessibilityRole="button" style={[styles.actionBtnOutlineFull, syncing && styles.actionBtnDisabled]} onPress={() => void handleSyncNow()} disabled={syncing} accessibilityLabel="Sync now">
                 {syncing ? (
                   <ActivityIndicator color={colors.text} size="small" />
                 ) : (
@@ -163,9 +162,11 @@ export default function AccountSettingsScreen(): React.JSX.Element {
             )}
 
             <Pressable
+              accessibilityRole="button"
               style={[styles.deleteBtn, deleting && styles.actionBtnDisabled]}
               onPress={handleDeleteAccount}
               disabled={deleting}
+              accessibilityLabel="Delete account"
             >
               {deleting ? (
                 <ActivityIndicator color={colors.accent} size="small" />
@@ -185,7 +186,7 @@ export default function AccountSettingsScreen(): React.JSX.Element {
               Sign in to sync this device with your other ones. Everything you already have keeps working offline
               without an account.
             </Text>
-            <Pressable style={styles.actionBtn} onPress={() => router.push('/login')}>
+            <Pressable accessibilityRole="button" style={styles.actionBtn} onPress={() => router.push('/login')}>
               <Ionicons name="log-in-outline" size={15} color={colors.surface} />
               <Text style={styles.actionBtnText}>Sign in</Text>
             </Pressable>

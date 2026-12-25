@@ -9,11 +9,11 @@ import { colors, fontMono } from '@/constants/theme';
 // buttons over the text, and a Write/Preview toggle. Both use
 // @pomodoso/types' applyFormat, so a button does the same thing in each.
 
-const BUTTONS: { kind: FormatKind; label: string; style?: object }[] = [
-  { kind: 'bold', label: 'B', style: { fontWeight: '800' } },
-  { kind: 'italic', label: 'I', style: { fontStyle: 'italic' } },
-  { kind: 'bullet', label: '•' },
-  { kind: 'code', label: '`', style: { fontFamily: fontMono } },
+const BUTTONS: { kind: FormatKind; name: string; label: string; style?: object }[] = [
+  { kind: 'bold', name: 'Bold', label: 'B', style: { fontWeight: '800' } },
+  { kind: 'italic', name: 'Italic', label: 'I', style: { fontStyle: 'italic' } },
+  { kind: 'bullet', name: 'Bullet list', label: '•' },
+  { kind: 'code', name: 'Code', label: '`', style: { fontFamily: fontMono } },
 ];
 
 export function DescriptionEditor({ value, onChange, onCommit, label = 'Description', placeholder = 'Describe this task…' }: {
@@ -55,7 +55,7 @@ export function DescriptionEditor({ value, onChange, onCommit, label = 'Descript
         <Text style={styles.label}>{label}</Text>
         <View style={styles.tabs}>
           {(['write', 'preview'] as const).map(t => (
-            <Pressable key={t} onPress={() => switchTab(t)} style={[styles.tab, tab === t && styles.tabOn]}>
+            <Pressable key={t} onPress={() => switchTab(t)} style={[styles.tab, tab === t && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
               <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === 'write' ? 'Write' : 'Preview'}</Text>
             </Pressable>
           ))}
@@ -66,13 +66,14 @@ export function DescriptionEditor({ value, onChange, onCommit, label = 'Descript
         <>
           <View style={styles.toolbar}>
             {BUTTONS.map(b => (
-              <Pressable key={b.kind} onPress={() => format(b.kind)} style={styles.fmtBtn} hitSlop={4} accessibilityLabel={b.kind}>
-                <Text style={[styles.fmtText, b.style]}>{b.label}</Text>
+              <Pressable accessibilityRole="button" key={b.kind} onPress={() => format(b.kind)} style={styles.fmtBtn} hitSlop={4} accessibilityLabel={b.name}>
+                <Text style={[styles.fmtText, b.style]} maxFontSizeMultiplier={1.4}>{b.label}</Text>
               </Pressable>
             ))}
           </View>
           <TextInput
             style={styles.input}
+            accessibilityLabel={label}
             value={value}
             onChangeText={text => {
               setForced(undefined);
@@ -100,7 +101,7 @@ export function DescriptionEditor({ value, onChange, onCommit, label = 'Descript
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 18 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  header: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   label: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.textTertiary },
   tabs: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 8, overflow: 'hidden' },
   tab: { paddingHorizontal: 10, paddingVertical: 4 },

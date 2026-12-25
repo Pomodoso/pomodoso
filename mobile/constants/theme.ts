@@ -1,5 +1,8 @@
 // Same design tokens as docs/mockups/mobile/*.html — keep in sync until this
 // becomes a shared package consumed by more than one native client.
+//
+// Every colour used for text reaches 4.5:1 on bg, surface and its own soft
+// background, and under white. Keep it that way when changing one.
 export const colors = {
   bg: '#FBFAF7',
   surface: '#FFFFFF',
@@ -7,18 +10,21 @@ export const colors = {
   borderStrong: '#D6D2C8',
   text: '#1A1A17',
   textSecondary: '#5F5D55',
-  textTertiary: '#98948A',
-  accent: '#C8553D',
+  textTertiary: '#6F6B62',
+  accent: '#B44C37',
+  // The logo's own colour, for the mark itself: it has to match the static
+  // native splash. Too light for text.
+  brand: '#C8553D',
   accentSoft: '#FAEEEA',
-  success: '#4A7C4A',
+  success: '#477747',
   successSoft: '#EBF1E9',
-  warning: '#B07A1F',
+  warning: '#92651A',
   warningSoft: '#FAF1DE',
-  info: '#4A6FA5',
+  info: '#486CA1',
   infoSoft: '#E9EFF7',
-  delayed: '#7B5DB4', // matches extension's TaskStatus 'delayed' — no existing token fit
+  delayed: '#795CB1', // matches extension's TaskStatus 'delayed' — no existing token fit
   delayedSoft: '#F1ECF9',
-  break: '#2E8B8B', // extension's badge color scheme: "break = teal"
+  break: '#287878', // extension's badge color scheme: "break = teal"
   breakSoft: '#E7F3F3',
 } as const;
 

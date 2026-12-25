@@ -6,6 +6,7 @@ import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View
 import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { colors } from '@/constants/theme';
 
 // Same destination the extension's Support row opens.
@@ -56,14 +57,15 @@ interface NavRowProps {
 }
 
 function NavRow({ icon, title, description, onPress, isLast }: NavRowProps): React.JSX.Element {
+  const largeText = useLargeText();
   return (
-    <Pressable style={[styles.navRow, isLast && styles.navRowLast]} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={[styles.navRow, isLast && styles.navRowLast]} onPress={onPress} accessibilityLabel={`${title}, ${description}`}>
       <View style={styles.navIcon}>
         <Ionicons name={icon} size={17} color={colors.textSecondary} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.navTitle}>{title}</Text>
-        <Text style={styles.navDescription} numberOfLines={1}>
+        <Text style={styles.navDescription} numberOfLines={largeText ? 4 : 1}>
           {description}
         </Text>
       </View>
@@ -73,6 +75,7 @@ function NavRow({ icon, title, description, onPress, isLast }: NavRowProps): Rea
 }
 
 export default function SettingsScreen(): React.JSX.Element {
+  const largeText = useLargeText();
   const auth = useAuth();
   const { workspace, isAll } = useWorkspace();
   const { settings } = useSettings();
@@ -123,6 +126,8 @@ export default function SettingsScreen(): React.JSX.Element {
           <Pressable
             style={[styles.navRow, styles.navRowLast]}
             onPress={notificationsGranted === false ? () => void Linking.openSettings() : undefined}
+            accessibilityRole={notificationsGranted === false ? 'button' : 'text'}
+            accessibilityLabel={`Pomodoro alerts, ${notificationsGranted === null ? 'checking' : notificationsGranted ? 'notifications enabled' : 'blocked, opens system settings'}`}
           >
             <View style={styles.navIcon}>
               <Ionicons
@@ -133,7 +138,7 @@ export default function SettingsScreen(): React.JSX.Element {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.navTitle}>Pomodoro alerts</Text>
-              <Text style={styles.navDescription} numberOfLines={1}>
+              <Text style={styles.navDescription} numberOfLines={largeText ? 4 : 1}>
                 {notificationsGranted === null
                   ? 'Checking…'
                   : notificationsGranted

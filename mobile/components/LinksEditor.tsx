@@ -39,13 +39,13 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
     <View>
       {links.map((link, i) => (
         <View key={`${link.url}-${i}`} style={styles.linkRow}>
-          <Pressable style={styles.linkBody} onPress={() => handleOpen(link.url)}>
+          <Pressable style={styles.linkBody} onPress={() => handleOpen(link.url)} accessibilityRole="link" accessibilityLabel={link.label}>
             <Ionicons name="link" size={14} color={colors.info} />
             <Text style={styles.linkLabel} numberOfLines={1}>
               {link.label}
             </Text>
           </Pressable>
-          <Pressable onPress={() => handleRemove(i)} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={() => handleRemove(i)} hitSlop={8} accessibilityLabel={`Remove link ${link.label}`}>
             <Ionicons name="close" size={16} color={colors.textTertiary} />
           </Pressable>
         </View>
@@ -55,6 +55,7 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
         <View style={styles.addForm}>
           <TextInput
             style={styles.input}
+            accessibilityLabel="Link URL"
             placeholder="https://…"
             placeholderTextColor={colors.textTertiary}
             value={url}
@@ -65,16 +66,18 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
           />
           <TextInput
             style={styles.input}
+            accessibilityLabel="Link label"
             placeholder="Label (optional)"
             placeholderTextColor={colors.textTertiary}
             value={label}
             onChangeText={setLabel}
           />
           <View style={styles.addFormActions}>
-            <Pressable style={styles.addFormBtn} onPress={handleAdd} disabled={!url.trim()}>
+            <Pressable accessibilityRole="button" style={styles.addFormBtn} onPress={handleAdd} disabled={!url.trim()}>
               <Text style={[styles.addFormBtnText, !url.trim() && styles.addFormBtnTextDisabled]}>Add</Text>
             </Pressable>
             <Pressable
+              accessibilityRole="button"
               style={styles.addFormBtn}
               onPress={() => {
                 setAdding(false);
@@ -87,7 +90,7 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
           </View>
         </View>
       ) : (
-        <Pressable style={styles.addBtn} onPress={() => setAdding(true)}>
+        <Pressable accessibilityRole="button" style={styles.addBtn} onPress={() => setAdding(true)} accessibilityLabel="Add link">
           <Ionicons name="add" size={14} color={colors.textTertiary} />
           <Text style={styles.addBtnText}>Add link</Text>
         </Pressable>
