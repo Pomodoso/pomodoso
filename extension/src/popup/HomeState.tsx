@@ -19,6 +19,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useLocalStorage } from './useStorage';
 import { TodaySectionHeader } from './TodaySectionHeader';
+import { TodayVelocity } from './TodayVelocity';
 import { DND_MEASURING, dragStyle, useDragResizeGuard } from './dragGuard';
 import { HabitClockBar, HabitClockButton, HabitClockContext } from './HabitClock';
 import { DoneToggle, HabitDayCard, HabitStreak, HabitWeek, habitDayRules, useSettlingDone } from './HabitDay';
@@ -43,7 +44,7 @@ import {
 import { setMeetingTrackMode } from '../calendarSync';
 import { useWeekImport, WeekStrip } from './ScheduleWeek';
 import type { AchievementTier, ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
-import { dayComplete, habitDayProgress, habitDueOn, perfectDayStreakBefore } from '@pomodoso/types';
+import { dayComplete, habitDayProgress, habitDueOn, perfectDayStreakBefore, todayVelocity } from '@pomodoso/types';
 import type { SelectedTask, TodayTask, TaskStatus, Project, TimerSettings, TimeLogEntry, Workspace } from './App';
 import {
   db, now, localDate,
@@ -848,6 +849,10 @@ export function HomeState({
 
   const completedPriorities = todayPriorities.filter(t => t.status === 'done').length;
   const completedTasks = todayTasks.filter(t => t.status === 'done').length;
+  const velocity = todayVelocity(
+    [...todayPriorities, ...todayTasks],
+    occurrences.map(o => ({ id: o.task.id, occurrence: o.occurrence, resolved: o.resolved })),
+  );
 
   return (
     <HabitClockContext.Provider value={habitClock}>
@@ -1477,6 +1482,7 @@ export function HomeState({
                 </button>
               </div>
             )}
+            {velocity && <TodayVelocity velocity={velocity} />}
             {occurrences.length > 0 && (
               <section style={{ margin: '8px 12px', padding: '0 8px 4px', borderRadius: 'var(--radius-md)', background: 'color-mix(in srgb, var(--color-info) 7%, var(--color-bg))', border: '1px solid color-mix(in srgb, var(--color-info) 25%, transparent)' }}>
                 <SectionHeader label="Recurring today" done={occurrences.filter(o => o.resolved).length} total={occurrences.length} />
@@ -1745,8 +1751,6 @@ export function HomeState({
                   .reduce((sum, e) => sum + e.durationSeconds, 0) / 60
               )}
               meetingMinutesToday={visibleMeetings.filter(m => m.logged).reduce((sum, m) => sum + (m.loggedMinutes ?? 0), 0)}
-              tasksDone={completedPriorities + completedTasks + occurrences.filter(o => o.resolved === 'done').length}
-              tasksTotal={todayPriorities.length + todayTasks.length + occurrences.length}
             />
           </>
         )}
@@ -2591,13 +2595,11 @@ function SortableHabitRow({ id, style, children }: {
 }
 
 function TodayFooter({
-  pomosToday, trackedMinutesToday, meetingMinutesToday, tasksDone, tasksTotal,
+  pomosToday, trackedMinutesToday, meetingMinutesToday,
 }: {
   pomosToday: number;
   trackedMinutesToday: number;
   meetingMinutesToday: number;
-  tasksDone: number;
-  tasksTotal: number;
 }) {
   const fmtTime = (mins: number) => {
     if (mins === 0) return '0m';
@@ -2607,7 +2609,6 @@ function TodayFooter({
   };
 
   const parts = [
-    `${tasksDone}/${tasksTotal} tasks`,
     `${pomosToday} pomo${pomosToday !== 1 ? 's' : ''}`,
     `${fmtTime(trackedMinutesToday)} tracked`,
     ...(meetingMinutesToday > 0 ? [`${fmtTime(meetingMinutesToday)} meetings`] : []),
