@@ -73,16 +73,38 @@ export function placementChanges(
 }
 
 /**
+ * What a status change writes about This week. Resolving stamps when, since
+ * `updatedAt` moves on any later edit. Reopening the same day keeps the task
+ * in This week; after that it had already left, so it goes to the Backlog.
+ */
+export function thisWeekStatusChanges(
+  task: { status: string; thisWeekAt?: string | null | undefined; thisWeekResolvedAt?: string | null | undefined },
+  status: string,
+  now: string,
+  isToday: (instant: string) => boolean,
+): { thisWeekAt?: null; thisWeekResolvedAt?: string | null } {
+  const resolved = statusPlacement(status) === 'end';
+  if (!task.thisWeekAt || resolved === (statusPlacement(task.status) === 'end')) return {};
+  if (resolved) return { thisWeekResolvedAt: now };
+  const stays = !!task.thisWeekResolvedAt && isToday(task.thisWeekResolvedAt);
+  return { ...(stays ? {} : { thisWeekAt: null }), thisWeekResolvedAt: null };
+}
+
+/**
  * The rows of the This week section: in the order they were added, resolved
- * ones last. A resolved task stays for the day it was resolved, like in Today.
+ * ones last. A resolved task stays for the day it was resolved, like in Today;
+ * one resolved by a client that doesn't stamp that leaves right away.
  */
 export function thisWeekTasks<T>(
   tasks: readonly T[],
-  read: (task: T) => PlacedTask & { status: string; updatedToday: boolean },
+  read: (task: T) => PlacedTask & { status: string; thisWeekResolvedAt?: string | null | undefined },
+  /** Only asked about resolved tasks in This week: it formats a date. */
+  isToday: (instant: string) => boolean,
 ): T[] {
   return tasks
     .map(task => ({ task, view: read(task) }))
-    .filter(({ view }) => taskPlacementOf(view) === 'week' && (statusPlacement(view.status) !== 'end' || view.updatedToday))
+    .filter(({ view }) => taskPlacementOf(view) === 'week'
+      && (statusPlacement(view.status) !== 'end' || (!!view.thisWeekResolvedAt && isToday(view.thisWeekResolvedAt))))
     .sort((a, b) =>
       Number(statusPlacement(a.view.status) === 'end') - Number(statusPlacement(b.view.status) === 'end')
       || (a.view.thisWeekAt ?? '').localeCompare(b.view.thisWeekAt ?? ''))

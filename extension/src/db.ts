@@ -73,6 +73,8 @@ export interface TaskRow extends SyncMeta {
   // When the task was put in This week; also the section's order (see
   // taskPlacementOf in @pomodoso/types).
   thisWeekAt?: string | undefined;
+  // When it was resolved while in This week; it shows there for that day.
+  thisWeekResolvedAt?: string | undefined;
 }
 
 export interface TaskOrderRow {

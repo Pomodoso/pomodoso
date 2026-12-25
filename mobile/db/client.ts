@@ -316,6 +316,7 @@ function initDb(): void {
       completed_dates TEXT NOT NULL DEFAULT '[]',
       scheduled_for TEXT,
       this_week_at TEXT,
+      this_week_resolved_at TEXT,
       description TEXT,
       links TEXT NOT NULL DEFAULT '[]',
       note_entries TEXT NOT NULL DEFAULT '[]',
@@ -475,6 +476,11 @@ function initDb(): void {
   // When a task was put in This week. Null for every existing task.
   try {
     expoDb.execSync('ALTER TABLE task ADD COLUMN this_week_at TEXT;');
+  } catch {
+    /* column already present */
+  }
+  try {
+    expoDb.execSync('ALTER TABLE task ADD COLUMN this_week_resolved_at TEXT;');
   } catch {
     /* column already present */
   }

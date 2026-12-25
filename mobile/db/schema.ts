@@ -236,6 +236,8 @@ export const task = sqliteTable('task', {
   // When the task was put in This week; also the section's order. Mirrors the
   // extension's Task.thisWeekAt (see taskPlacementOf in @pomodoso/types).
   thisWeekAt: text('this_week_at'),
+  // When it was resolved while in This week; it shows there for that day.
+  thisWeekResolvedAt: text('this_week_resolved_at'),
   description: text('description'),
   // JSON-serialized TaskLink[] — mirrors extension's Task.links.
   links: text('links').notNull().default('[]'),

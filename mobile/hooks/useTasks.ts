@@ -1,5 +1,5 @@
 import type { RecurrenceRule, TaskPlacement } from '@pomodoso/types';
-import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, resolveTaskPlacement, placementChanges, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue, thisWeekTasks } from '@pomodoso/types';
+import { recurrenceClock, applyStatusPlacement, changeOccurrence, recurringToday, insertTodayTask, resolveTaskPlacement, placementChanges, sameRecurrenceSchedule, statusIdForSystemChange, taskScheduleDue, thisWeekStatusChanges, thisWeekTasks } from '@pomodoso/types';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect } from 'react';
@@ -211,8 +211,8 @@ export function useTasks() {
     inPriorities: t.isPriority,
     inToday: t.isToday,
     status: t.status,
-    updatedToday: isUpdatedToday(t.updatedAt, today),
-  }));
+    thisWeekResolvedAt: t.thisWeekResolvedAt,
+  }), at => isUpdatedToday(at, today));
 
   // targetWorkspaceId is explicit because under "All workspaces" there is no
   // active one to infer from — falling back silently would drop the task into
@@ -291,7 +291,13 @@ export function useTasks() {
       // should not leave it dated as finished.
       const resolvedNow = isResolvedStatus(status);
       db.update(task)
-        .set({ status, statusId: nextStatusId, updatedAt: nowIso, completedAt: resolvedNow ? (current?.completedAt ?? nowIso) : null })
+        .set({
+          status,
+          statusId: nextStatusId,
+          updatedAt: nowIso,
+          completedAt: resolvedNow ? (current?.completedAt ?? nowIso) : null,
+          ...thisWeekStatusChanges(current, status, nowIso, at => isUpdatedToday(at, today)),
+        })
         .where(eq(task.id, id))
         .run();
     }

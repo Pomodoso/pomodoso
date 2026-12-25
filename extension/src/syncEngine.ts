@@ -575,6 +575,7 @@ function taskExtra(t: TaskRow): Record<string, unknown> {
   // Null when unset so a cleared date (it arrived, or was removed) travels.
   writeExtra(extra, 'scheduledFor', t.scheduledFor ?? null);
   writeExtra(extra, 'thisWeekAt', t.thisWeekAt ?? null);
+  writeExtra(extra, 'thisWeekResolvedAt', t.thisWeekResolvedAt ?? null);
   return extra;
 }
 
@@ -761,6 +762,7 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
       const statusId = readExtra(extra, 'statusId', existing?.statusId);
       const scheduledFor = readExtra<string | null | undefined>(extra, 'scheduledFor', existing?.scheduledFor);
       const thisWeekAt = readExtra<string | null | undefined>(extra, 'thisWeekAt', existing?.thisWeekAt);
+      const thisWeekResolvedAt = readExtra<string | null | undefined>(extra, 'thisWeekResolvedAt', existing?.thisWeekResolvedAt);
       const row: TaskRow = {
         ...(existing ?? {}),
         id,
@@ -782,6 +784,7 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
         // would otherwise keep a date the sender removed.
         scheduledFor: scheduledFor ?? undefined,
         thisWeekAt: thisWeekAt ?? undefined,
+        thisWeekResolvedAt: thisWeekResolvedAt ?? undefined,
         updatedAt: updated_at, syncedAt,
         ...(deleted_at ? { deletedAt: deleted_at } : {}),
       };
