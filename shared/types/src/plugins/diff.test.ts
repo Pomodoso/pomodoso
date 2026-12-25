@@ -70,6 +70,45 @@ test('reading list 1.3.0 is an additive update of 1.2.0 that keeps its records',
   assert.equal(createEvaluator(latest, ctx).computed('to_read'), 2);
 });
 
+/** The shipped file without what 1.5.0 added: the reading clock and its total. */
+function readingList140(latest: PluginManifest): PluginManifest {
+  const old = structuredClone(latest) as Mutable;
+  old.version = '1.4.0';
+  old.collections[0].fields = old.collections[0].fields.filter((f: Mutable) => f.key !== 'time_spent');
+  delete old.computed.time_year;
+  for (const b of old.views.flatMap((v: Mutable) => v.blocks)) {
+    if (b.type === 'stat-row') b.items = b.items.filter((it: Mutable) => it.value !== '$time_year');
+  }
+  const r = validatePluginData(old);
+  if (!r.ok) assert.fail(JSON.stringify(r.issues));
+  return r.manifest;
+}
+
+test('reading list 1.5.0 adds an optional reading clock: additive, and it needs Apps 0.6', () => {
+  const r = parsePluginFile(readFileSync(new URL('./examples/reading-list.yaml', import.meta.url), 'utf8'));
+  if (!r.ok) assert.fail(JSON.stringify(r.issues));
+  const prev = readingList140(r.manifest);
+  const update = checkUpdate(prev, r.manifest);
+  assert.equal(update.kind, 'additive');
+  assert.deepEqual(update.issues, []);
+  assert.equal(update.migrates, false);
+  assert.equal(requiredAppsVersion(prev), '0.2');
+  assert.equal(requiredAppsVersion(r.manifest), '0.6');
+
+  const link = r.manifest.collections[0]!;
+  const old = { title: 'A', status: 'done', done_on: '2026-10-02' };
+  assert.deepEqual(missingFields(link, old), []);
+  const record = (id: string, data: Record<string, unknown>): PluginRecord => ({ id, collection: 'link', created_at: '2026-10-01T00:00:00Z', data });
+  const records = [
+    record('a', old),
+    record('b', { ...old, time_spent: 45 }),
+    record('c', { ...old, done_on: '2025-03-01', time_spent: 100 }),
+    record('d', { title: 'B', status: 'to_read', time_spent: 100 }),
+  ];
+  const ctx = { today: '2026-10-21', now: '2026-10-21T18:00:00Z', timeZone: 'UTC', weekStart: 0, installedOn: '2026-10-01', records };
+  assert.equal(createEvaluator(r.manifest, ctx).computed('time_year'), 45);
+});
+
 test('reading list 1.4.0 and kanban 1.2.0 are additive and keep their records', () => {
   const ctx = { today: '2026-10-21', now: '2026-10-21T18:00:00Z', timeZone: 'UTC', weekStart: 0, installedOn: '2026-10-01' };
   for (const [name, version, collection, added, appsVersion, data] of [
@@ -79,7 +118,8 @@ test('reading list 1.4.0 and kanban 1.2.0 are additive and keep their records', 
     const r = parsePluginFile(readFileSync(new URL(`./examples/${name}.yaml`, import.meta.url), 'utf8'));
     if (!r.ok) assert.fail(JSON.stringify(r.issues));
     // The previous version: without the new fields, and without the views showing them.
-    const old = structuredClone(r.manifest) as Mutable;
+    const latest = name === 'reading-list' ? readingList140(r.manifest) : r.manifest;
+    const old = structuredClone(latest) as Mutable;
     old.version = version;
     const c = old.collections.find((x: Mutable) => x.key === collection);
     c.fields = c.fields.filter((f: Mutable) => !(added as readonly string[]).includes(f.key));
@@ -90,16 +130,16 @@ test('reading list 1.4.0 and kanban 1.2.0 are additive and keep their records', 
     const prev = validatePluginData(old);
     if (!prev.ok) assert.fail(JSON.stringify(prev.issues));
 
-    const update = checkUpdate(prev.manifest, r.manifest);
+    const update = checkUpdate(prev.manifest, latest);
     assert.equal(update.kind, 'additive', name);
     assert.deepEqual(update.issues, []);
     assert.equal(requiredAppsVersion(prev.manifest), appsVersion, name);
-    assert.equal(requiredAppsVersion(r.manifest), appsVersion, name);
+    assert.equal(requiredAppsVersion(latest), appsVersion, name);
 
-    const spec = r.manifest.collections.find((x) => x.key === collection)!;
+    const spec = latest.collections.find((x) => x.key === collection)!;
     assert.deepEqual(missingFields(spec, data), [], name);
     const saved: PluginRecord = { id: 'a', collection, created_at: '2026-10-01T00:00:00Z', data };
-    const [shown] = createEvaluator(r.manifest, { ...ctx, records: [saved] }).records(collection);
+    const [shown] = createEvaluator(latest, { ...ctx, records: [saved] }).records(collection);
     assert.deepEqual(shown?.data, data, name);
     for (const key of added) assert.equal(recordSortValue(spec, saved, key), undefined, `${name}: ${key} has no default`);
   }

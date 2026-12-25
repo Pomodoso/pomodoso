@@ -9,6 +9,7 @@ import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { untouchedSeedIds } from '@/utils/seed';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED } from '@/utils/recovery';
+import { forgetAppClock } from '@/hooks/useAppTimer';
 import { forgetHabitClock } from '@/hooks/useHabitTimer';
 import { markTaskOrderDirty } from '@/utils/sync';
 import { wireKeyFor } from '@/utils/syncedSettings';
@@ -53,6 +54,8 @@ const EXCLUDED_SETTINGS = new Set([
   'habit_end_date_unrecovered',
   // A running habit clock belongs to this device (useHabitTimer).
   'habit_timer',
+  // A running app clock too (useAppTimer).
+  'app_timer',
   // The running break and the focus session it follows (useTimer).
   'break_focus_session',
 ]);
@@ -324,6 +327,9 @@ export async function importBackup(json: string): Promise<void> {
         // replaced: forgotten, not stopped (useHabitTimer). Its alert is
         // cancelled only after the commit, like the sessions' below.
         clockNotification = forgetHabitClock();
+      } else if (name === 'plugin' || name === 'pluginRecord') {
+        // Likewise an app clock and the records being replaced (useAppTimer).
+        forgetAppClock();
       } else if (name === 'project') {
         tx.delete(settings).where(eq(settings.key, PROJECT_END_DATE_UNRECOVERED)).run();
       }

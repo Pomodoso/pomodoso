@@ -9,7 +9,7 @@ import {
   type PluginCollection,
   type PluginField,
 } from '@pomodoso/types/plugins';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
@@ -25,6 +25,8 @@ interface RecordFormProps {
   collection: PluginCollection;
   choices?: FieldChoices | undefined;
   saved?: Record<string, unknown> | undefined;
+  /** The ▶/⏸ of a saved record's `timer` field; it calls `onPress` when pressed. */
+  clock?: ((field: PluginField, onPress: () => void) => ReactNode) | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -40,7 +42,7 @@ const TEXT_MAX = 2000;
 const LONGTEXT_MAX = 20000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps): React.JSX.Element {
+export function RecordForm({ collection, settings, initial, saved, occurredAt, choices, clock, submitLabel, disabled, onSubmit, onCancel, onDelete }: RecordFormProps): React.JSX.Element {
   const isEvent = collection.kind === 'event';
   const [when, setWhen] = useState(() => toLocalInput(occurredAt ?? new Date().toISOString()));
   const [whenTouched, setWhenTouched] = useState(false);
@@ -50,7 +52,19 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
     return out;
   });
   const [pending, setPending] = useState(false);
-  const { data, options } = recordFormState(collection, draft, saved, choices);
+  // A `timer` field follows the stored value until it's typed in, so saving
+  // the form doesn't undo what the clock added while it was open.
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
+  const live = { ...draft };
+  for (const f of collection.fields) if (f.timer && saved && !typed.has(f.key)) live[f.key] = saved[f.key];
+  const { data, options } = recordFormState(collection, live, saved, choices);
+  // Pressing a field's clock drops what was typed: it shows the saved value
+  // again. The count remounts the input, which keeps its own text.
+  const [presses, setPresses] = useState(0);
+  const follow = (key: string) => {
+    setTyped(t => new Set([...t].filter(k => k !== key)));
+    setPresses(n => n + 1);
+  };
   const badDates = collection.fields.filter(f => f.type === 'date' && typeof data[f.key] === 'string' && data[f.key] !== '' && !isRealDate(data[f.key] as string));
   // A number outside its field's range can't be saved (the extension's input
   // enforces the same bounds).
@@ -64,7 +78,10 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   const whenBad = isEvent && whenTouched && fromLocalInput(when) === null;
   const missing = missingFields(collection, data);
   const blocked = disabled || pending || missing.length > 0 || badDates.length > 0 || outOfRange.length > 0 || whenBad;
-  const set = (key: string, v: unknown) => setData(d => ({ ...d, [key]: v }));
+  const set = (key: string, v: unknown) => {
+    setData(d => ({ ...d, [key]: v }));
+    setTyped(t => new Set(t).add(key));
+  };
 
   function submit(): void {
     if (blocked) return;
@@ -105,7 +122,8 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
             {f.optional ? <Text style={{ color: colors.textTertiary, fontWeight: '400' }}> · optional</Text> : null}
           </Text>
           {f.description ? <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{f.description}</Text> : null}
-          <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
+          <FieldInput key={f.timer ? `${String(saved?.[f.key])}:${presses}` : f.key} field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
+          {f.timer && clock ? clock(f, () => follow(f.key)) : null}
           {badDates.includes(f) ? <Text style={styles.hint}>Use a real date, YYYY-MM-DD.</Text> : null}
           {outOfRange.includes(f) ? <Text style={styles.hint}>{rangeHint(f)}</Text> : null}
         </View>

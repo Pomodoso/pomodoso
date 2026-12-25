@@ -6,10 +6,11 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 // The app + sync engine read the access token from here; Supabase keeps its own
-// copy under STORAGE_KEY in chrome.storage.local. Both are kept in lock-step by
+// copy under AUTH_STORAGE_KEY in chrome.storage.local. Both are kept in lock-step by
 // the onAuthStateChange mirror below.
 const SESSION_KEY = 'auth_session';
-const STORAGE_KEY = 'sb-pomodoso-auth';
+/** Removed by Supabase on sign-out, or when the session expires for good. */
+export const AUTH_STORAGE_KEY = 'sb-pomodoso-auth';
 
 // chrome.storage.local-backed storage for Supabase. localStorage doesn't exist
 // in an MV3 service worker, so the default adapter loses the session whenever the
@@ -42,7 +43,7 @@ export function getExtensionSupabase(): SupabaseClient {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error('Auth not configured');
   const client = getSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     storage: chromeStorageAdapter,
-    storageKey: STORAGE_KEY,
+    storageKey: AUTH_STORAGE_KEY,
     // No background auto-refresh: the popup and the service worker are separate
     // contexts, and two GoTrue timers refreshing the same account rotate the
     // refresh token against each other → Supabase reuse detection signs the user

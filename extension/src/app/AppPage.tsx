@@ -8,6 +8,7 @@ import { db, localDate, type PluginRow } from '../db';
 import { toEngineRecord } from '@pomodoso/types/plugins';
 import { pluginActions, usePluginTasks } from '../popup/apps/appEnv';
 import { isSupported } from '../popup/apps/supported';
+import { useAppTimer } from '../popup/apps/useAppTimer';
 import { usePluginData } from '../popup/apps/usePluginData';
 import { useAuth } from '../popup/useAuth';
 
@@ -60,6 +61,7 @@ function Screen({ plugin, place, go }: { plugin: PluginRow; place: Place; go: (p
   const auth = useAuth();
   const { records, evaluator } = usePluginData(plugin, timezone, weekStart);
   const tasks = usePluginTasks();
+  const timer = useAppTimer();
   const actions = useMemo(() => pluginActions(plugin, timezone, weekStart), [plugin, timezone, weekStart]);
 
   const tabs = m.views.filter((v) => v.of === undefined);
@@ -119,6 +121,7 @@ function Screen({ plugin, place, go }: { plugin: PluginRow; place: Place; go: (p
             openRecord: (v, r) => go({ view: v, record: r }),
             wide,
             tasks,
+            timer,
           } satisfies PluginEnv}
         />
       </main>

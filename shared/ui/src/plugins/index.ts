@@ -5,4 +5,5 @@ export { PluginView, type PluginActions, type PluginEnv, type PluginTasks } from
 export { FieldInput, RecordForm, type FieldChoice } from './RecordForm.js';
 export { BreakdownBars, Legend, SeriesChart, YearGrid } from './charts.js';
 export { PluginIcon } from './PluginIcon.js';
+export { type PluginTimer } from './TimerButton.js';
 export { TodayWidget, type TodayWidgetProps } from './TodayWidget.js';

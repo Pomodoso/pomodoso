@@ -93,6 +93,10 @@ export default defineConfig({
           return 'assets/[name]-[hash].js';
         },
         chunkFileNames: 'assets/[name]-[hash].js',
+        // The background writes apps' records (the app clock), so it imports the
+        // app engine. Without this, the database lands in the engine's chunk and
+        // the popup loads the engine just to open it.
+        manualChunks: (id) => (id.endsWith('/extension/src/db.ts') ? 'db' : undefined),
         assetFileNames: 'assets/[name]-[hash][extname]',
       },
     },

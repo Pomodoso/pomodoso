@@ -13,6 +13,9 @@ import { connectCalendar, syncTodayMeetings } from './calendarSync';
 import { clearActiveTimerFromWorker, performBackgroundSync, pushActiveTimerFromWorker } from './syncEngine';
 import { providerRuleAllows } from './ticketRules';
 import { googleSignInFlow } from './authFlow';
+import { AUTH_STORAGE_KEY } from './supabaseClient';
+import { APP_TIMER_MESSAGE, type AppTimerOp } from './appTimer';
+import { runAppTimerOp } from './appTimerBackground';
 import { INSTALL_REQUEST_KEY, WEB_ORIGINS, isPluginSlug, type InstallRequest } from './installRequest';
 import { WEB_URL } from './webUrl';
 import { HABIT_TIMER_ALARM, HABIT_TIMER_MESSAGE, reachHabitTimerGoal, runHabitTimerOpInBackground, type HabitTimerOp } from './habitTimer';
@@ -82,6 +85,15 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 // The URL Chrome holds doesn't survive every browser restart reliably, and the
 // version in it changes on update; setting it again on startup keeps it right.
 chrome.runtime.onStartup.addListener(() => { void setUninstallSurvey(); });
+
+// Signed out (or the session expired): nothing can be edited, so a running app
+// clock is saved and stopped rather than left counting.
+chrome.storage.onChanged.addListener((changes, area) => {
+  const auth = area === 'local' ? changes[AUTH_STORAGE_KEY] : undefined;
+  if (auth && auth.newValue === undefined) {
+    void runAppTimerOp({ op: 'stop' }).catch(err => console.warn('Could not stop the app clock', err));
+  }
+});
 
 // ─── From the web app ─────────────────────────────────────────────────────────
 // Relayed by content-scripts/web-bridge.ts, which only runs on Pomodoso's site;
@@ -458,6 +470,13 @@ function handleMessage(
   // The habit clock: every change runs here, one at a time (habitTimer.ts).
   if (type === HABIT_TIMER_MESSAGE) {
     runHabitTimerOpInBackground((message as unknown as { op: HabitTimerOp }).op)
+      .then(() => sendResponse({ ok: true, data: null }))
+      .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+    return true;
+  }
+  // The app clock, likewise (appTimerBackground.ts).
+  if (type === APP_TIMER_MESSAGE) {
+    runAppTimerOp((message as unknown as { op: AppTimerOp }).op)
       .then(() => sendResponse({ ok: true, data: null }))
       .catch((err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     return true;
