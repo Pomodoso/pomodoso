@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { weekOf } from './habit-week.ts';
 import {
-  calendarRange, createImportCache, dayLabel, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
+  calendarRange, createImportCache, dayLabel, moveCalendarRecords, workspaceSuccessor, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
   planMeetingImport, recordSeenEvents, shownBySelection, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
 } from './meeting-calendar.ts';
 
@@ -255,4 +255,43 @@ test('over the bound the oldest days go, never what was just heard', () => {
   assert.equal(Object.keys(after).length, 3000);
   assert.ok(after['ancient']);
   assert.equal(after['k0'], undefined);
+});
+
+const ws = (id: string, name: string, over: { createdAt?: string; deletedAt?: string } = {}) =>
+  ({ id, name, createdAt: '2026-01-01T00:00:00Z', ...over });
+const gone = { deletedAt: '2026-02-01T00:00:00Z' };
+
+test('a merged workspace is succeeded by the living one of the same name with the smallest id', () => {
+  const workspaces = [ws('c', 'Personal'), ws('b', ' personal '), ws('d', 'Personal', gone), ws('a', 'Work', gone)];
+  assert.equal(workspaceSuccessor(workspaces, 'd'), 'b');
+  assert.equal(workspaceSuccessor(workspaces, 'c'), null);
+  // Deleted with no namesake, or unknown: nothing takes its records.
+  assert.equal(workspaceSuccessor(workspaces, 'a'), null);
+  assert.equal(workspaceSuccessor(workspaces, 'z'), null);
+});
+
+test('a workspace created again after the deletion is not a successor', () => {
+  // Another offset is still the same instant.
+  const recreated = ws('a', 'Work', { createdAt: '2026-02-01T00:01:01Z' });
+  assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated], 'd'), null);
+  const then = ws('e', 'Work', { createdAt: '2026-01-31T21:00:00-03:00' });
+  assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated, then], 'd'), 'e');
+});
+
+test('a minute of clock difference does not reject a real merge', () => {
+  const successor = (createdAt: string) => workspaceSuccessor([ws('d', 'Work', gone), ws('a', 'Work', { createdAt })], 'd');
+  assert.equal(successor('2026-02-01T00:01:00Z'), 'a');
+  assert.equal(successor('2026-02-01T00:01:00.001Z'), null);
+});
+
+test('a survivor renamed since the merge no longer matches', () => {
+  assert.equal(workspaceSuccessor([ws('a', 'Home'), ws('d', 'Personal', gone)], 'd'), null);
+});
+
+test('calendar records follow a merged workspace, unless the destination has its own', () => {
+  const records = { connections: { old: 'A' }, lists: { old: 'la', other: 'o' }, seen: {} };
+  assert.deepEqual(moveCalendarRecords(records, 'connections', 'old', 'new'),
+    { connections: { new: 'A' }, lists: { new: 'la', other: 'o' }, seen: {} });
+  const both = { connections: { old: 'A', new: 'B' }, lists: { old: 'la' }, seen: { old: 's' } };
+  assert.deepEqual(moveCalendarRecords(both, 'connections', 'old', 'new'), { connections: { new: 'B' }, lists: {}, seen: {} });
 });

@@ -7,6 +7,7 @@ import {
   getCalendarConnection,
   getCalendarLastSynced,
   getCalendarList,
+  onCalendarsMoved,
   syncTodayMeetings,
   updateSelectedCalendars,
 } from '@/utils/googleCalendar';
@@ -38,16 +39,24 @@ export function useGoogleCalendar(): {
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
+  // The workspace on screen now: a merge can change it while a call is out.
+  const currentWorkspace = useRef(workspaceId);
+  currentWorkspace.current = workspaceId;
+
   const refresh = useCallback(async () => {
+    const id = currentWorkspace.current;
     const [conn, calList, synced] = await Promise.all([
-      getCalendarConnection(workspaceId),
-      getCalendarList(workspaceId),
-      getCalendarLastSynced(workspaceId),
+      getCalendarConnection(id),
+      getCalendarList(id),
+      getCalendarLastSynced(id),
     ]);
+    if (currentWorkspace.current !== id) return;
     setConnection(conn);
     setCalendars(calList);
     setLastSynced(synced);
   }, [workspaceId]);
+
+  useEffect(() => onCalendarsMoved(() => void refresh()), [refresh]);
 
   useEffect(() => {
     setLoading(true);
@@ -57,13 +66,13 @@ export function useGoogleCalendar(): {
   async function connect(): Promise<void> {
     setConnecting(true);
     try {
-      await connectCalendar(workspaceId);
+      const connected = await connectCalendar(workspaceId);
       await refresh();
       // Immediate first sync, matching extension's background.ts calling
       // syncTodayMeetings right after a successful connect — otherwise
       // Home stays empty until the next foreground/interval sync tick.
       // A failed first import isn't a failed connection.
-      await syncTodayMeetings(workspaceId).catch(() => {});
+      await syncTodayMeetings(connected.workspaceId).catch(() => {});
       await refresh();
     } finally {
       setConnecting(false);

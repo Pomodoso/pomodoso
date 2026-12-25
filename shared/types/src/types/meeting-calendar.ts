@@ -392,6 +392,55 @@ export function planMeetingImport(input: {
   return plan;
 }
 
+// ─── Merged workspaces ────────────────────────────────────────────────────────
+
+interface MergeableWorkspace {
+  id: string;
+  name: string;
+  createdAt: string;
+  deletedAt?: string | null | undefined;
+}
+
+// The two instants compared below can come from different clocks: a pulled
+// row's createdAt is the server's, deletedAt the merging device's. Without some
+// slack a device running slightly behind would reject real merges.
+const CLOCK_SKEW_MS = 60_000;
+
+/** The living workspace that took over `wsId` when same-named ones were merged
+ *  (the smallest id, as in the merge itself). Null when `wsId` is alive, or
+ *  nothing took its place: a merge needs both, so one created after `wsId` was
+ *  deleted is a new workspace, not its successor. */
+export function workspaceSuccessor(workspaces: readonly MergeableWorkspace[], wsId: string): string | null {
+  const gone = workspaces.find(w => w.id === wsId);
+  if (!gone?.deletedAt) return null;
+  const key = gone.name.trim().toLowerCase();
+  const deletedAt = Date.parse(gone.deletedAt);
+  const living = workspaces
+    .filter(w => !w.deletedAt && w.name.trim().toLowerCase() === key && Date.parse(w.createdAt) <= deletedAt + CLOCK_SKEW_MS)
+    .map(w => w.id);
+  return living.sort((a, b) => a.localeCompare(b))[0] ?? null;
+}
+
+/**
+ * Moves one workspace's entry in each `Record<wsId, …>` of calendar settings.
+ * A destination with its own connection keeps everything of its own, so one
+ * account's calendar list is never paired with another's connection.
+ */
+export function moveCalendarRecords<K extends string>(
+  records: Readonly<Record<K, Readonly<Record<string, unknown>>>>,
+  connectionsKey: NoInfer<K>,
+  from: string,
+  to: string,
+): Record<K, Record<string, unknown>> {
+  const destinationWins = records[connectionsKey][to] !== undefined;
+  const moved = {} as Record<K, Record<string, unknown>>;
+  for (const key of Object.keys(records) as K[]) {
+    const { [from]: source, ...rest } = records[key];
+    moved[key] = source === undefined || destinationWins ? rest : { ...rest, [to]: source };
+  }
+  return moved;
+}
+
 // ─── Request cache ────────────────────────────────────────────────────────────
 
 /** `dropped`: nobody wanted the answer any more, or the connection changed. */

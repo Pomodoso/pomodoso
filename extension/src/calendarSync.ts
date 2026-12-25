@@ -255,6 +255,13 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
     fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(conn.accessToken)}`).catch(() => {});
   }
 
+  await forgetCalendar(wsId);
+}
+
+/** Drops a workspace's calendar settings from this device. Used alone when the
+ *  workspace is deleted: revoking would also cut off other workspaces connected
+ *  to the same Google account. A merge moves them instead (db.ts). */
+export async function forgetCalendar(wsId: string): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     await deleteFromRecord('calendar_connections', wsId);
     await deleteFromRecord('calendar_lists', wsId);
