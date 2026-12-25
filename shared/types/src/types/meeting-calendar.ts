@@ -401,6 +401,11 @@ interface MergeableWorkspace {
   deletedAt?: string | null | undefined;
 }
 
+// The two instants compared below can come from different clocks: a pulled
+// row's createdAt is the server's, deletedAt the merging device's. Without some
+// slack a device running slightly behind would reject real merges.
+const CLOCK_SKEW_MS = 60_000;
+
 /** The living workspace that took over `wsId` when same-named ones were merged
  *  (the smallest id, as in the merge itself). Null when `wsId` is alive, or
  *  nothing took its place: a merge needs both, so one created after `wsId` was
@@ -411,7 +416,7 @@ export function workspaceSuccessor(workspaces: readonly MergeableWorkspace[], ws
   const key = gone.name.trim().toLowerCase();
   const deletedAt = Date.parse(gone.deletedAt);
   const living = workspaces
-    .filter(w => !w.deletedAt && w.name.trim().toLowerCase() === key && Date.parse(w.createdAt) <= deletedAt)
+    .filter(w => !w.deletedAt && w.name.trim().toLowerCase() === key && Date.parse(w.createdAt) <= deletedAt + CLOCK_SKEW_MS)
     .map(w => w.id);
   return living.sort((a, b) => a.localeCompare(b))[0] ?? null;
 }

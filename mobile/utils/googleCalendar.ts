@@ -319,12 +319,19 @@ export async function connectCalendar(wsId: string): Promise<{ workspaceId: stri
     tokenExpiry: Date.now() + (tokenResult.expiresIn ?? 3600) * 1000,
   };
 
-  // A sync may have merged the workspace away during the sign-in.
-  const workspaceId = workspaceSuccessor(db.select().from(workspace).all(), wsId) ?? wsId;
-  await writeRecord('calendar_connections', workspaceId, connection);
-  await writeRecord('calendar_lists', workspaceId, calendars);
-  // What another account's calendars held says nothing about this one.
-  writeSeenEvents(workspaceId, () => undefined);
+  // A sync may have merged the workspace away during the sign-in. Finding the
+  // survivor and writing to it is one step of the queue (direct reads and
+  // writes inside), so no move can land in between.
+  const workspaceId = await queued(async () => {
+    const target = workspaceSuccessor(db.select().from(workspace).all(), wsId) ?? wsId;
+    const lists = await readRecord<CalendarInfo[]>('calendar_lists');
+    await setChunkedItem('calendar_lists', JSON.stringify({ ...lists, [target]: calendars }));
+    const connections = await readRecord<CalendarConnection>('calendar_connections');
+    await setChunkedItem('calendar_connections', JSON.stringify({ ...connections, [target]: connection }));
+    // What another account's calendars held says nothing about this one.
+    writeSeenEvents(target, () => undefined);
+    return target;
+  });
 
   return { workspaceId, connection, calendars };
 }
@@ -344,10 +351,21 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
   if (conn && CLIENT_ID) {
     AuthSession.revokeAsync({ token: conn.accessToken, clientId: CLIENT_ID }, discovery).catch(() => {});
   }
-  await deleteFromRecord('calendar_connections', wsId);
-  await deleteFromRecord('calendar_lists', wsId);
-  await deleteFromRecord('calendar_last_synced', wsId);
+  await forgetCalendar(wsId);
+}
+
+/** Drops a workspace's calendar records from this device. Used alone when the
+ *  workspace is deleted: revoking would also cut off other workspaces connected
+ *  to the same Google account. A merge moves them instead. */
+export async function forgetCalendar(wsId: string): Promise<void> {
+  // All queued before the first await: nothing can be queued in between.
+  const removed = Promise.all([
+    deleteFromRecord('calendar_connections', wsId),
+    deleteFromRecord('calendar_lists', wsId),
+    deleteFromRecord('calendar_last_synced', wsId),
+  ]);
   writeSeenEvents(wsId, () => undefined);
+  await removed;
 }
 
 // ─── Sync ───────────────────────────────────────────────────────────────────

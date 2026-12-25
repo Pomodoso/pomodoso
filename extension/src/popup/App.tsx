@@ -18,7 +18,7 @@ import {
   db, now, localDate, migrateFromChromeStorageIfNeeded, saveSyncedSetting,
   type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow, type TimeLogEntry,
 } from '../db';
-import { syncAllConnectedWorkspaces } from '../calendarSync';
+import { forgetCalendar, syncAllConnectedWorkspaces } from '../calendarSync';
 import { detectTicketFromRules } from '../ticketRules';
 import { taskMatchesTicket, urlsMatch } from '../urlMatch';
 import { initSync, clearSync, triggerSync, syncNow, useThisDeviceForAgentSync, type SyncStatus } from '../syncEngine';
@@ -1049,8 +1049,10 @@ function AppContent() {
   }, []);
 
   const deleteWorkspace = useCallback(async (id: string) => {
-    await db.transaction('rw', [db.workspaces, db.tasks, db.taskOrders], async () => {
+    await db.transaction('rw', [db.workspaces, db.tasks, db.taskOrders, db.settings], async () => {
       await db.workspaces.update(id, { deletedAt: now(), updatedAt: now() });
+      // Or a later workspace of the same name would inherit the Google account.
+      await forgetCalendar(id);
       await db.taskOrders.delete(id);
       // Unassign tasks from this workspace
       const affected = await db.tasks.where('workspaceId').equals(id).toArray();

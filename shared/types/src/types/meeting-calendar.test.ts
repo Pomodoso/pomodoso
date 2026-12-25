@@ -271,11 +271,17 @@ test('a merged workspace is succeeded by the living one of the same name with th
 });
 
 test('a workspace created again after the deletion is not a successor', () => {
-  // Same instant in another offset counts as existing then.
-  const recreated = ws('a', 'Work', { createdAt: '2026-02-01T00:00:01Z' });
+  // Another offset is still the same instant.
+  const recreated = ws('a', 'Work', { createdAt: '2026-02-01T00:01:01Z' });
   assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated], 'd'), null);
   const then = ws('e', 'Work', { createdAt: '2026-01-31T21:00:00-03:00' });
   assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated, then], 'd'), 'e');
+});
+
+test('a minute of clock difference does not reject a real merge', () => {
+  const successor = (createdAt: string) => workspaceSuccessor([ws('d', 'Work', gone), ws('a', 'Work', { createdAt })], 'd');
+  assert.equal(successor('2026-02-01T00:01:00Z'), 'a');
+  assert.equal(successor('2026-02-01T00:01:00.001Z'), null);
 });
 
 test('a survivor renamed since the merge no longer matches', () => {

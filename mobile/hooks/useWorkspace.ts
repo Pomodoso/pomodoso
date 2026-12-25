@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { db } from '@/db/client';
 import type { WorkspaceRow } from '@/db/schema';
 import { settings, workspace } from '@/db/schema';
+import { forgetCalendar } from '@/utils/googleCalendar';
 import { uid } from '@/utils/id';
 import { triggerSync } from '@/utils/sync';
 
@@ -121,6 +122,8 @@ export function useWorkspace(): {
     if (effectiveRows.length <= 1) return;
     const now = new Date().toISOString();
     db.update(workspace).set({ deletedAt: now, updatedAt: now }).where(eq(workspace.id, id)).run();
+    // Or a later workspace of the same name would inherit the Google account.
+    forgetCalendar(id).catch(err => console.warn('[calendar] could not forget the deleted workspace', err));
     triggerSync();
   }
 
