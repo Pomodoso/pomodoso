@@ -1,12 +1,14 @@
 import * as AuthSession from 'expo-auth-session';
-import { and, eq, isNull, isNotNull } from 'drizzle-orm';
+import {
+  calendarRange, createImportCache, planMeetingImport, shiftDay,
+  type FetchedCalendar, type GoogleCalendarEvent,
+} from '@pomodoso/types';
+import { eq } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import { meeting } from '@/db/schema';
-import type { MeetingTrackMode } from '@/db/schema';
 import { getChunkedItem, removeChunkedItem, setChunkedItem } from '@/utils/secureStore';
 import { uid } from '@/utils/id';
-import { parseMeetingTime } from '@/utils/meetingTime';
 import { triggerSync } from '@/utils/sync';
 
 // Mirrors extension/src/calendarSync.ts's client-side-direct-to-Google
@@ -235,201 +237,139 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
 
 // ─── Sync ───────────────────────────────────────────────────────────────────
 
-interface GoogleEventItem {
-  id: string;
-  status?: string;
-  summary?: string;
-  description?: string;
-  recurringEventId?: string;
-  start?: { dateTime?: string; date?: string };
-  end?: { dateTime?: string; date?: string };
-}
-
-// Fetches today's events from every selected calendar and upserts them into
-// the local `meeting` table, matching extension's syncTodayMeetings — same
-// upsert-by-googleEventId semantics, same "never touch trackMode/projectId/
-// notes on re-import" rule, same soft-delete-if-no-longer-returned pass.
-// Local device timezone (not a stored setting — mobile has no per-workspace
-// timezone field the extension does) determines "today"'s boundaries.
-async function syncTodayMeetingsImpl(wsId: string): Promise<void> {
-  const token = await getValidToken(wsId);
-  if (!token) return;
-
-  const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return;
-
-  const calList = await getCalendarList(wsId);
-  const calInfo = new Map(calList.map(c => [c.id, c]));
-
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
-  const timeMin = todayStart.toISOString();
-  const timeMax = todayEnd.toISOString();
-
-  const seenGoogleIds = new Set<string>();
-  // Calendars whose fetch didn't fully succeed this cycle (an HTTP error on
-  // any page, so seenGoogleIds is incomplete for it) — the stale-deletion
-  // pass below must skip these calendars' meetings entirely, or an
-  // incomplete seenGoogleIds would make every one of their still-real
-  // events look "no longer returned" and get wrongly soft-deleted.
-  const failedCalendarIds = new Set<string>();
-  let wroteAny = false;
-
-  for (const calendarId of conn.selectedCalendarIds) {
-    let pageToken: string | undefined;
-    let calendarFailed = false;
-
+/** Every event of one calendar in the range. `failed` when a page didn't
+ *  arrive: what did arrive is imported, and nothing of it is deleted. */
+async function fetchEvents(
+  calendarId: string,
+  token: string,
+  range: { timeMin: string; timeMax: string },
+): Promise<{ events: GoogleCalendarEvent[]; failed: boolean }> {
+  const events: GoogleCalendarEvent[] = [];
+  let pageToken: string | undefined;
+  try {
     do {
       const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`);
-      url.searchParams.set('timeMin', timeMin);
-      url.searchParams.set('timeMax', timeMax);
+      url.searchParams.set('timeMin', range.timeMin);
+      url.searchParams.set('timeMax', range.timeMax);
       url.searchParams.set('singleEvents', 'true');
       url.searchParams.set('orderBy', 'startTime');
       url.searchParams.set('maxResults', '50');
       if (pageToken) url.searchParams.set('pageToken', pageToken);
 
       const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) {
-        calendarFailed = true;
-        break;
-      }
-
-      const data = (await res.json()) as { items?: GoogleEventItem[]; nextPageToken?: string };
-      for (const item of data.items ?? []) {
-        if (item.status === 'cancelled') continue;
-        const googleEventId = item.id;
-        seenGoogleIds.add(googleEventId);
-
-        const startStr = item.start?.dateTime ?? item.start?.date ?? timeMin;
-        const endStr = item.end?.dateTime ?? item.end?.date ?? startStr;
-        const durationMinutes = Math.round((parseMeetingTime(endStr).getTime() - parseMeetingTime(startStr).getTime()) / 60_000);
-        const recurringEventId = item.recurringEventId;
-        const cal = calInfo.get(calendarId);
-        const nowIso = new Date().toISOString();
-
-        // Scoped by workspaceId too, not just googleEventId — the same
-        // Google event could otherwise be visible to (and get imported
-        // into) two different workspaces if the same calendar were ever
-        // selected in both, and an unscoped lookup would let the second
-        // workspace's sync overwrite the first's row instead of creating
-        // its own (Greptile P1, security).
-        const existing = db
-          .select()
-          .from(meeting)
-          .where(and(eq(meeting.workspaceId, wsId), eq(meeting.googleEventId, googleEventId)))
-          .all()[0];
-        wroteAny = true;
-
-        if (existing) {
-          db.update(meeting)
-            .set({
-              title: item.summary ?? '(no title)',
-              time: startStr,
-              durationMinutes,
-              description: item.description ?? null,
-              calendarId,
-              // Only overwrite the cached name/color when the calendar list
-              // actually resolved this cycle — a momentarily-missing
-              // calendar_lists entry shouldn't clobber a previously-good
-              // cached name with the raw id (matches extension's own guard).
-              ...(cal ? { calendarName: cal.summary, ...(cal.backgroundColor ? { calendarColor: cal.backgroundColor } : {}) } : {}),
-              ...(recurringEventId ? { recurringEventId } : {}),
-              deletedAt: null,
-              updatedAt: nowIso,
-            })
-            .where(eq(meeting.id, existing.id))
-            .run();
-        } else {
-          let inheritedTrackMode: MeetingTrackMode = 'off';
-          if (recurringEventId) {
-            const priorOccurrences = db
-              .select()
-              .from(meeting)
-              .where(and(eq(meeting.recurringEventId, recurringEventId), isNull(meeting.deletedAt), eq(meeting.workspaceId, wsId)))
-              .all();
-            const mostRecent = priorOccurrences.sort((a, b) => b.time.localeCompare(a.time))[0];
-            if (mostRecent?.trackMode === 'always') inheritedTrackMode = 'always';
-          }
-          db.insert(meeting)
-            .values({
-              id: uid(),
-              workspaceId: wsId,
-              title: item.summary ?? '(no title)',
-              time: startStr,
-              durationMinutes,
-              description: item.description ?? null,
-              trackMode: inheritedTrackMode,
-              logged: false,
-              notes: '',
-              projectId: null,
-              googleEventId,
-              recurringEventId: recurringEventId ?? null,
-              calendarId,
-              calendarName: cal?.summary ?? calendarId,
-              calendarColor: cal?.backgroundColor ?? null,
-              createdAt: nowIso,
-              updatedAt: nowIso,
-            })
-            .run();
-        }
-      }
-
+      if (!res.ok) return { events, failed: true };
+      const data = (await res.json()) as { items?: GoogleCalendarEvent[]; nextPageToken?: string };
+      events.push(...(data.items ?? []));
       pageToken = data.nextPageToken;
     } while (pageToken);
-
-    if (calendarFailed) failedCalendarIds.add(calendarId);
+  } catch {
+    return { events, failed: true };
   }
-
-  // Soft-delete Google-sourced meetings for today that are no longer
-  // returned (cancelled/moved off today) — parseMeetingTime handles the
-  // bare all-day-date case the same way the fetch itself does, so a
-  // same-day all-day event isn't spuriously treated as "gone". Meetings
-  // from a calendar whose fetch failed this cycle are skipped entirely —
-  // seenGoogleIds is necessarily incomplete for that calendar, so treating
-  // its absence-from-the-set as "deleted on Google" would be wrong.
-  const candidates = db
-    .select()
-    .from(meeting)
-    .where(and(eq(meeting.workspaceId, wsId), isNull(meeting.deletedAt), isNotNull(meeting.googleEventId)))
-    .all();
-  const staleNowIso = new Date().toISOString();
-  for (const m of candidates) {
-    if (!m.googleEventId || seenGoogleIds.has(m.googleEventId)) continue;
-    if (m.calendarId && failedCalendarIds.has(m.calendarId)) continue;
-    const t = parseMeetingTime(m.time);
-    if (t < todayStart || t > todayEnd) continue;
-    db.update(meeting).set({ deletedAt: staleNowIso, updatedAt: staleNowIso }).where(eq(meeting.id, m.id)).run();
-    wroteAny = true;
-  }
-
-  await writeRecord('calendar_last_synced', wsId, new Date().toISOString());
-  if (wroteAny) triggerSync();
+  return { events, failed: false };
 }
 
-// Per-workspace de-dupe guard, at the engine level rather than in any one
-// caller — syncTodayMeetingsImpl does a non-atomic read-check-insert over
-// googleEventId (no uniqueness constraint backing it), so two overlapping
-// passes for the same workspace can each see the same Google event as
-// "not yet imported" and insert duplicate rows. Callers include
-// useSyncLifecycle's cold-start/foreground triggers, useGoogleCalendar's
-// connect() (immediate first sync) and manual syncNow() button, and the
-// extension-mirroring syncAllConnectedWorkspaces below — a guard living in
-// just one of those call sites (as an earlier version of this PR had, in
-// useSyncLifecycle only) would still leave the others racing each other
-// (Greptile P1, follow-up round). An overlapping call for the SAME
-// workspace returns the in-flight promise instead of starting a fresh
-// pass; different workspaces still run independently/in parallel, since
-// they touch disjoint sets of `meeting` rows.
-const syncInFlightByWorkspace = new Map<string, Promise<void>>();
-export function syncTodayMeetings(wsId: string): Promise<void> {
-  const existing = syncInFlightByWorkspace.get(wsId);
-  if (existing) return existing;
-  const promise = syncTodayMeetingsImpl(wsId).finally(() => {
-    syncInFlightByWorkspace.delete(wsId);
+// Imports the days [from, to) of one workspace's calendars into the local
+// `meeting` table, by the rules the extension shares (planMeetingImport).
+// The device's time zone decides where a day starts: mobile has no timezone
+// setting. False when the answer was incomplete, or dropped because
+// `isCurrent` said so.
+async function importRange(wsId: string, from: string, to: string, isCurrent: () => boolean): Promise<boolean> {
+  const conn = await getCalendarConnection(wsId);
+  if (!conn || conn.selectedCalendarIds.length === 0) return true;
+  const token = await getValidToken(wsId);
+  if (!token) return false;
+
+  const calList = await getCalendarList(wsId);
+  const calInfo = new Map(calList.map(c => [c.id, c]));
+  const range = calendarRange(from, to);
+
+  const calendars: FetchedCalendar[] = [];
+  for (const calendarId of conn.selectedCalendarIds) {
+    const cal = calInfo.get(calendarId);
+    calendars.push({
+      id: calendarId,
+      name: cal?.summary,
+      color: cal?.backgroundColor,
+      ...(await fetchEvents(calendarId, token, range)),
+    });
+  }
+  if (!isCurrent()) return false;
+
+  // Read and writes with no await between them, so two imports can't both
+  // insert the same event. Scoped by workspace: the same calendar selected in
+  // two workspaces gets a row in each.
+  const rows = db.select().from(meeting).where(eq(meeting.workspaceId, wsId)).all();
+  const plan = planMeetingImport({ rows, calendars, from, to });
+  const nowIso = new Date().toISOString();
+  for (const { id, fields } of plan.updates) {
+    db.update(meeting).set({ ...fields, deletedAt: null, updatedAt: nowIso }).where(eq(meeting.id, id)).run();
+  }
+  for (const fields of plan.inserts) {
+    db.insert(meeting)
+      .values({
+        calendarName: fields.calendarId,
+        ...fields,
+        id: uid(),
+        workspaceId: wsId,
+        logged: false,
+        notes: '',
+        projectId: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+  }
+  for (const id of plan.deletes) {
+    db.update(meeting).set({ deletedAt: nowIso, updatedAt: nowIso }).where(eq(meeting.id, id)).run();
+  }
+  if (plan.updates.length || plan.inserts.length || plan.deletes.length) triggerSync();
+
+  return calendars.every(c => !c.failed);
+}
+
+const WEEK_TTL_MS = 5 * 60_000;
+// A day's import is only shared while in flight: foregrounding always asks.
+const loadDay = createImportCache(0);
+const loadWeek = createImportCache(WEEK_TTL_MS);
+
+/** The connection's identity: another account or selection is another request. */
+async function connectionKey(wsId: string): Promise<string> {
+  const conn = await getCalendarConnection(wsId);
+  return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
+}
+
+// Callers include useSyncLifecycle's cold-start/foreground triggers,
+// useGoogleCalendar's connect() and syncNow(): overlapping calls for the same
+// workspace and day share one request.
+export async function syncTodayMeetings(wsId: string): Promise<void> {
+  const today = new Date().toLocaleDateString('en-CA');
+  const complete = await loadDay(`${await connectionKey(wsId)}|${today}`, async () => {
+    const done = await importRange(wsId, today, shiftDay(today, 1), () => true);
+    if (await getCalendarConnection(wsId)) await writeRecord('calendar_last_synced', wsId, new Date().toISOString());
+    return done;
   });
-  syncInFlightByWorkspace.set(wsId, promise);
-  return promise;
+  if (!complete) throw new Error("Couldn't update from Google Calendar.");
+}
+
+/**
+ * The week being looked at, for the workspaces in view (`scopeId` null = all).
+ * Asked on demand and remembered for a few minutes; `force` is the retry.
+ * False on failure.
+ */
+export async function syncWeekMeetings(
+  scopeId: string | null,
+  weekFrom: string,
+  { force = false, isCurrent = () => true }: { force?: boolean; isCurrent?: () => boolean } = {},
+): Promise<boolean> {
+  const wsIds = scopeId === null ? Object.keys(await getAllCalendarConnections()) : [scopeId];
+  const results = await Promise.all(wsIds.map(async wsId =>
+    loadWeek(
+      `${await connectionKey(wsId)}|${weekFrom}`,
+      () => importRange(wsId, weekFrom, shiftDay(weekFrom, 7), isCurrent),
+      force,
+    ).catch(() => false),
+  ));
+  return results.every(Boolean);
 }
 
 // Syncs every workspace that has a calendar connection — call on app

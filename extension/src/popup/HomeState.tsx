@@ -32,6 +32,7 @@ import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import type { TaskPlacement } from '@pomodoso/types';
 import {
+  dayLabel, dedupeMeetings, isAllDayMeetingTime, meetingDay, meetingEnded, meetingMs, weekOf,
   achievementTier, badgeKind, BADGE_CHALLENGE_LENGTH, CHALLENGE_BADGE_KIND, challengeAwardId, challengeProjectedEnd, challengeSkipAllowance, MAX_CHALLENGE_LENGTH_DAYS,
   nextAchievementTier, sameSchedule, occurrenceStatus, occurrenceLabel, type OccurrenceRow,
   challengeCanKeepGoing, challengeDaysOf, challengeDaysShown, challengeEarnsBadge,
@@ -39,6 +40,8 @@ import {
   challengeRecordCompletion, challengeRestartEndDate, challengeSkipsLeft, challengeStartOver, challengeStreakLabel,
   fmtHabitTime, habitStreakLabel, parseHabitTime, reorderSubset, resolveTaskStatus, taskScheduleLabel, taskStatusOptions,
 } from '@pomodoso/types';
+import { setMeetingTrackMode } from '../calendarSync';
+import { useWeekImport, WeekStrip } from './ScheduleWeek';
 import type { AchievementTier, ChallengeProgress, ChallengeState, HabitDayRules, HabitLogOf } from '@pomodoso/types';
 import { dayComplete, habitDayProgress, habitDueOn, perfectDayStreakBefore } from '@pomodoso/types';
 import type { SelectedTask, TodayTask, TaskStatus, Project, TimerSettings, TimeLogEntry, Workspace } from './App';
@@ -575,12 +578,27 @@ export function HomeState({
     (h.days.length === 0 || h.days.includes(todayDow)) &&
     (!h.endDate || today <= h.endDate),
   );
-  const visibleMeetings = meetings
-    .filter(m => {
-      if (activeWsId !== 'all' && m.workspaceId !== activeWsId && m.workspaceId != null) return false;
-      return m.time.slice(0, 10) === today;
-    })
-    .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+  // One row per Google event, whatever day it is on.
+  const shownMeetings = dedupeMeetings(meetings.filter(m =>
+    activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null,
+  ));
+  const meetingsOn = (day: string) => shownMeetings
+    .filter(m => meetingDay(m.time, timezone) === day)
+    .map(m => timedMeeting(m, timezone))
+    .sort((a, b) => meetingMs(a.time) - meetingMs(b.time));
+  // Today's: Home, the counts and "starting soon", whatever day Schedule shows.
+  const visibleMeetings = meetingsOn(today);
+  // A day picked by hand stays; otherwise Schedule follows today.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const scheduleDay = pickedDay ?? today;
+  const selectDay = (day: string) => setPickedDay(day === today ? null : day);
+  // Countdowns and midnight move on while Schedule is open.
+  const [, setScheduleTick] = useState(0);
+  useEffect(() => {
+    if (activeTab !== 'schedule') return;
+    const t = setInterval(() => setScheduleTick(n => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, [activeTab]);
 
   const activeWs = workspaces.find(w => w.id === activeWsId);
 
@@ -741,7 +759,10 @@ export function HomeState({
   const [detachPicker, setDetachPicker] = useState(false);
 
   const updateMeeting = async (id: string, updates: Partial<CalendarMeeting>) => {
-    await db.meetings.update(id, { ...updates, updatedAt: now() });
+    const { trackMode, ...rest } = updates;
+    // Tracking also reaches the series (and duplicates), so it has its own write.
+    if (trackMode) await setMeetingTrackMode(id, trackMode);
+    if (Object.keys(rest).length) await db.meetings.update(id, { ...rest, updatedAt: now() });
     setSelectedMeeting(prev => prev?.id === id ? { ...prev, ...updates } : prev);
   };
 
@@ -1934,7 +1955,7 @@ export function HomeState({
         {activeTab === 'schedule' && (
           selectedMeeting ? (
             <MeetingDetailState
-              meeting={selectedMeeting}
+              meeting={timedMeeting(selectedMeeting, timezone)}
               projects={projects}
               timezone={timezone}
               onBack={() => setSelectedMeeting(null)}
@@ -1953,7 +1974,13 @@ export function HomeState({
             />
           ) : (
             <ScheduleContent
-              meetings={visibleMeetings}
+              meetings={meetingsOn(scheduleDay)}
+              todayMeetings={visibleMeetings}
+              markedDays={new Set(shownMeetings.map(m => meetingDay(m.time, timezone)))}
+              day={scheduleDay}
+              today={today}
+              weekStart={weekStart}
+              onSelectDay={selectDay}
               projects={projects}
               workspaces={workspaces}
               activeWsId={activeWsId}
@@ -3110,10 +3137,27 @@ function RecurringTemplateRow({ task, onSelect }: { task: SelectedTask; onSelect
   );
 }
 
+/** `past` and `minutesUntil` depend on the clock, so they're computed here. */
+function timedMeeting(meeting: CalendarMeeting, timezone: string): CalendarMeeting {
+  const { minutesUntil: _stale, ...m } = meeting;
+  const now = new Date();
+  // A countdown only makes sense for something later today.
+  const later = !isAllDayMeetingTime(m.time) && meetingDay(m.time, timezone) === localDate(timezone);
+  const wait = later ? meetingMs(m.time) - now.getTime() : 0;
+  return { ...m, past: meetingEnded(m, now, timezone), ...(wait > 0 ? { minutesUntil: Math.ceil(wait / 60_000) } : {}) };
+}
+
 function ScheduleContent({
-  meetings, projects, workspaces, activeWsId, timezone, showInToday, onToggleShowInToday, onSelectMeeting, onTrackModeChange, onStart, onOpenCalendarSettings,
+  meetings, todayMeetings, markedDays, day, today, weekStart, onSelectDay, projects, workspaces, activeWsId, timezone, showInToday, onToggleShowInToday, onSelectMeeting, onTrackModeChange, onStart, onOpenCalendarSettings,
 }: {
+  /** The selected day's. */
   meetings: CalendarMeeting[];
+  todayMeetings: CalendarMeeting[];
+  markedDays: ReadonlySet<string>;
+  day: string;
+  today: string;
+  weekStart: number;
+  onSelectDay: (day: string) => void;
   projects: Project[];
   workspaces: Workspace[];
   activeWsId: string;
@@ -3131,22 +3175,19 @@ function ScheduleContent({
     ? Object.keys(connections).length > 0
     : connections[activeWsId] !== undefined;
 
-  const today = new Date();
-  const dayName = today.toLocaleDateString('en-US', { weekday: 'long' });
-  const dateStr = today.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const isToday = day === today;
+  const wsIds = activeWsId === 'all'
+    ? Object.keys(connections)
+    : connections[activeWsId] !== undefined ? [activeWsId] : [];
+  const { loading, failed, retry } = useWeekImport(weekOf(day, weekStart)[0]!, wsIds, timezone);
+  const dayName = isToday ? 'today' : `on ${dayLabel(day)}`;
 
-  const nextSoon = meetings.find(m => !m.past && m.minutesUntil !== undefined && m.minutesUntil >= 0 && m.minutesUntil <= 30);
+  const nextSoon = todayMeetings.find(m => !m.past && m.minutesUntil !== undefined && m.minutesUntil <= 30);
   const trackedMinutes = meetings.reduce((sum, m) => sum + (m.loggedMinutes ?? 0), 0);
 
   return (
     <div style={{ padding: '12px 14px 0' }}>
-      {/* Date strip */}
-      <div style={{ textAlign: 'center', marginBottom: 14 }}>
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: 2 }}>
-          Today · {dayName}
-        </div>
-        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-text)' }}>{dateStr}</div>
-      </div>
+      <WeekStrip day={day} today={today} weekStart={weekStart} markedDays={markedDays} onSelectDay={onSelectDay} />
 
       {/* "Starting soon" banner */}
       {nextSoon && (
@@ -3188,7 +3229,7 @@ function ScheduleContent({
       {/* Section label */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>
-          Today's meetings · {meetings.length}
+          {isToday ? "Today's meetings" : 'Meetings'} · {meetings.length}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
@@ -3230,7 +3271,7 @@ function ScheduleContent({
           display: 'flex', flexDirection: 'column', gap: 10,
         }}>
           <div style={{ fontSize: 12, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
-            Connect Google Calendar to see today's meetings here.
+            Connect Google Calendar to see {isToday ? "today's" : 'your'} meetings here.
           </div>
           <button
             onClick={onOpenCalendarSettings}
@@ -3245,14 +3286,28 @@ function ScheduleContent({
         </div>
       )}
 
+      {loading && (
+        <div role="status" style={{ fontSize: 11, color: 'var(--color-text-faint)', marginBottom: 8 }}>Updating…</div>
+      )}
+      {failed && (
+        <div role="status" style={{ fontSize: 11, color: 'var(--color-text-muted)', marginBottom: 8 }}>
+          Couldn't update from Google Calendar.{' '}
+          <button onClick={retry} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 11, fontWeight: 600, color: 'var(--color-accent)' }}>Retry</button>
+        </div>
+      )}
+      {hasCalendarConnected && meetings.length === 0 && !loading && (
+        <div style={{ fontSize: 12, color: 'var(--color-text-faint)', textAlign: 'center', padding: '10px 0' }}>No meetings {dayName}</div>
+      )}
+
       {/* Timeline */}
-      {(hasCalendarConnected || meetings.length > 0) && (
+      {meetings.length > 0 && (
         <div style={{ position: 'relative', paddingLeft: 52 }}>
           <div style={{ position: 'absolute', left: 38, top: 8, bottom: 8, width: 1, background: 'var(--color-border)' }} />
           {meetings.map(meeting => (
             <MeetingCard
               key={meeting.id}
               meeting={meeting}
+              today={today}
               projects={projects}
               timezone={timezone}
               workspace={activeWsId === 'all' ? workspaces.find(w => w.id === meeting.workspaceId) : undefined}
@@ -3274,7 +3329,7 @@ function ScheduleContent({
         <span>
           🕐 <strong style={{ color: 'var(--color-text)', fontFamily: 'var(--font-mono)' }}>
             {trackedMinutes >= 60 ? `${Math.floor(trackedMinutes / 60)}h ${trackedMinutes % 60}m` : `${trackedMinutes}m`}
-          </strong> in meetings today
+          </strong> in meetings {dayName}
         </span>
       </div>
     </div>
@@ -3288,9 +3343,10 @@ const TRACK_MODE_OPTIONS: { value: MeetingTrackMode; label: string; desc: string
 ];
 
 function MeetingCard({
-  meeting, projects, timezone, workspace, onSelect, onTrackModeChange, onStart,
+  meeting, today, projects, timezone, workspace, onSelect, onTrackModeChange, onStart,
 }: {
   meeting: CalendarMeeting;
+  today: string;
   projects: Project[];
   timezone: string;
   workspace?: Workspace | undefined;
@@ -3303,6 +3359,11 @@ function MeetingCard({
     : `${meeting.durationMinutes}m`;
 
   const assignedProject = meeting.projectId ? projects.find(p => p.id === meeting.projectId) : null;
+
+  // Only today's can be started; a future day has nothing to log yet.
+  const day = meetingDay(meeting.time, timezone);
+  const ended = day < today || (day === today && meeting.past);
+  const onceLabel = day === today ? 'Today' : 'Once';
 
   const dotColor = meeting.past
     ? 'var(--color-border-strong)'
@@ -3351,7 +3412,7 @@ function MeetingCard({
             {meeting.title}
           </button>
           {/* Track mode badge — always shown for future meetings, cycles through options */}
-          {!meeting.past && (
+          {!ended && (
             <button
               onClick={() => {
                 const next: MeetingTrackMode = meeting.trackMode === 'off' ? 'once' : meeting.trackMode === 'once' ? 'always' : 'off';
@@ -3369,7 +3430,7 @@ function MeetingCard({
                     : { background: 'none', color: 'var(--color-text-faint)', border: '1px solid var(--color-border)' }),
               }}
             >
-              {meeting.trackMode === 'always' ? 'Always' : meeting.trackMode === 'once' ? 'Today' : '+ Track'}
+              {meeting.trackMode === 'always' ? 'Always' : meeting.trackMode === 'once' ? onceLabel : '+ Track'}
             </button>
           )}
           {/* Chevron indicates the card is clickable for detail/notes */}
@@ -3423,14 +3484,14 @@ function MeetingCard({
             </span>
           </div>
 
-          {meeting.past && meeting.logged ? (
+          {day > today ? null : ended && meeting.logged ? (
             <button style={{
               padding: '3px 8px', fontSize: 10, fontWeight: 700, cursor: 'default',
               background: 'var(--color-success)', color: '#fff', border: 'none', borderRadius: 4,
             }}>
               ✓ Logged
             </button>
-          ) : meeting.past ? (
+          ) : ended ? (
             <button onClick={onSelect} style={{
               padding: '3px 8px', fontSize: 10, fontWeight: 600, cursor: 'pointer',
               background: 'none', color: 'var(--color-text-muted)',
@@ -3509,6 +3570,8 @@ function MeetingDetailState({
     : `${meeting.durationMinutes}m`;
 
   const today = localDate(timezone);
+  const day = meetingDay(meeting.time, timezone);
+  const canStart = day === today && !meeting.past && !meeting.logged;
   const activeProjects = projects.filter(p =>
     (!p.endDate || p.endDate >= today) &&
     (!p.workspaceId || !meeting.workspaceId || p.workspaceId === meeting.workspaceId)
@@ -3711,7 +3774,10 @@ function MeetingDetailState({
       <div style={{ padding: '12px 14px 0' }}>
         <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: 6 }}>Show in Today</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {TRACK_MODE_OPTIONS.map(opt => {
+          {TRACK_MODE_OPTIONS.map(base => {
+            const opt = base.value === 'once' && day !== today
+              ? { ...base, label: 'This day only', desc: 'Add to Today on the day of this occurrence' }
+              : base;
             const selected = meeting.trackMode === opt.value;
             return (
               <button
@@ -3744,7 +3810,7 @@ function MeetingDetailState({
       </div>
 
       {/* Logged attendance time — manual, works for past meetings too */}
-      <div style={{ padding: '12px 14px 0' }}>
+      {day <= today && <div style={{ padding: '12px 14px 0' }}>
         <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--color-text-muted)', marginBottom: 6 }}>Logged time</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <input
@@ -3770,7 +3836,7 @@ function MeetingDetailState({
         <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 4 }}>
           Record how long you actually attended — works after the meeting has passed too.
         </div>
-      </div>
+      </div>}
 
       {/* Project */}
       <div style={{ padding: '12px 14px 0' }}>
@@ -3908,7 +3974,7 @@ function MeetingDetailState({
       <div style={{ flex: 1, minHeight: 16 }} />
 
       {/* Start button (if not past and not logged) */}
-      {!meeting.past && !meeting.logged && (
+      {canStart && (
         <div style={{ padding: '0 14px 14px' }}>
           <button onClick={onStart} style={{
             width: '100%', padding: '10px 0',
@@ -3921,7 +3987,7 @@ function MeetingDetailState({
           </button>
         </div>
       )}
-      {(meeting.past || meeting.logged) && <div style={{ height: 14 }} />}
+      {!canStart && <div style={{ height: 14 }} />}
     </div>
   );
 }

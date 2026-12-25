@@ -1,3 +1,4 @@
+import { dedupeMeetings, meetingDay, trackModeChanges } from '@pomodoso/types';
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect, useState } from 'react';
@@ -27,13 +28,14 @@ function withTiming(m: MeetingRow, now: number): TodayMeeting {
   };
 }
 
-/** Today's meetings in the active workspace scope, earliest first.
+/** One day's meetings (today's by default) in the active workspace scope,
+ *  earliest first, one per Google event. `days` are those with any meeting.
  *
  *  `tracked` (the default) keeps only the ones the user chose to track,
  *  which is what Home shows; the Schedule tab passes false to list them all,
  *  untracked ones included, so they can be tracked from there. `past` and
  *  `minutesUntil` are computed, not stored: they're functions of time. */
-export function useMeetings({ tracked = true }: { tracked?: boolean } = {}): { meetings: TodayMeeting[] } {
+export function useMeetings({ tracked = true, day }: { tracked?: boolean; day?: string } = {}): { meetings: TodayMeeting[]; days: ReadonlySet<string> } {
   const { scopeId } = useWorkspace();
   // Re-rendered every 30s so countdowns, the starting-soon banner and
   // Start → Log move on with the clock even with no timer running.
@@ -49,12 +51,13 @@ export function useMeetings({ tracked = true }: { tracked?: boolean } = {}): { m
 
   const now = Date.now();
   const todayStr = new Date().toLocaleDateString('en-CA');
-  const meetings = (rows ?? [])
-    .filter(m => (!tracked || m.trackMode !== 'off') && parseMeetingTime(m.time).toLocaleDateString('en-CA') === todayStr)
+  const shown = dedupeMeetings(rows ?? []);
+  const meetings = shown
+    .filter(m => (!tracked || m.trackMode !== 'off') && meetingDay(m.time) === (day ?? todayStr))
     .map(m => withTiming(m, now))
     .sort((a, b) => parseMeetingTime(a.time).getTime() - parseMeetingTime(b.time).getTime());
 
-  return { meetings };
+  return { meetings, days: new Set(shown.map(m => meetingDay(m.time))) };
 }
 
 export function useMeeting(id: string | undefined): TodayMeeting | undefined {
@@ -91,8 +94,21 @@ export type MeetingUpdate = Partial<Pick<MeetingRow, 'title' | 'description' | '
 
 /** Edits a meeting and queues it for sync, like any other record. */
 export function updateMeeting(id: string, patch: MeetingUpdate): void {
-  db.update(meeting).set({ ...patch, updatedAt: new Date().toISOString() }).where(eq(meeting.id, id)).run();
+  const { trackMode, ...rest } = patch;
+  const updatedAt = new Date().toISOString();
+  if (trackMode) setTrackMode(id, trackMode, updatedAt);
+  if (Object.keys(rest).length) db.update(meeting).set({ ...rest, updatedAt }).where(eq(meeting.id, id)).run();
   triggerSync();
+}
+
+/** Tracking also reaches later occurrences with "always", and duplicates. */
+function setTrackMode(id: string, mode: MeetingTrackMode, updatedAt: string): void {
+  const target = db.select().from(meeting).where(eq(meeting.id, id)).all()[0];
+  if (!target) return;
+  const rows = db.select().from(meeting).where(eq(meeting.workspaceId, target.workspaceId)).all();
+  for (const change of trackModeChanges(rows, target, mode)) {
+    db.update(meeting).set({ trackMode: change.trackMode, updatedAt }).where(eq(meeting.id, change.id)).run();
+  }
 }
 
 /**

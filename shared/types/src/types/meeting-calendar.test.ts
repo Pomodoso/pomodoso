@@ -1,0 +1,141 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { weekOf } from './habit-week.ts';
+import {
+  calendarRange, createImportCache, dayLabel, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
+  planMeetingImport, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
+} from './meeting-calendar.ts';
+
+const row = (over: Partial<StoredMeeting> = {}): StoredMeeting => ({
+  id: 'r1', workspaceId: 'w', googleEventId: 'e1', title: 'Standup', time: '2026-03-10T10:00:00-03:00',
+  durationMinutes: 30, description: '', trackMode: 'off', logged: false, notes: '', projectId: null,
+  calendarId: 'c', calendarName: 'Work', ...over,
+});
+const event = (id = 'e1', time = '2026-03-10T10:00:00-03:00', end = '2026-03-10T10:30:00-03:00') =>
+  ({ id, summary: 'Standup', start: { dateTime: time }, end: { dateTime: end } });
+const cal = (events: FetchedCalendar['events'], over: Partial<FetchedCalendar> = {}): FetchedCalendar =>
+  ({ id: 'c', name: 'Work', events, failed: false, ...over });
+const plan = (rows: StoredMeeting[], calendars: FetchedCalendar[]) =>
+  planMeetingImport({ rows, calendars, from: '2026-03-09', to: '2026-03-16', timeZone: 'America/Argentina/Buenos_Aires' });
+
+test('a day starts with its own offset across a clock change', () => {
+  assert.deepEqual(calendarRange('2026-03-08', '2026-03-09', 'America/New_York'),
+    { timeMin: '2026-03-08T05:00:00.000Z', timeMax: '2026-03-09T04:00:00.000Z' });
+  assert.deepEqual(calendarRange('2026-10-19', '2026-10-26', 'Europe/Madrid'),
+    { timeMin: '2026-10-18T22:00:00.000Z', timeMax: '2026-10-25T23:00:00.000Z' });
+});
+
+test('day starts on both sides of UTC, and where midnight is skipped', () => {
+  assert.equal(zonedDayStart('2026-01-15', 'Pacific/Auckland').toISOString(), '2026-01-14T11:00:00.000Z');
+  assert.equal(zonedDayStart('2026-01-15', 'Pacific/Honolulu').toISOString(), '2026-01-15T10:00:00.000Z');
+  assert.equal(zonedDayStart('2026-01-15', 'Asia/Kolkata').toISOString(), '2026-01-14T18:30:00.000Z');
+  // Chile's clocks jump from 24:00 to 01:00: the day starts at 01:00.
+  assert.equal(zonedDayStart('2026-09-06', 'America/Santiago').toISOString(), '2026-09-06T04:00:00.000Z');
+});
+
+test('the day of a meeting is the one in the given zone; all-day keeps its date', () => {
+  assert.equal(meetingDay('2026-03-10T23:30:00-03:00', 'Europe/Madrid'), '2026-03-11');
+  assert.equal(meetingDay('2026-03-11T02:30:00Z', 'America/New_York'), '2026-03-10');
+  assert.equal(meetingDay('2026-03-10', 'America/New_York'), '2026-03-10');
+  assert.equal(meetingDay('2026-03-10', 'Pacific/Auckland'), '2026-03-10');
+  assert.equal(dayLabel('2026-01-15'), 'Thursday, January 15');
+});
+
+test('an all-day event ends once its last day has passed', () => {
+  const m = { time: '2026-03-10', durationMinutes: 2880 };
+  assert.equal(meetingEnded(m, new Date('2026-03-11T23:00:00Z'), 'UTC'), false);
+  assert.equal(meetingEnded(m, new Date('2026-03-12T00:00:00Z'), 'UTC'), true);
+});
+
+test('the week follows week_start', () => {
+  assert.equal(weekOf('2026-01-15', 0)[0], '2026-01-12');
+  assert.equal(weekOf('2026-01-15', 6)[0], '2026-01-11');
+  assert.equal(weekOf('2026-01-15', 6)[6], '2026-01-17');
+});
+
+test('an unchanged event writes nothing, also after sync rewrote its offset', () => {
+  assert.deepEqual(plan([row()], [cal([event()])]), { inserts: [], updates: [], deletes: [] });
+  assert.deepEqual(plan([row({ time: '2026-03-10T13:00:00Z', description: null })], [cal([event()])]).updates, []);
+});
+
+test('a changed, revived or new event is written', () => {
+  assert.equal(plan([row({ title: 'Old' })], [cal([event()])]).updates.length, 1);
+  assert.equal(plan([row({ durationMinutes: 45 })], [cal([event()])]).updates.length, 1);
+  assert.equal(plan([row({ deletedAt: 'x' })], [cal([event()])]).updates.length, 1);
+  assert.equal(plan([], [cal([event()])]).inserts.length, 1);
+  // The same event in two calendars is one meeting.
+  assert.equal(plan([], [cal([event()]), cal([event()], { id: 'd' })]).inserts.length, 1);
+});
+
+test('an unresolved calendar name is not a change', () => {
+  assert.deepEqual(plan([row()], [cal([event()], { name: undefined })]).updates, []);
+});
+
+test('duplicates from two devices are all updated, none added', () => {
+  const p = plan([row({ title: 'Old' }), row({ id: 'r2', title: 'Old' })], [cal([event()])]);
+  assert.deepEqual(p.updates.map(u => u.id), ['r1', 'r2']);
+  assert.equal(p.inserts.length, 0);
+});
+
+test('only missing, untouched rows of the range are deleted', () => {
+  const rows = [
+    row({ id: 'gone' }),
+    row({ id: 'logged', googleEventId: 'e2', logged: true }),
+    row({ id: 'timed', googleEventId: 'e3', loggedMinutes: 5 }),
+    row({ id: 'noted', googleEventId: 'e4', notes: 'n' }),
+    row({ id: 'filed', googleEventId: 'e5', projectId: 'p' }),
+    row({ id: 'before', googleEventId: 'e6', time: '2026-03-08T10:00:00-03:00' }),
+    row({ id: 'after', googleEventId: 'e7', time: '2026-03-16' }),
+    row({ id: 'manual', googleEventId: undefined }),
+  ];
+  assert.deepEqual(plan(rows, [cal([])]).deletes, ['gone']);
+});
+
+test('nothing of a calendar that failed is deleted', () => {
+  const rows = [row({ id: 'a' }), row({ id: 'b', googleEventId: 'e2', calendarId: 'd' }), row({ id: 'c', googleEventId: 'e3', calendarId: undefined })];
+  assert.deepEqual(plan(rows, [cal([], { failed: true }), cal([], { id: 'd' })]).deletes, ['b']);
+});
+
+test('a new occurrence inherits from the latest earlier one, not a later one', () => {
+  const rows = [
+    row({ id: 'a', recurringEventId: 's', time: '2026-03-03T10:00:00Z', trackMode: 'always' }),
+    row({ id: 'b', recurringEventId: 's', time: '2026-03-24T10:00:00Z', trackMode: 'off' }),
+  ];
+  assert.equal(inheritedTrackMode(rows, { recurringEventId: 's', time: '2026-03-10T10:00:00Z' }), 'always');
+  assert.equal(inheritedTrackMode(rows, { recurringEventId: 's', time: '2026-03-01T10:00:00Z' }), 'off');
+  const week = [event('s_2', '2026-03-12T10:00:00Z', '2026-03-12T11:00:00Z'), event('s_1', '2026-03-10T10:00:00Z', '2026-03-10T11:00:00Z')]
+    .map(e => ({ ...e, recurringEventId: 's' }));
+  assert.deepEqual(plan(rows, [cal(week)]).inserts.map(i => i.trackMode), ['always', 'always']);
+});
+
+test('setting and removing "always" reaches later occurrences except "once"', () => {
+  const at = (id: string, day: number, trackMode: StoredMeeting['trackMode'], over: Partial<StoredMeeting> = {}) =>
+    row({ id, googleEventId: id, recurringEventId: 's', time: `2026-03-${String(day).padStart(2, '0')}T10:00:00Z`, trackMode, ...over });
+  const rows = [at('past', 3, 'off'), at('me', 10, 'once'), at('next', 17, 'off'), at('mine', 24, 'once'), at('other', 24, 'off', { workspaceId: 'x' })];
+  assert.deepEqual(trackModeChanges(rows, rows[1]!, 'always'), [{ id: 'me', trackMode: 'always' }, { id: 'next', trackMode: 'always' }]);
+  const on = [at('me', 10, 'always'), at('next', 17, 'always'), at('mine', 24, 'once')];
+  assert.deepEqual(trackModeChanges(on, on[0]!, 'off'), [{ id: 'me', trackMode: 'off' }, { id: 'next', trackMode: 'off' }]);
+  // Off → once says nothing about the series.
+  assert.deepEqual(trackModeChanges(rows, rows[0]!, 'once'), [{ id: 'past', trackMode: 'once' }]);
+});
+
+test('one row per event and workspace, preferring the one in use', () => {
+  const rows = [row({ id: 'a' }), row({ id: 'b', notes: 'n' }), row({ id: 'c', workspaceId: 'x' })];
+  assert.deepEqual(dedupeMeetings(rows).map(r => r.id), ['b', 'c']);
+});
+
+test('a range is asked for once while fresh, again after a failure or a retry', async () => {
+  let clock = 0;
+  let calls = 0;
+  const load = createImportCache(100, () => clock);
+  const run = (complete: boolean) => async () => { calls++; return complete; };
+  await Promise.all([load('k', run(false)), load('k', run(false))]);
+  assert.equal(calls, 1);
+  await load('k', run(true));
+  await load('k', run(true));
+  assert.equal(calls, 2);
+  await load('k', run(true), true);
+  clock = 100;
+  await load('k', run(true));
+  assert.equal(calls, 4);
+});

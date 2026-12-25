@@ -1,4 +1,9 @@
-import { db, now, type MeetingRow, type MeetingTrackMode } from './db';
+import {
+  calendarRange, createImportCache, meetingEnded, planMeetingImport, shiftDay, trackModeChanges,
+  type FetchedCalendar, type GoogleCalendarEvent,
+} from '@pomodoso/types';
+import { db, now, type MeetingTrackMode } from './db';
+import { localDate } from './dates';
 
 // The OAuth client's id is public and opens Google's consent screen from here.
 // Its secret never ships in the extension (the Web Store zip is public, and
@@ -251,140 +256,158 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
 
 // ─── Sync ──────────────────────────────────────────────────────────────────────
 
-export async function syncTodayMeetings(wsId: string, timezone: string): Promise<void> {
-  const token = await getValidToken(wsId);
-  if (!token) return;
+/** Every event of one calendar in the range. `failed` when a page didn't arrive. */
+async function fetchEvents(
+  calendarId: string, token: string, range: { timeMin: string; timeMax: string },
+): Promise<{ events: GoogleCalendarEvent[]; failed: boolean }> {
+  const events: GoogleCalendarEvent[] = [];
+  let pageToken: string | undefined;
+  try {
+    do {
+      const url = new URL(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`
+      );
+      url.searchParams.set('timeMin', range.timeMin);
+      url.searchParams.set('timeMax', range.timeMax);
+      url.searchParams.set('singleEvents', 'true');
+      url.searchParams.set('orderBy', 'startTime');
+      url.searchParams.set('maxResults', '50');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
 
+      const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return { events, failed: true };
+      const data = (await res.json()) as { items?: GoogleCalendarEvent[]; nextPageToken?: string };
+      events.push(...(data.items ?? []));
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+  } catch {
+    return { events, failed: true };
+  }
+  return { events, failed: false };
+}
+
+/**
+ * Imports the days [from, to) of one workspace's calendars. False when the
+ * answer was incomplete, or dropped because `isCurrent` said so.
+ */
+async function importRange(
+  wsId: string, timezone: string, from: string, to: string, isCurrent: () => boolean,
+): Promise<boolean> {
   const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return;
+  if (!conn || conn.selectedCalendarIds.length === 0) return true;
+  const token = await getValidToken(wsId);
+  if (!token) return false;
 
   // Map calendar id → { name, color } so each meeting can carry its source
   // calendar for the badge. Falls back to the raw id if the list is missing.
   const calList = await getCalendarList(wsId);
   const calInfo = new Map(calList.map(c => [c.id, c]));
+  const range = calendarRange(from, to, timezone);
 
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: timezone });
-  // Append timezone offset explicitly so Date parses in the correct local time, not UTC
-  const tzOffset = new Date().toLocaleString('en-CA', { timeZone: timezone, timeZoneName: 'longOffset' }).match(/GMT([+-]\d+:\d+)/)?.[1] ?? '+00:00';
-  const todayStart = new Date(todayStr + 'T00:00:00' + tzOffset);
-  const todayEnd = new Date(todayStr + 'T23:59:59' + tzOffset);
-  const timeMin = todayStart.toISOString();
-  const timeMax = todayEnd.toISOString();
-
-  const seenGoogleIds = new Set<string>();
-
+  const calendars: FetchedCalendar[] = [];
   for (const calendarId of conn.selectedCalendarIds) {
-    const url = new URL(
-      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`
-    );
-    url.searchParams.set('timeMin', timeMin);
-    url.searchParams.set('timeMax', timeMax);
-    url.searchParams.set('singleEvents', 'true');
-    url.searchParams.set('orderBy', 'startTime');
-    url.searchParams.set('maxResults', '50');
-
-    const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) continue;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data: any = await res.json();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items: any[] = data.items ?? [];
-
-    for (const item of items) {
-      if (item.status === 'cancelled') continue;
-      const googleEventId: string = item.id;
-      seenGoogleIds.add(googleEventId);
-
-      const startStr: string = item.start?.dateTime ?? item.start?.date ?? timeMin;
-      const endStr: string = item.end?.dateTime ?? item.end?.date ?? startStr;
-      const durationMinutes = Math.round((new Date(endStr).getTime() - new Date(startStr).getTime()) / 60000);
-      const past = new Date(endStr) < new Date();
-
-      const recurringEventId: string | undefined = item.recurringEventId;
-      const cal = calInfo.get(calendarId);
-      const calendarName = cal?.summary ?? calendarId;
-      const calendarColor = cal?.backgroundColor;
-      const existing = await db.meetings.where('googleEventId').equals(googleEventId).first();
-
-      if (existing) {
-        await db.meetings.update(existing.id, {
-          title: item.summary ?? '(no title)',
-          time: startStr,
-          durationMinutes,
-          description: item.description ?? '',
-          past,
-          calendarId,
-          // Only overwrite the cached name/color when we actually resolved the
-          // calendar — otherwise a momentarily-missing calendar_lists entry would
-          // clobber a previously-good name with the raw id.
-          ...(cal ? { calendarName: cal.summary, ...(calendarColor ? { calendarColor } : {}) } : {}),
-          ...(recurringEventId ? { recurringEventId } : {}),
-          deletedAt: null,
-          updatedAt: now(),
-        });
-      } else {
-        // For recurring events, inherit trackMode 'always' from the most recent prior occurrence
-        let inheritedTrackMode: MeetingTrackMode = 'off';
-        if (recurringEventId) {
-          const prev = await db.meetings
-            .where('recurringEventId').equals(recurringEventId)
-            .filter(m => !m.deletedAt && m.workspaceId === wsId)
-            .toArray()
-            .then(rows => rows.sort((a, b) => b.time.localeCompare(a.time))[0]);
-          if (prev?.trackMode === 'always') inheritedTrackMode = 'always';
-        }
-        const row: MeetingRow = {
-          id: crypto.randomUUID(),
-          googleEventId,
-          // Omitted rather than set to undefined, matching how the update
-          // branch above and calendarColor below already handle it — under
-          // exactOptionalPropertyTypes an optional field and an explicitly
-          // undefined one are different types.
-          ...(recurringEventId ? { recurringEventId } : {}),
-          title: item.summary ?? '(no title)',
-          time: startStr,
-          durationMinutes,
-          description: item.description ?? '',
-          trackMode: inheritedTrackMode,
-          past,
-          logged: false,
-          notes: '',
-          projectId: null,
-          workspaceId: wsId,
-          calendarId,
-          calendarName,
-          ...(calendarColor ? { calendarColor } : {}),
-          updatedAt: now(),
-        };
-        await db.meetings.put(row);
-      }
-    }
+    const cal = calInfo.get(calendarId);
+    calendars.push({
+      id: calendarId,
+      name: cal?.summary,
+      color: cal?.backgroundColor,
+      ...await fetchEvents(calendarId, token, range),
+    });
   }
+  if (!isCurrent()) return false;
 
-  // Soft-delete Google-sourced meetings for today that are no longer returned
-  const todayGoogleMeetings = await db.meetings
-    .filter(m => {
-      if (m.deletedAt || !m.googleEventId) return false;
-      if (m.workspaceId !== wsId) return false;
-      const t = new Date(m.time);
-      return t >= todayStart && t <= todayEnd;
-    })
-    .toArray();
-
-  for (const m of todayGoogleMeetings) {
-    if (m.googleEventId && !seenGoogleIds.has(m.googleEventId)) {
-      await db.meetings.update(m.id, { deletedAt: now(), updatedAt: now() });
+  // One transaction for the read and the writes: the popup and the background
+  // may be importing at once, and neither must insert what the other just did.
+  await db.transaction('rw', db.meetings, async () => {
+    const rows = await db.meetings.where('workspaceId').equals(wsId).toArray();
+    const plan = planMeetingImport({ rows, calendars, from, to, timeZone: timezone });
+    const at = new Date();
+    const ts = now();
+    for (const { id, fields } of plan.updates) {
+      await db.meetings.update(id, { ...fields, past: meetingEnded(fields, at, timezone), deletedAt: null, updatedAt: ts });
     }
-  }
+    for (const fields of plan.inserts) {
+      await db.meetings.put({
+        calendarName: fields.calendarId,
+        ...fields,
+        id: crypto.randomUUID(),
+        past: meetingEnded(fields, at, timezone),
+        logged: false,
+        notes: '',
+        projectId: null,
+        workspaceId: wsId,
+        updatedAt: ts,
+      });
+    }
+    for (const id of plan.deletes) {
+      await db.meetings.update(id, { deletedAt: ts, updatedAt: ts });
+    }
+  });
 
-  await writeRecord('calendar_last_synced', wsId, now());
+  return calendars.every(c => !c.failed);
+}
+
+const WEEK_TTL_MS = 5 * 60_000;
+// A day's import is only shared while in flight: opening the popup always asks.
+const loadDay = createImportCache(0);
+const loadWeek = createImportCache(WEEK_TTL_MS);
+
+/** The connection's identity: another account or selection is another request. */
+async function connectionKey(wsId: string): Promise<string> {
+  const conn = await getCalendarConnection(wsId);
+  return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
+}
+
+export async function syncTodayMeetings(wsId: string, timezone: string): Promise<void> {
+  const today = localDate(timezone);
+  const complete = await loadDay(`${await connectionKey(wsId)}|${today}|${timezone}`, async () => {
+    const done = await importRange(wsId, timezone, today, shiftDay(today, 1), () => true);
+    if (await getCalendarConnection(wsId)) await writeRecord('calendar_last_synced', wsId, now());
+    return done;
+  });
+  if (!complete) throw new Error("Couldn't update from Google Calendar.");
+}
+
+/**
+ * The week being looked at, for the workspaces in view. Asked on demand and
+ * remembered for a few minutes; `force` is the retry. False on failure.
+ */
+export async function syncWeekMeetings(
+  wsIds: readonly string[], timezone: string, weekFrom: string,
+  { force = false, isCurrent = () => true }: { force?: boolean; isCurrent?: () => boolean } = {},
+): Promise<boolean> {
+  const results = await Promise.all(wsIds.map(async wsId =>
+    loadWeek(
+      `${await connectionKey(wsId)}|${weekFrom}|${timezone}`,
+      () => importRange(wsId, timezone, weekFrom, shiftDay(weekFrom, 7), isCurrent),
+      force,
+    ).catch(() => false),
+  ));
+  return results.every(Boolean);
 }
 
 // Syncs all workspaces that have a calendar connection. Called on popup open.
 export async function syncAllConnectedWorkspaces(timezone: string): Promise<void> {
   const allConns = await getAllCalendarConnections();
-  await Promise.all(
+  // Offline or signed out of Google: the stored meetings stay as they are.
+  await Promise.allSettled(
     Object.keys(allConns).map(wsId => syncTodayMeetings(wsId, timezone))
   );
+}
+
+// ─── Tracking ──────────────────────────────────────────────────────────────────
+
+/** Changes a meeting's tracking, and its series' later occurrences with "always". */
+export async function setMeetingTrackMode(id: string, mode: MeetingTrackMode): Promise<void> {
+  await db.transaction('rw', db.meetings, async () => {
+    const target = await db.meetings.get(id);
+    if (!target) return;
+    const rows = target.workspaceId
+      ? await db.meetings.where('workspaceId').equals(target.workspaceId).toArray()
+      : [target];
+    const ts = now();
+    for (const change of trackModeChanges(rows, target, mode)) {
+      await db.meetings.update(change.id, { trackMode: change.trackMode, updatedAt: ts });
+    }
+  });
 }

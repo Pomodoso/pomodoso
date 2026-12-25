@@ -62,7 +62,8 @@ export function useGoogleCalendar(): {
       // Immediate first sync, matching extension's background.ts calling
       // syncTodayMeetings right after a successful connect — otherwise
       // Home stays empty until the next foreground/interval sync tick.
-      await syncTodayMeetings(workspaceId);
+      // A failed first import isn't a failed connection.
+      await syncTodayMeetings(workspaceId).catch(() => {});
       await refresh();
     } finally {
       setConnecting(false);
