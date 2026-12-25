@@ -359,7 +359,7 @@ async function importRange(
     }
     const seen = await readRecord<SeenEvents>(SEEN_EVENTS_KEY);
     const heard = recordSeenEvents(seen[wsId] ?? {}, {
-      calendars, selected: conn.selectedCalendarIds, from, to, today: localDate(timezone), timeZone: timezone,
+      calendars, from, to, timeZone: timezone,
     });
     if (JSON.stringify(heard) !== JSON.stringify(seen[wsId])) await writeRecord(SEEN_EVENTS_KEY, wsId, heard);
     return true;

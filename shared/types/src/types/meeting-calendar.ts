@@ -130,32 +130,28 @@ export type SeenEvents = Readonly<Record<string, { day: string; calendarIds: rea
 /** Stored under this settings key, by workspace id. */
 export const SEEN_EVENTS_KEY = 'calendar_seen_events';
 
-const SEEN_DAYS = 90;
 const SEEN_MAX = 3000;
 
-/** `seen` after importing the days [from, to). */
+/**
+ * `seen` after importing the days [from, to). Nothing is forgotten for being
+ * deselected or old: a week still cached as fresh isn't asked for again, and
+ * `shownBySelection` checks the selection as it is now. Only the count is
+ * bounded, dropping the oldest days, never what was just heard.
+ */
 export function recordSeenEvents(
   seen: SeenEvents,
-  input: {
-    calendars: readonly FetchedCalendar[];
-    selected: readonly string[];
-    from: string;
-    to: string;
-    today: string;
-    timeZone?: string | undefined;
-  },
+  input: { calendars: readonly FetchedCalendar[]; from: string; to: string; timeZone?: string | undefined },
 ): SeenEvents {
-  const { calendars, selected, from, to, today, timeZone } = input;
+  const { calendars, from, to, timeZone } = input;
   const answered = new Set(calendars.filter(c => !c.failed).map(c => c.id));
-  const cutoff = shiftDay(today, -SEEN_DAYS);
   const next = new Map<string, { day: string; calendarIds: Set<string> }>();
   for (const [id, entry] of Object.entries(seen)) {
     const inRange = entry.day >= from && entry.day < to;
-    if (!inRange && entry.day < cutoff) continue;
     // In the range, what an answered calendar holds is replaced by its answer.
-    const calendarIds = entry.calendarIds.filter(c => selected.includes(c) && !(inRange && answered.has(c)));
+    const calendarIds = entry.calendarIds.filter(c => !(inRange && answered.has(c)));
     next.set(id, { day: entry.day, calendarIds: new Set(calendarIds) });
   }
+  const heard = new Set<string>();
   for (const calendar of calendars) {
     for (const item of calendar.events) {
       const time = item.start?.dateTime ?? item.start?.date;
@@ -163,14 +159,14 @@ export function recordSeenEvents(
       const day = meetingDay(time, timeZone);
       const calendarIds = next.get(item.id)?.calendarIds ?? new Set<string>();
       next.set(item.id, { day, calendarIds: calendarIds.add(calendar.id) });
+      heard.add(item.id);
     }
   }
   return Object.fromEntries(
     [...next]
       .filter(([, e]) => e.calendarIds.size > 0)
-      // Over the bound, the oldest days go first.
-      .sort((a, b) => b[1].day.localeCompare(a[1].day) || a[0].localeCompare(b[0]))
-      .slice(0, SEEN_MAX)
+      .sort((a, b) => Number(heard.has(b[0])) - Number(heard.has(a[0])) || b[1].day.localeCompare(a[1].day) || a[0].localeCompare(b[0]))
+      .slice(0, Math.max(SEEN_MAX, heard.size))
       .map(([id, e]) => [id, { day: e.day, calendarIds: [...e.calendarIds].sort() }]),
   );
 }

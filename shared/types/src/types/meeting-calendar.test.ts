@@ -219,22 +219,40 @@ test('a deselected calendar hides only its untouched meetings, on this device', 
 });
 
 test("a row filed under a deselected calendar is shown while a selected one returns its event", () => {
-  const range = { from: '2026-03-09', to: '2026-03-16', today: '2026-03-10', timeZone: 'UTC' };
+  const range = { from: '2026-03-09', to: '2026-03-16', timeZone: 'UTC' };
   const onlyD = { w: { selectedCalendarIds: ['d'] } };
   const d = cal([event()], { id: 'd' });
   assert.equal(shownBySelection(row(), onlyD), false);
-  const seen = recordSeenEvents({}, { ...range, calendars: [d], selected: ['d'] });
+  const seen = recordSeenEvents({}, { ...range, calendars: [d] });
   assert.deepEqual(seen, { e1: { day: '2026-03-10', calendarIds: ['d'] } });
   assert.equal(shownBySelection(row(), onlyD, { w: seen }), true);
   // Deselecting that one too hides it, without another import.
   assert.equal(shownBySelection(row(), { w: { selectedCalendarIds: ['z'] } }, { w: seen }), false);
   // A failed answer forgets nothing; an answer without the event does.
-  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [], failed: true }], selected: ['d'] }), seen);
-  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [] }], selected: ['d'] }), {});
+  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [], failed: true }] }), seen);
+  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [] }] }), {});
 });
 
-test('what was seen is bounded by age, outside the range being imported', () => {
-  const seen = { old: { day: '2025-01-01', calendarIds: ['c'] }, recent: { day: '2026-03-01', calendarIds: ['c'] } };
-  const after = recordSeenEvents(seen, { calendars: [], selected: ['c'], from: '2026-03-09', to: '2026-03-16', today: '2026-03-10' });
-  assert.deepEqual(Object.keys(after), ['recent']);
+test('switching calendars back and forth keeps what each returned', () => {
+  const range = { from: '2026-03-09', to: '2026-03-16', timeZone: 'UTC' };
+  const d = recordSeenEvents({}, { ...range, calendars: [cal([event()], { id: 'd' })] });
+  const c = recordSeenEvents(d, { ...range, calendars: [cal([])] });
+  // Back on d, its week is still cached: nothing asks again.
+  assert.equal(shownBySelection(row(), { w: { selectedCalendarIds: ['d'] } }, { w: c }), true);
+});
+
+test("an old week survives the import of today", () => {
+  const old = recordSeenEvents({}, { from: '2025-01-06', to: '2025-01-13', timeZone: 'UTC', calendars: [cal([event('old', '2025-01-07T10:00:00Z')])] });
+  const after = recordSeenEvents(old, { from: '2026-03-10', to: '2026-03-11', timeZone: 'UTC', calendars: [cal([event()])] });
+  assert.deepEqual(Object.keys(after).sort(), ['e1', 'old']);
+});
+
+test('over the bound the oldest days go, never what was just heard', () => {
+  const seen = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`k${i}`, { day: i === 0 ? '2025-01-01' : '2026-01-01', calendarIds: ['c'] }]));
+  const after = recordSeenEvents(seen, {
+    from: '2024-01-01', to: '2024-01-08', timeZone: 'UTC', calendars: [cal([event('ancient', '2024-01-02T10:00:00Z')])],
+  });
+  assert.equal(Object.keys(after).length, 3000);
+  assert.ok(after['ancient']);
+  assert.equal(after['k0'], undefined);
 });

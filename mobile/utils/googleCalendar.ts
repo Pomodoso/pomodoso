@@ -117,16 +117,16 @@ function writeSeenEvents(wsId: string, change: (seen: SeenEvents) => SeenEvents 
 }
 
 export async function getCalendarConnection(wsId: string): Promise<CalendarConnection | null> {
-  const record = await readRecord<CalendarConnection>('calendar_connections');
+  const record = await queued(() => readRecord<CalendarConnection>('calendar_connections'));
   return record[wsId] ?? null;
 }
 
 export async function getAllCalendarConnections(): Promise<Record<string, CalendarConnection>> {
-  return readRecord<CalendarConnection>('calendar_connections');
+  return queued(() => readRecord<CalendarConnection>('calendar_connections'));
 }
 
 export async function getCalendarList(wsId: string): Promise<CalendarInfo[]> {
-  const record = await readRecord<CalendarInfo[]>('calendar_lists');
+  const record = await queued(() => readRecord<CalendarInfo[]>('calendar_lists'));
   return record[wsId] ?? [];
 }
 
@@ -363,8 +363,7 @@ async function importRange(wsId: string, from: string, to: string, asked: string
   for (const id of plan.deletes) {
     db.update(meeting).set({ deletedAt: nowIso, updatedAt: nowIso }).where(eq(meeting.id, id)).run();
   }
-  const today = new Date().toLocaleDateString('en-CA');
-  writeSeenEvents(wsId, seen => recordSeenEvents(seen, { calendars, selected: conn.selectedCalendarIds, from, to, today }));
+  writeSeenEvents(wsId, seen => recordSeenEvents(seen, { calendars, from, to }));
   if (plan.updates.length || plan.inserts.length || plan.deletes.length) triggerSync();
 
   return calendars.every(c => !c.failed) ? 'done' : 'failed';
