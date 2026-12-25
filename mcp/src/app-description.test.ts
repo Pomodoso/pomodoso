@@ -37,6 +37,8 @@ test('describes the effective collection schema, not the raw app or settings', (
   }]);
   assert.equal(description.manifest, undefined);
   assert.equal(description.option_overrides, undefined);
+  // The user's habit connection never reaches an agent.
+  assert.ok(!JSON.stringify(describeApp({ ...app, settings: { 'habit:link': 'habit-id-123' } })).includes('habit-id-123'));
 });
 
 test('exposes untrusted App author descriptions separately from record schema', () => {

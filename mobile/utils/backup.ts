@@ -1,4 +1,5 @@
 import { SYNC_EPOCH_KEY } from '@pomodoso/types';
+import { APP_HABIT_COUNTED_KEY, habitLinkId, withoutHabitLink } from '@pomodoso/types/plugins/habit-link';
 import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -60,6 +61,8 @@ const EXCLUDED_SETTINGS = new Set([
   'app_timer',
   // The running break and the focus session it follows (useTimer).
   'break_focus_session',
+  // Which app entries already counted toward a habit today (utils/appHabit.ts).
+  APP_HABIT_COUNTED_KEY,
 ]);
 const isExcludedSetting = (key: string) => EXCLUDED_SETTINGS.has(key) || key.endsWith('_synced_at');
 
@@ -350,6 +353,14 @@ export async function importBackup(json: string): Promise<void> {
         tx.insert(table).values(values as never[]).run();
       }
     }
+    // An app's habit connection is cleared when the habit it names isn't there
+    // after the restore.
+    const habitIds = new Set(tx.select({ id: habits.id }).from(habits).where(isNull(habits.deletedAt)).all().map(h => h.id));
+    for (const p of tx.select({ id: plugin.id, settings: plugin.settings }).from(plugin).all()) {
+      const link = habitLinkId(p.settings);
+      if (link && !habitIds.has(link)) tx.update(plugin).set({ settings: withoutHabitLink(p.settings) }).where(eq(plugin.id, p.id)).run();
+    }
+
     // Regardless of whether pomodoroSession was itself included above: an
     // import replaces the world state (tasks get new rows/ids), so a
     // still-active/paused session from before the import — or one that

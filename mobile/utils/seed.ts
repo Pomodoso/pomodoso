@@ -1,3 +1,4 @@
+import { habitLinkId } from '@pomodoso/types/plugins/habit-link';
 import { eq, inArray, isNull, not, and } from 'drizzle-orm';
 
 import { db } from '@/db/client';
@@ -126,6 +127,11 @@ function seedState(seeded: SeedIds): SeedState {
   }
   for (const a of db.select({ habitId: achievements.habitId }).from(achievements).where(isNull(achievements.deletedAt)).all()) {
     if (a.habitId) usedHabits.add(a.habitId);
+  }
+  // An app connected to it: the connection would point at nothing without it.
+  for (const p of db.select({ settings: plugin.settings }).from(plugin).where(isNull(plugin.deletedAt)).all()) {
+    const linked = habitLinkId(p.settings);
+    if (linked) usedHabits.add(linked);
   }
   const pristineHabits = seedHabits.filter(h => h.updatedAt === h.createdAt);
   const untouchedHabits = new Set(pristineHabits.filter(h => !usedHabits.has(h.id)).map(h => h.id));

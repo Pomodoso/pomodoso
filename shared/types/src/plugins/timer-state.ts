@@ -10,3 +10,6 @@ export interface AppTimerState {
   /** Epoch ms. */
   startedAt: number;
 }
+
+/** Local setting (extension): the run already saved, so it isn't saved twice. Device state. */
+export const APP_TIMER_SAVED_KEY = 'app_timer_saved';

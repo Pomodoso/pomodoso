@@ -30,6 +30,12 @@ computed:
   # Time on what was finished this year (the clock keeps no dated sessions).
   time_year: { sum: link, field: time_spent, where: { status: done }, range: this_year, by: done_on }
 
+# The user can connect a habit in the app's settings (off until then).
+habit:
+  label: Count toward a reading habit
+  time: { collection: link, field: time_spent }
+  done: { collection: link, when: { status: done } }
+
 views:
   - id: main
     blocks:

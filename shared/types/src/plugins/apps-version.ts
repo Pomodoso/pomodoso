@@ -200,5 +200,6 @@ export function requiredAppsVersion(m: PluginManifest): string {
     }
   }
   for (const h of m.hooks ?? []) at(HOOKS[h.on]);
+  if (m.habit !== undefined) at('0.6');
   return need;
 }

@@ -4,6 +4,7 @@ import { APP_TIMER_KEY, appTimerSeconds, type AppTimerState } from '@pomodoso/ty
 import type { PluginTimer } from '@pomodoso/ui/plugins';
 
 import { readAppTimer, startAppTimer, stopAppTimer } from '../../appTimer';
+import { triggerSync } from '../../syncEngine';
 
 /** The app clock as a screen sees it: the stored state, live, and a tick each second while it runs. */
 export function useAppTimer(): PluginTimer {
@@ -33,7 +34,7 @@ export function useAppTimer(): PluginTimer {
     seconds: state ? appTimerSeconds(state, now) : 0,
     toggle: (recordId, field) => {
       const on = state?.recordId === recordId && state.field === field;
-      void (on ? stopAppTimer() : startAppTimer(recordId, field)).catch((e: unknown) => {
+      void (on ? stopAppTimer() : startAppTimer(recordId, field)).then(() => triggerSync()).catch((e: unknown) => {
         window.alert(e instanceof Error ? e.message : "Couldn't save the time");
       });
     },

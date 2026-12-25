@@ -383,6 +383,22 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
     valueMap(['rules', i, 'set'], c, r.set);
   });
 
+  // ─── Habit ─────────────────────────────────────────────────────────────────
+
+  if (m.habit?.time) {
+    const { collection: key, field } = m.habit.time;
+    const c = collection(['habit', 'time', 'collection'], key);
+    if (c && c.kind !== 'item') {
+      add(['habit', 'time', 'collection'], `habit.time needs an item collection with a clock; "${c.key}" is ${c.kind}`);
+    } else if (c && !c.fields.some((f) => f.key === field && f.timer)) {
+      add(['habit', 'time', 'field'], unknownMessage('timer field', field, c.fields.filter((f) => f.timer).map((f) => f.key)));
+    }
+  }
+  if (m.habit?.done) {
+    const c = collection(['habit', 'done', 'collection'], m.habit.done.collection);
+    where(['habit', 'done', 'when'], c, m.habit.done.when);
+  }
+
   // ─── Views ─────────────────────────────────────────────────────────────────
 
   m.views.forEach((v, i) => {

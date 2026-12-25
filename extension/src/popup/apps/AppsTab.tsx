@@ -9,6 +9,9 @@ import {
   parsePluginExport,
   parsePluginFile,
   SHOW_ON_TODAY_KEY,
+  HABIT_LINK_KEY,
+  habitLinkId,
+  habitDeclarationChanged,
   validatePluginData,
   type PluginExport,
   type PluginIssue,
@@ -36,6 +39,7 @@ import { describeStep, updateFor, useDirectoryUpdates, type AvailableUpdate } fr
 import { appPageUrl, pluginActions, usePluginTasks } from './appEnv';
 import { useAppTimer } from './useAppTimer';
 import { dropAppTimer } from '../../appTimer';
+import { habitAvailable, linkableHabit } from '../../appHabit';
 import { toEngineRecord } from '@pomodoso/types/plugins';
 import { usePluginData } from './usePluginData';
 import { WEB_URL } from '../../webUrl';
@@ -116,7 +120,7 @@ export function AppsTab({ timezone, weekStart, isSignedIn, tab, onSignIn, openAp
           onSettings={() => setScreen({ kind: 'settings', id: current.id })}
         />
       ) : screen.kind === 'settings' && current ? (
-        <AppSettings plugin={current} update={updates.get(current.id)} gone={gone.has(current.id)} readOnly={readOnly} onBack={() => setScreen({ kind: 'app', id: current.id })} />
+        <AppSettings plugin={current} timezone={timezone} update={updates.get(current.id)} gone={gone.has(current.id)} readOnly={readOnly} onBack={() => setScreen({ kind: 'app', id: current.id })} />
       ) : screen.kind === 'updates' ? (
         <UpdatesScreen plugins={plugins} updates={updates} readOnly={readOnly} onBack={() => setScreen({ kind: 'list' })} onOpen={(id) => setScreen({ kind: 'app', id })} />
       ) : (
@@ -557,6 +561,7 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
             <div style={{ color: 'var(--color-text-muted)' }}>Only the version changes.</div>
           )}
           <div style={{ color: 'var(--color-text-faint)' }}>Your entries and settings stay.</div>
+          <HabitUnlinkNotice plugin={installed} next={next} />
         </div>
       )}
       {error ? <div style={{ fontSize: 11, color: 'var(--color-accent)' }}>{error}</div> : null}
@@ -620,6 +625,7 @@ function InstallPreview({ text, manifest, source, timezone, readOnly, onBack, on
         {manifest.today ? <div>• A widget for Today: “{manifest.today.widget.label}”</div> : null}
         {prompts.map((q) => <div key={q}>• Asks: “{q}”</div>)}
         {reports > 0 ? <div>• Adds a line to your reports</div> : null}
+        {manifest.habit ? <div>• Can count toward a habit, if you connect one in its settings</div> : null}
         <div>• Stores: {manifest.collections.map((c) => c.key.replace(/_/g, ' ')).join(', ')} — only in this browser{' '}(and your account, with sync)</div>
         <div style={{ color: 'var(--color-text-faint)', marginTop: 4 }}>Apps only see their own data. They can't read your tasks or run code.</div>
       </div>
@@ -851,7 +857,7 @@ function AppScreen({ plugin, timezone, weekStart, tab, readOnly, onBack, onSetti
 
 // ─── Settings ────────────────────────────────────────────────────────────────
 
-function AppSettings({ plugin, update, gone, readOnly, onBack }: { plugin: PluginRow; update: AvailableUpdate | undefined; gone: boolean; readOnly: boolean; onBack: () => void }) {
+function AppSettings({ plugin, timezone, update, gone, readOnly, onBack }: { plugin: PluginRow; timezone: string; update: AvailableUpdate | undefined; gone: boolean; readOnly: boolean; onBack: () => void }) {
   const [confirmUninstall, setConfirmUninstall] = useState(false);
   const m = plugin.manifest;
   // One key at a time, merged over the stored settings: two quick changes can't undo each other.
@@ -872,6 +878,7 @@ function AppSettings({ plugin, update, gone, readOnly, onBack }: { plugin: Plugi
       ) : plugin.source === 'directory' && !update ? (
         <Updates plugin={plugin} update={update} readOnly={readOnly} />
       ) : null}
+      {m.habit ? <HabitLink plugin={plugin} readOnly={readOnly} timezone={timezone} onChange={(id) => save(HABIT_LINK_KEY, id)} /> : null}
       {m.today ? (
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--color-text)' }}>
           <input type="checkbox" disabled={readOnly} checked={plugin.settings[SHOW_ON_TODAY_KEY] === true} onChange={(e) => save(SHOW_ON_TODAY_KEY, e.target.checked)} />
@@ -903,6 +910,50 @@ function AppSettings({ plugin, update, gone, readOnly, onBack }: { plugin: Plugi
         {m.id} · v{m.version}{m.author ? ` · ${m.author}` : ''}{m.license ? ` · ${m.license}` : ''}
       </div>
     </>
+  );
+}
+
+/**
+ * The user's permission for an app to count toward one of their habits: off
+ * until picked here. Only habits of a type the app declares are offered.
+ */
+function HabitLink({ plugin, readOnly, timezone, onChange }: { plugin: PluginRow; readOnly: boolean; timezone: string; onChange: (id: string | null) => void }) {
+  const m = plugin.manifest;
+  const today = localDate(timezone);
+  const link = habitLinkId(plugin.settings);
+  const data = useLiveQuery(async () => {
+    const habits = (await db.habits.toArray()).sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.createdAt.localeCompare(b.createdAt));
+    const linked = habits.find((h) => h.id === link);
+    const available = linked ? linkableHabit(m, linked, today) && (await habitAvailable(linked, today)) : false;
+    return { options: habits.filter((h) => linkableHabit(m, h, today)), linked, available };
+  }, [m, link, today]);
+  if (!data) return null;
+  const { options, linked, available } = data;
+  // The connected habit stays listed when it can't take progress, so the choice shows.
+  const missing = link !== undefined && !options.some((h) => h.id === link);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--color-text)' }}>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <span style={sectionTitle}>Connect to a habit</span>
+        <select
+          disabled={readOnly}
+          value={link ?? ''}
+          onChange={(e) => onChange(e.target.value || null)}
+          style={{ fontSize: 12, fontFamily: 'inherit', padding: '6px 8px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)' }}
+        >
+          <option value="">Not connected</option>
+          {options.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+          {missing ? <option value={link}>{linked && !linked.deletedAt ? linked.name : 'Deleted habit'} (unavailable)</option> : null}
+        </select>
+      </label>
+      <div style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+        {link && !available
+          ? `This habit is unavailable right now (deleted, archived, ended, paused or of another type). Entries are saved, but nothing is counted.`
+          : options.length === 0
+            ? `${m.habit!.label}: you have no habit of a type it can count toward.`
+            : m.habit!.label}
+      </div>
+    </div>
   );
 }
 
@@ -942,7 +993,7 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
           <div>
             <b>Version {update.next.version}</b> is available (you have {plugin.manifest.version}).
           </div>
-          <UpdateDetails update={update} />
+          <UpdateDetails plugin={plugin} update={update} />
           {error ? <div style={{ color: 'var(--color-accent)' }}>{error}</div> : null}
           {!blocked ? (
             <button
@@ -975,8 +1026,14 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
   );
 }
 
+/** Said before an update that changes what counts toward the connected habit. */
+function HabitUnlinkNotice({ plugin, next }: { plugin: PluginRow; next: PluginManifest }) {
+  if (!habitLinkId(plugin.settings) || !habitDeclarationChanged(plugin.manifest, next)) return null;
+  return <div style={{ color: 'var(--color-accent)' }}>This version changes what counts toward a habit, so the app is disconnected from yours. You can connect it again in its settings.</div>;
+}
+
 /** What an update does: why it's skipped, how it converts entries, or what changes. */
-function UpdateDetails({ update }: { update: AvailableUpdate }) {
+function UpdateDetails({ plugin, update }: { plugin: PluginRow; update: AvailableUpdate }) {
   if (update.report.issues.length > 0) return <div style={{ color: 'var(--color-accent)' }}>This version can't be applied to your data, so it's skipped.</div>;
   if (update.report.kind === 'breaking') {
     const steps = update.report.migrates ? update.next.migrate?.steps ?? [] : [];
@@ -984,10 +1041,16 @@ function UpdateDetails({ update }: { update: AvailableUpdate }) {
       <>
         <div>It changes how your entries are stored:</div>
         {steps.map((s, i) => <div key={i}>• {describeStep(s)}</div>)}
+        <HabitUnlinkNotice plugin={plugin} next={update.next} />
       </>
     );
   }
-  return <>{update.report.changes.slice(0, 5).map((c, i) => <div key={i} style={{ color: 'var(--color-text-muted)' }}>• {c.message}</div>)}</>;
+  return (
+    <>
+      {update.report.changes.slice(0, 5).map((c, i) => <div key={i} style={{ color: 'var(--color-text-muted)' }}>• {c.message}</div>)}
+      <HabitUnlinkNotice plugin={plugin} next={update.next} />
+    </>
+  );
 }
 
 // ─── Updates ─────────────────────────────────────────────────────────────────
@@ -1060,7 +1123,7 @@ function UpdatesScreen({ plugins, updates, readOnly, onBack, onOpen }: {
                     </button>
                   ) : null}
                 </div>
-                <UpdateDetails update={update} />
+                <UpdateDetails plugin={plugin} update={update} />
                 {error ? <div style={{ color: 'var(--color-accent)' }}>{error}</div> : null}
               </div>
             );

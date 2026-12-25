@@ -15,6 +15,7 @@ import {
   GUIDE_BLOCK_EXAMPLES,
   GUIDE_COMPUTED_EXAMPLES,
   GUIDE_FIRST_APP,
+  GUIDE_HABIT_EXAMPLE,
   GUIDE_HOOK_EXAMPLES,
   GUIDE_PLAYGROUND,
   GUIDE_WIDGET_EXAMPLES,
@@ -63,6 +64,7 @@ const TOC = [
   ['today', 'Today widget'],
   ['hooks', 'Hooks'],
   ['rules', 'Rules'],
+  ['habit', 'Habits'],
   ['formats', 'Stat formats'],
   ['updates', 'Updating an app'],
   ['publish', 'Check, install, publish'],
@@ -334,6 +336,24 @@ export default function DocsPage() {
     when: { status: read }
     set: { finished_on: $today_date }
     only_if_empty: true`}</pre>
+        </Section>
+
+        <Section id="habit" title="Habits">
+          <p style={muted}>
+            In Apps 0.6+, an app can count toward one of your habits. The file only says what can count, under a <code>label</code> the app's settings show. You pick the habit there, under <b>Connect to a habit</b>: it is off until you do, you can turn it off at any time, and installing an app never turns it on. An update that changes what counts (<code>time</code> or <code>done</code>, not the <code>label</code>) disconnects it, and you choose again. The app never learns your habits' names or progress.
+          </p>
+          <pre style={code}>{GUIDE_HABIT_EXAMPLE}</pre>
+          <ul style={{ ...muted, paddingLeft: 20, lineHeight: 1.7, listStyle: 'disc' }}>
+            <li>
+              <b><code>time</code></b> names a <code>timer: true</code> field, for time habits. When the clock stops, the seconds it ran are also added to the habit, on the day the clock started.
+            </li>
+            <li>
+              <b><code>done</code></b> counts when a record starts matching <code>when</code> (as in rules), for other habits: a checkbox habit is ticked and a counter goes up by one. A record created already matching counts. Only today's records count: filling in a past day doesn't mark today's habit. It is never taken back, and the same record counts once a day.
+            </li>
+          </ul>
+          <p style={muted}>
+            Give at least one. Only what you do in the app on that device counts: entries arriving by sync, import or restore don't. An archived or ended habit, or a challenge waiting on a missed day, takes nothing; your entry is saved either way.
+          </p>
         </Section>
 
         <Section id="formats" title="Stat formats">

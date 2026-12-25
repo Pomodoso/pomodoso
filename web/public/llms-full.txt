@@ -30,6 +30,7 @@ A plugin is one YAML file. Pomodoso validates it, stores it, and renders it with
 - `today`: object. Optional widget for the Today tab; the user switches it on. `default_on` suggests a starting state.
 - `hooks`: list of object. Optional questions after pomodoros or at day end, and lines in reports.
 - `rules`: list of object. Fields set automatically when a record starts matching `when` (stamp a date when a book becomes read). `only_if_empty` keeps a value the user set.
+- `habit`: object. Optional (Apps 0.6+). Declares what in the app can count toward one of the user's habits, under a `label` the app settings show ("Count toward a reading habit"). `time: { collection, field }` names a `timer: true` field: the seconds its clock runs are added to a time habit. `done: { collection, when }` counts when a record starts matching `when` (as in `rules`): a checkbox habit is ticked, a counter goes up by one; only for records of today (a daily record or event of a past day doesn't count). At least one of the two. An update that changes `time` or `done` disconnects the habit, so change them only when needed. It is off until the user picks a habit; the file never names or reads habits.
 - `migrate`: object. How a breaking update carries existing records over: `from: "1.x"` and `steps` (rename_collection, rename_field, map_values, drop_field).
 
 ## Settings
@@ -621,6 +622,12 @@ computed:
   # Time on what was finished this year (the clock keeps no dated sessions).
   time_year: { sum: link, field: time_spent, where: { status: done }, range: this_year, by: done_on }
 
+# The user can connect a habit in the app's settings (off until then).
+habit:
+  label: Count toward a reading habit
+  time: { collection: link, field: time_spent }
+  done: { collection: link, when: { status: done } }
+
 views:
   - id: main
     blocks:
@@ -714,6 +721,12 @@ computed:
   # Time on the books finished this year (the clock keeps no dated sessions).
   time_this_year: { sum: book, field: time_spent, where: { status: read }, range: this_year, by: finished_on }
   pages_in_progress: { sum: book, field: current_page, where: { status: reading } }
+
+# The user can connect a habit in the app's settings (off until then).
+habit:
+  label: Count toward a reading habit
+  time: { collection: book, field: time_spent }
+  done: { collection: book, when: { status: read } }
 
 views:
   - id: main

@@ -334,3 +334,9 @@ export function guideSeedRecords(today: string): PluginRecord[] {
   }
   return out;
 }
+
+/** The top-level `habit` block, over books with a `time_spent` clock (`timer: true`). */
+export const GUIDE_HABIT_EXAMPLE = `habit:
+  label: Count toward a reading habit
+  time: { collection: book, field: time_spent }
+  done: { collection: book, when: { status: read } }`;

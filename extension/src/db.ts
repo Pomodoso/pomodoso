@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { TimerMode, DetectionRule, SoundSettings, SyncedSettingKey, TimerSettings, RecurrenceRule } from '@pomodoso/types';
+import { HABIT_LINK_KEY, habitLinkId } from '@pomodoso/types/plugins/habit-link';
 import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, habitLogId } from '@pomodoso/types';
 import type { PluginManifest } from '@pomodoso/types/plugins';
 export type { RecurrenceRule };
@@ -635,6 +636,12 @@ export async function normalizeHabits(): Promise<boolean> {
     for (const dup of group.slice(1)) {
       if (await mergeHabitHistory(dup.id, canonical.id)) changed = true;
       await db.habits.update(dup.id, { deletedAt: now(), updatedAt: now() });
+      // An app connected to the duplicate stays connected to what it became.
+      await db.plugins.filter(p => !p.deletedAt && habitLinkId(p.settings) === dup.id).modify(p => {
+        p.settings = { ...p.settings, [HABIT_LINK_KEY]: canonical.id };
+        p.updatedAt = now();
+        delete p.syncedAt;
+      });
       changed = true;
     }
   }
@@ -670,7 +677,7 @@ export function backfillHabitCreatedAt(habit: HabitRow, history: HabitHistoryRow
 export function sanitizeHabitData(
   habits: HabitRow[],
   history: HabitHistoryRow[],
-): { habits: HabitRow[]; history: HabitHistoryRow[] } {
+): { habits: HabitRow[]; history: HabitHistoryRow[]; remap: Map<string, string> } {
   const remap = new Map<string, string>();
   const cleanHabits = habits.map(h => {
     let id = h.id;
@@ -694,7 +701,7 @@ export function sanitizeHabitData(
   for (const h of cleanHabits) {
     if (!h.createdAt) h.createdAt = backfillHabitCreatedAt(h, cleanHistory);
   }
-  return { habits: cleanHabits, history: cleanHistory };
+  return { habits: cleanHabits, history: cleanHistory, remap };
 }
 
 // ─── Device identity ───────────────────────────────────────────────────────────

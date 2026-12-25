@@ -499,6 +499,22 @@ export const ruleSchema = z.strictObject({
 });
 export type PluginRule = z.infer<typeof ruleSchema>;
 
+// ─── Habit ───────────────────────────────────────────────────────────────────
+// What in the app can count toward one of the user's habits. The file never
+// names a habit: the user connects one in the app's settings (habit.ts).
+
+export const habitSchema = z
+  .strictObject({
+    label,
+    /** A `timer: true` field: the seconds its clock runs count. */
+    time: z.strictObject({ collection: key, field: key }).optional(),
+    /** A record that starts matching `when` counts. */
+    done: z.strictObject({ collection: key, when: whereSchema }).optional(),
+  })
+  .refine((h) => h.time !== undefined || h.done !== undefined, { message: 'needs at least one of time or done' })
+  .meta({ anyOf: [{ required: ['time'] }, { required: ['done'] }] });
+export type PluginHabit = z.infer<typeof habitSchema>;
+
 // ─── Migrations ──────────────────────────────────────────────────────────────
 // How a breaking update carries existing records over. Steps run in order;
 // collection names are the NEW ones (after any rename_collection).
@@ -537,6 +553,7 @@ export const manifestSchema = z.strictObject({
   today: todaySchema.optional(),
   hooks: z.array(hookSchema).max(10).optional(),
   rules: z.array(ruleSchema).max(20).optional(),
+  habit: habitSchema.optional(),
   migrate: migrateSchema.optional(),
 });
 export type PluginManifest = z.infer<typeof manifestSchema>;

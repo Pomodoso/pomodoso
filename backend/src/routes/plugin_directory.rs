@@ -868,6 +868,19 @@ mod tests {
     }
 
     #[test]
+    fn a_habit_block_requires_apps_0_6() {
+        let mut m = water();
+        m["habit"] = json!({
+            "label": "Count toward a water habit",
+            "done": { "collection": m["collections"][0]["key"], "when": {} }
+        });
+        assert!(manifest_issues(&m).is_empty(), "{:?}", manifest_issues(&m));
+        assert_eq!(schema_min_apps_version(&m), "0.6");
+        m["habit"] = json!({ "label": "Neither time nor done" });
+        assert!(!manifest_issues(&m).is_empty());
+    }
+
+    #[test]
     fn collection_description_is_plain_text_and_requires_apps_0_4() {
         let mut m = water();
         m["collections"][0]["description"] = json!("📚".repeat(240));

@@ -76,6 +76,7 @@ function readingList140(latest: PluginManifest): PluginManifest {
   old.version = '1.4.0';
   old.collections[0].fields = old.collections[0].fields.filter((f: Mutable) => f.key !== 'time_spent');
   delete old.computed.time_year;
+  delete old.habit;
   for (const b of old.views.flatMap((v: Mutable) => v.blocks)) {
     if (b.type === 'stat-row') b.items = b.items.filter((it: Mutable) => it.value !== '$time_year');
   }

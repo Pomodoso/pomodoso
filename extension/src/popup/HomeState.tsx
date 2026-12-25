@@ -26,6 +26,7 @@ import { DoneToggle, HabitDayCard, HabitStreak, HabitWeek, habitDayRules, useSet
 import { useHabitTimer } from './useHabitTimer';
 import { PRESET_UNIT_NAMES, UnitPicker } from './UnitPicker';
 import { recordChallengeCompletionIfFinished } from '../challengeCompletion';
+import { addHabitCount, setHabitDone } from '../habitProgress';
 import { dropHabitTimer, rebaseHabitTimer, stopHabitTimer } from '../habitTimer';
 import type React from 'react';
 import { renderTaskMarkdown } from '../render-markdown';
@@ -725,24 +726,7 @@ export function HomeState({
     // A clock running on it saves its seconds first, so − takes away from
     // the time shown (saved plus running), not just from what was saved.
     await rebaseHabitTimer(id);
-    // Read and write in one transaction: a habit clock reaching its goal adds
-    // to the same row from the background (habitTimer.ts), and this way
-    // IndexedDB runs the two one after the other instead of letting one
-    // overwrite the other.
-    await db.transaction('rw', db.habitHistory, async () => {
-      const existing = await db.habitHistory.get([id, today]);
-      const newCount = Math.max(0, (existing?.count ?? 0) + delta);
-      const justCompleted = goal != null && newCount >= goal && (existing?.count ?? 0) < goal;
-      await db.habitHistory.put({
-        habitId: id,
-        date: today,
-        ...(existing ?? {}),
-        count: newCount,
-        ...(goal != null ? { goal } : {}),
-        ...(justCompleted ? { completedAt: now() } : {}),
-        updatedAt: now(),
-      });
-    });
+    await addHabitCount(id, goal, today, delta);
     await recordCompletionIfFinished(id);
     // A clock running on it worked out its goal moment from the old count.
     await rebaseHabitTimer(id);
@@ -752,15 +736,7 @@ export function HomeState({
   const handleHabitToggle = useCallback(async (id: string) => {
     if (pausedHabitIds.has(id)) return;
     const existing = await db.habitHistory.get([id, today]);
-    const nowDone = !(existing?.done ?? false);
-    await db.habitHistory.put({
-      habitId: id,
-      date: today,
-      ...(existing ?? {}),
-      done: nowDone,
-      ...(nowDone ? { completedAt: now() } : {}),
-      updatedAt: now(),
-    });
+    await setHabitDone(id, today, !(existing?.done ?? false));
     await recordCompletionIfFinished(id);
     triggerSync();
   }, [today, recordCompletionIfFinished, pausedHabitIds]);
