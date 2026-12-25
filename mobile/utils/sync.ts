@@ -1103,6 +1103,13 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
 // not workspace-scoped (schema.ts) — so there's nothing habit- or
 // priority-order-related to carry over, just the four workspace-scoped
 // entity tables below.
+// Calendar connections are kept outside the database (utils/googleCalendar.ts,
+// which imports this module): it asks to hear of a merge instead.
+let workspacesMerged: (() => void) | undefined;
+export function onWorkspacesMerged(listener: () => void): void {
+  workspacesMerged = listener;
+}
+
 function wsNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
@@ -1246,6 +1253,7 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).
   if (normalizeWorkspaces()) {
+    workspacesMerged?.();
     await push(client, scope, epoch, deviceId);
   }
 }

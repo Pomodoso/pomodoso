@@ -1,15 +1,15 @@
 import * as AuthSession from 'expo-auth-session';
 import {
-  calendarRange, createImportCache, recordSeenEvents, SEEN_EVENTS_KEY, planMeetingImport, shiftDay,
+  calendarRange, createImportCache, moveCalendarRecords, workspaceSuccessor, recordSeenEvents, SEEN_EVENTS_KEY, planMeetingImport, shiftDay,
   type FetchedCalendar, type GoogleCalendarEvent, type ImportResult, type SeenEvents,
 } from '@pomodoso/types';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db/client';
-import { meeting, settings } from '@/db/schema';
+import { meeting, settings, workspace } from '@/db/schema';
 import { getChunkedItem, removeChunkedItem, setChunkedItem } from '@/utils/secureStore';
 import { uid } from '@/utils/id';
-import { triggerSync } from '@/utils/sync';
+import { onWorkspacesMerged, triggerSync } from '@/utils/sync';
 
 // Mirrors extension/src/calendarSync.ts's client-side-direct-to-Google
 // approach — mobile's OAuth client is an "iOS" application type (PKCE, no
@@ -103,17 +103,66 @@ function deleteFromRecord(key: string, wsId: string): Promise<void> {
   });
 }
 
+function seenEventsRow() {
+  return db.select().from(settings).where(eq(settings.key, SEEN_EVENTS_KEY)).all()[0];
+}
+
+function readSeenEvents(): Record<string, SeenEvents> {
+  const row = seenEventsRow();
+  return row ? (JSON.parse(row.value) as Record<string, SeenEvents>) : {};
+}
+
 /** This device's record of what its selected calendars returned, in the
  *  settings table (excluded from backups). Synchronous, like the meetings. */
 function writeSeenEvents(wsId: string, change: (seen: SeenEvents) => SeenEvents | undefined): void {
-  const row = db.select().from(settings).where(eq(settings.key, SEEN_EVENTS_KEY)).all()[0];
-  const all = (row ? JSON.parse(row.value) : {}) as Record<string, SeenEvents>;
+  const row = seenEventsRow();
+  const all = readSeenEvents();
   const next = change(all[wsId] ?? {});
   if (next) all[wsId] = next;
   else delete all[wsId];
   const value = JSON.stringify(all);
   if (value === row?.value) return;
   db.insert(settings).values({ key: SEEN_EVENTS_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
+
+const WS_RECORD_KEYS = ['calendar_lists', 'calendar_last_synced', 'calendar_connections'] as const;
+
+/**
+ * Hands the calendar records of merged-away workspaces to the workspace that
+ * took their place (the extension's WS_KEYED_SETTINGS). Also repairs a merge
+ * that already happened. One step of the queue, so it reads and writes
+ * directly; the connections are written last, so an interrupted run repeats.
+ */
+function adoptMergedCalendars(): Promise<void> {
+  return queued(async () => {
+    const records = {
+      calendar_lists: await readRecord<unknown>('calendar_lists'),
+      calendar_last_synced: await readRecord<unknown>('calendar_last_synced'),
+      calendar_connections: await readRecord<unknown>('calendar_connections'),
+    };
+    const workspaces = db.select().from(workspace).all();
+    for (const from of Object.keys(records.calendar_connections)) {
+      const to = workspaceSuccessor(workspaces, from);
+      if (!to) continue;
+      const kept = records.calendar_connections[to] !== undefined;
+      Object.assign(records, moveCalendarRecords(records, 'calendar_connections', from, to));
+      // What was seen lives in the settings table, under the same ids.
+      const heard = readSeenEvents()[from];
+      if (heard && !kept) writeSeenEvents(to, () => heard);
+      writeSeenEvents(from, () => undefined);
+      for (const key of WS_RECORD_KEYS) await setChunkedItem(key, JSON.stringify(records[key]));
+    }
+  });
+}
+
+onWorkspacesMerged(() => {
+  adoptMergedCalendars().catch(err => console.warn('[calendar] could not move the merged workspace', err));
+});
+
+/** A connection whose workspace is gone stays where it is and imports nothing. */
+function isLiveWorkspace(wsId: string): boolean {
+  const row = db.select().from(workspace).where(eq(workspace.id, wsId)).all()[0];
+  return !!row && !row.deletedAt;
 }
 
 export async function getCalendarConnection(wsId: string): Promise<CalendarConnection | null> {
@@ -135,7 +184,7 @@ export async function updateSelectedCalendars(wsId: string, ids: string[]): Prom
 }
 
 export async function getCalendarLastSynced(wsId: string): Promise<string | null> {
-  const record = await readRecord<string>('calendar_last_synced');
+  const record = await queued(() => readRecord<string>('calendar_last_synced'));
   return record[wsId] ?? null;
 }
 
@@ -311,6 +360,7 @@ async function fetchEvents(
 // setting. `dropped` when nobody wants the answer any more, or the connection
 // or its selection changed while asking.
 async function importRange(wsId: string, from: string, to: string, asked: string, isWanted: () => boolean): Promise<ImportResult> {
+  if (!isLiveWorkspace(wsId)) return 'dropped';
   const before = await getCalendarConnection(wsId);
   if (!before || before.selectedCalendarIds.length === 0) return 'done';
   const token = await getValidToken(wsId);
@@ -335,6 +385,8 @@ async function importRange(wsId: string, from: string, to: string, asked: string
   }
   // Disconnected or reselected meanwhile: this answer is for something else.
   if (await connectionKey(wsId) !== asked || !isWanted()) return 'dropped';
+  // A sync may have merged the workspace away while Google was answering.
+  if (!isLiveWorkspace(wsId)) return 'dropped';
 
   // Read and writes with no await between them, so two imports can't both
   // insert the same event. Scoped by workspace: the same calendar selected in
@@ -393,6 +445,7 @@ async function markSynced(wsId: string): Promise<void> {
 // useGoogleCalendar's connect() and syncNow(): overlapping calls for the same
 // workspace and day share one request.
 export async function syncTodayMeetings(wsId: string): Promise<void> {
+  await adoptMergedCalendars();
   const today = new Date().toLocaleDateString('en-CA');
   let asked = '';
   const result = await loadDay(
@@ -416,6 +469,7 @@ export async function syncWeekMeetings(
   weekFrom: string,
   { force = false, isCurrent = () => true }: { force?: boolean; isCurrent?: () => boolean } = {},
 ): Promise<boolean> {
+  await adoptMergedCalendars();
   const wsIds = scopeId === null ? Object.keys(await getAllCalendarConnections()) : [scopeId];
   const results = await Promise.all(wsIds.map(wsId => {
     let asked = '';
@@ -432,6 +486,7 @@ export async function syncWeekMeetings(
 // foreground/cold-start, mirroring extension's "popup open -> sync all
 // connected workspaces" behavior (App.tsx).
 export async function syncAllConnectedWorkspaces(): Promise<void> {
+  await adoptMergedCalendars();
   const conns = await getAllCalendarConnections();
   await Promise.all(Object.keys(conns).map(wsId => syncTodayMeetings(wsId)));
 }

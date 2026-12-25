@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { weekOf } from './habit-week.ts';
 import {
-  calendarRange, createImportCache, dayLabel, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
+  calendarRange, createImportCache, dayLabel, moveCalendarRecords, workspaceSuccessor, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
   planMeetingImport, recordSeenEvents, shownBySelection, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
 } from './meeting-calendar.ts';
 
@@ -255,4 +255,24 @@ test('over the bound the oldest days go, never what was just heard', () => {
   assert.equal(Object.keys(after).length, 3000);
   assert.ok(after['ancient']);
   assert.equal(after['k0'], undefined);
+});
+
+test('a merged workspace is succeeded by the living one of the same name with the smallest id', () => {
+  const workspaces = [
+    { id: 'c', name: 'Personal' }, { id: 'b', name: ' personal ' }, { id: 'd', name: 'Personal', deletedAt: 'x' },
+    { id: 'a', name: 'Work', deletedAt: 'x' },
+  ];
+  assert.equal(workspaceSuccessor(workspaces, 'd'), 'b');
+  assert.equal(workspaceSuccessor(workspaces, 'c'), null);
+  // Deleted with no namesake, or unknown: nothing takes its records.
+  assert.equal(workspaceSuccessor(workspaces, 'a'), null);
+  assert.equal(workspaceSuccessor(workspaces, 'z'), null);
+});
+
+test('calendar records follow a merged workspace, unless the destination has its own', () => {
+  const records = { connections: { old: 'A' }, lists: { old: 'la', other: 'o' }, seen: {} };
+  assert.deepEqual(moveCalendarRecords(records, 'connections', 'old', 'new'),
+    { connections: { new: 'A' }, lists: { new: 'la', other: 'o' }, seen: {} });
+  const both = { connections: { old: 'A', new: 'B' }, lists: { old: 'la' }, seen: { old: 's' } };
+  assert.deepEqual(moveCalendarRecords(both, 'connections', 'old', 'new'), { connections: { new: 'B' }, lists: {}, seen: {} });
 });
