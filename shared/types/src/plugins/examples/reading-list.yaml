@@ -1,7 +1,7 @@
 schema_version: 1
 id: reading-list
 name: Reading list
-version: 1.2.0
+version: 1.3.0
 icon: bookmark
 description: Articles, videos and papers to get to later, organized with tags.
 author: Pomodoso
@@ -12,7 +12,7 @@ collections:
     kind: item
     title_field: title
     fields:
-      - { key: url, type: url }
+      - { key: url, type: url, optional: true }
       - { key: title, type: text }
       - { key: kind, type: select, options: [article, video, paper, other], default: article }
       - { key: tags, type: tags, optional: true }
@@ -32,6 +32,7 @@ views:
         label: Save current tab
         adds: link
         prefill: { url: $tab.url, title: $tab.title }
+      - { type: add-button, label: Add to the list, adds: link }
       - { type: tag-filter, collection: link, field: tags }
       - type: list
         collection: link
