@@ -4,7 +4,10 @@
 //   VITE_SUPABASE_URL=http://127.0.0.1:54329 VITE_SUPABASE_ANON_KEY=e2e pnpm --filter extension build:dev
 //   node extension/e2e/apps-habit.mjs
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, openTab, sleep } from './driver.mjs';
 
@@ -118,7 +121,22 @@ try {
   // A backup carries the connection; the counted-today marker stays behind.
   const settings = await idb(`return all('settings')`);
   assert.ok(settings.some((s) => s.key === 'app_habit_counted'));
-  console.log('Apps + habit: off on install, check ticked on done, clock time added, archived habit not offered');
+  // An update that changes what counts says so, and drops the connection.
+  assert.equal((await plugin()).settings['habit:link'], 'h-time');
+  const next = join(tmpdir(), 'pomodoso-reading-next.yaml');
+  writeFileSync(next, readFileSync(APP, 'utf8').replace('version: 1.5.0', 'version: 1.6.0').replace(/^  done: \{ collection: link.*\n/m, ''));
+  await ui.js('location.reload()');
+  await sleep(5000);
+  await click('/^Apps/');
+  await click('/Add an app from a file|Install from a file/');
+  await ui.setFileInput('input[type=file]', next);
+  await sleep(1500);
+  assert.match(await text(), /disconnected from yours/);
+  await click('/^Update$/');
+  assert.equal((await plugin()).manifest.version, '1.6.0');
+  assert.equal((await plugin()).settings['habit:link'], undefined);
+
+  console.log('Apps + habit: off on install, check ticked on done, clock time added, archived habit not offered, update disconnects');
 } finally {
   chrome.close();
   stub.close();
