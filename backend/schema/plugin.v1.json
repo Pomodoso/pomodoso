@@ -413,6 +413,10 @@
                       }
                     ]
                   }
+                },
+                "timer": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -541,6 +545,28 @@
                         }
                       }
                     ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "duration"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ]
+                  },
+                  "then": {},
+                  "else": {
+                    "not": {
+                      "required": [
+                        "timer"
+                      ]
+                    }
                   }
                 }
               ]

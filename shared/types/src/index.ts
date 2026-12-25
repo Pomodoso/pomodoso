@@ -11,6 +11,7 @@ export * from './types/habit-time';
 export * from './types/habit-timer';
 export * from './types/habit-week';
 export * from './types/habit-log-id';
+export * from './types/meeting-calendar';
 export * from './types/index';
 export * from './recurrence';
 export * from './types/ordering';

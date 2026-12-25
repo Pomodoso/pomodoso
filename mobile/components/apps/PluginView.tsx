@@ -11,6 +11,7 @@ import {
   sortRecords,
   recordSortValue,
   templateFormat,
+  timerFields,
   POSITION_KEY,
   type PluginBlock,
   type PluginCollection,
@@ -30,9 +31,11 @@ import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 
 import { BreakdownBars, Button, Chip, DotGrid, DotRing, Legend, progressUnits, SeriesChart, ui, YearGrid } from './primitives';
 import { RecordForm } from './RecordForm';
+import { RecordClocks, TimerButton, type PluginTimer } from './TimerButton';
 
 // The native counterpart of @pomodoso/ui's PluginView: one view of an app,
 // its blocks top to bottom. The logic is the web renderer's, line for line
@@ -61,6 +64,8 @@ export interface PluginEnv {
   actions: PluginActions;
   openRecord?: ((viewId: string, recordId: string) => void) | undefined;
   tasks?: { list(): FieldChoice[]; title(id: string): string | undefined } | undefined;
+  /** The clock of `timer: true` fields. */
+  timer?: PluginTimer | undefined;
 }
 
 type Editing =
@@ -131,6 +136,7 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
 
   return (
     <View style={{ gap: 12 }}>
+      {record ? <RecordScreenClocks id={record} ctx={ctx} /> : null}
       {view.blocks.map((b, i) => (
         <Block key={i} block={b} ctx={ctx} />
       ))}
@@ -140,6 +146,15 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
 }
 
 const recordValue = recordSortValue;
+
+function RecordScreenClocks({ id, ctx }: { id: string; ctx: BlockCtx }): React.JSX.Element | null {
+  for (const c of ctx.manifest.collections) {
+    if (timerFields(c).length === 0) continue;
+    const r = ctx.evaluator.records(c.key).find(x => x.id === id);
+    if (r) return <RecordClocks name={recordTitle(ctx.manifest, r)} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />;
+  }
+  return null;
+}
 
 function valuesOf(v: unknown): string[] {
   if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string');
@@ -493,6 +508,7 @@ function UpDown({ name, up, down }: { name: string; up: (() => void) | undefined
 
 function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'list' }>; ctx: BlockCtx }): React.JSX.Element | null {
   // `sort: manual`: long-press a row to move it, with ↑ ↓.
+  const largeText = useLargeText();
   const [moving, setMoving] = useState<string | null>(null);
   const c = ctx.collection(b.collection);
   if (!c) return null;
@@ -518,10 +534,10 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
                 ? () => ctx.openRecord!(b.opens!, r.id)
                 : undefined;
           return (
-            <View key={r.id} style={[s.listRow, i > 0 && s.listDivider, picked && s.picked]}>
+            <View key={r.id} style={[s.listRow, largeText && { flexWrap: 'wrap' }, i > 0 && s.listDivider, picked && s.picked]}>
               <Pressable
                 accessibilityRole="button"
-                style={{ flex: 1 }}
+                style={largeText ? { flexBasis: '100%' } : { flex: 1 }}
                 disabled={!onTitle && !canMove}
                 onPress={onTitle}
                 onLongPress={canMove ? () => setMoving(r.id) : undefined}
@@ -535,6 +551,7 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
                 </Text>
                 {secondary ? <Text style={s.listMeta} numberOfLines={1}>{secondary}</Text> : null}
               </Pressable>
+              {isMoving ? null : <RecordClocks name={primary} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
               {picked ? (
                 <UpDown name={primary} up={i > 0 ? () => moveTo(r, i - 1) : undefined} down={i < rows.length - 1 ? () => moveTo(r, i + 1) : undefined} />
               ) : isMoving ? null : (
@@ -640,6 +657,7 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
                       {title}
                     </Text>
                     {subtitle ? <Text style={s.listMeta}>{subtitle}</Text> : null}
+                    {isMoving ? null : <RecordClocks name={title} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
                   </View>
                   {badge ? <Text style={{ fontSize: 12, color: colors.warning }}>{badge}</Text> : null}
                   {picked ? (
@@ -718,6 +736,8 @@ function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
   const c = editing.collection;
   const title = editing.mode === 'new' ? editing.title : editing.mode === 'day' ? ctx.stat(editing.day, 'date') : 'Edit';
   const initial = editing.mode === 'edit' ? editing.record.data : editing.mode === 'day' ? initialRecordData(c, editing.record?.data) : editing.initial;
+  // As stored now, not as it was when the sheet opened: the clock writes under it.
+  const current = editing.mode === 'edit' ? ctx.evaluator.records(c.key).find(r => r.id === editing.record.id) ?? editing.record : editing.mode === 'day' ? editing.record : undefined;
   return (
     <View style={s.sheet}>
       <Text style={s.sheetTitle}>{title}</Text>
@@ -727,7 +747,8 @@ function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
           settings={ctx.settings}
           choices={ctx.choices}
           initial={initial}
-          saved={editing.mode === 'new' ? undefined : editing.record?.data}
+          saved={current?.data}
+          clock={editing.mode === 'edit' && current ? (f, onPress) => <TimerButton onPress={onPress} collection={c} field={f} record={current} timer={ctx.timer} readOnly={ctx.readOnly} /> : undefined}
           occurredAt={editing.mode === 'edit' ? editing.record.occurred_at ?? undefined : undefined}
           submitLabel={editing.mode === 'new' ? 'Add' : 'Save'}
           disabled={ctx.readOnly}

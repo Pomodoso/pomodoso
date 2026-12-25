@@ -14,6 +14,7 @@ import {
   sortRecords,
   recordSortValue,
   templateFormat,
+  timerFields,
   POSITION_KEY,
   type PluginBlock,
   type PluginCollection,
@@ -30,6 +31,7 @@ import {
 import { BreakdownBars, Legend, SeriesChart, YearGrid } from './charts.js';
 import { DotGrid, DotRing, progressUnits } from './progress.js';
 import { RecordForm, chipStyle, type FieldChoice } from './RecordForm.js';
+import { RecordClocks, TimerButton, type PluginTimer } from './TimerButton.js';
 import { buttonStyle, cardStyle, labelStyle } from './styles.js';
 
 /**
@@ -66,6 +68,8 @@ export interface PluginEnv {
   wide?: boolean | undefined;
   /** The user's Pomodoso tasks, for `task` fields: picked by id, shown by title. Apps see nothing else. */
   tasks?: PluginTasks | undefined;
+  /** The clock of `timer: true` fields. Without it (web previews) the buttons do nothing. */
+  timer?: PluginTimer | undefined;
 }
 
 export interface PluginTasks {
@@ -132,6 +136,7 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {record ? <RecordScreenClocks id={record} ctx={ctx} /> : null}
       {view.blocks.map((b, i) => (
         <Block key={i} block={b} ctx={ctx} />
       ))}
@@ -141,6 +146,15 @@ export function PluginView({ env: outer, view, record }: { env: PluginEnv; view:
 }
 
 const recordValue = recordSortValue;
+
+function RecordScreenClocks({ id, ctx }: { id: string; ctx: BlockCtx }) {
+  for (const c of ctx.manifest.collections) {
+    if (timerFields(c).length === 0) continue;
+    const r = ctx.evaluator.records(c.key).find((x) => x.id === id);
+    if (r) return <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />;
+  }
+  return null;
+}
 
 /** A tag-like value as a list: tags and multiselects are lists, a select is one string. */
 function valuesOf(v: unknown): string[] {
@@ -600,6 +614,7 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
               )}
               {secondary ? <div style={{ fontSize: 10, color: 'var(--color-text-faint)', marginTop: 1 }}>{secondary}</div> : null}
             </div>
+            <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />
             {b.swipe && !ctx.readOnly ? (
               <button type="button" onClick={() => ctx.actions.update(r, { ...r.data, ...resolveMap(ctx, b.swipe!.set) })} style={{ ...chipStyle(false), flexShrink: 0 }}>
                 {b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'}
@@ -714,6 +729,7 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
             {displayValue(ctx, c, b.card.title, r) || 'Untitled'}
           </span>
           {subtitle ? <span style={{ display: 'block', fontSize: 10, color: 'var(--color-text-faint)' }}>{subtitle}</span> : null}
+          <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />
         </span>
         {badge ? <span style={{ fontSize: 10, color: 'var(--color-warning)', flexShrink: 0 }}>{badge}</span> : null}
         {!ctx.readOnly ? <MoveButtons at={groups.findIndex((g) => g.value === recordValue(c, r, groupField.key))} count={groups.length} labels={groups.map((g) => g.label)} onMove={(gi) => move(r.id, groups[gi]!.value)} /> : null}
@@ -858,6 +874,8 @@ function EditSheet({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
   const c = editing.collection;
   const title = editing.mode === 'new' ? editing.title : editing.mode === 'day' ? ctx.stat(editing.day, 'date') : 'Edit';
   const initial = editing.mode === 'edit' ? editing.record.data : editing.mode === 'day' ? initialRecordData(c, editing.record?.data) : editing.initial;
+  // As stored now, not as it was when the sheet opened: the clock writes under it.
+  const current = editing.mode === 'edit' ? ctx.evaluator.records(c.key).find((r) => r.id === editing.record.id) ?? editing.record : editing.mode === 'day' ? editing.record : undefined;
   return (
     <div
       role="dialog"
@@ -875,7 +893,8 @@ function EditSheet({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
           settings={ctx.settings}
           choices={ctx.choices}
           initial={initial}
-          saved={editing.mode === 'new' ? undefined : editing.record?.data}
+          saved={current?.data}
+          clock={editing.mode === 'edit' && current ? (f, onPress) => <TimerButton onPress={onPress} collection={c} field={f} record={current} timer={ctx.timer} readOnly={ctx.readOnly} /> : undefined}
           occurredAt={editing.mode === 'edit' ? editing.record.occurred_at ?? undefined : undefined}
           submitLabel={editing.mode === 'new' ? 'Add' : 'Save'}
           disabled={ctx.readOnly}

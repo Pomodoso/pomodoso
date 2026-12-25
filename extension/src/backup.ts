@@ -1,5 +1,6 @@
 import { SYNC_EPOCH_KEY, SYNCED_SETTING_KEYS } from '@pomodoso/types';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
+import { dropAppTimer } from './appTimer';
 import { dropHabitTimer } from './habitTimer';
 import type { HabitRow, HabitHistoryRow, ProjectRow, TaskRow, WorkspaceRow } from './db';
 
@@ -20,6 +21,8 @@ const EXCLUDED_SETTINGS = new Set([
   'calendar_connections',
   'calendar_lists',
   'calendar_last_synced',
+  // What this device's selected calendars returned (SEEN_EVENTS_KEY).
+  'calendar_seen_events',
   'auth_session',
   'entitlements',
   'device_id',
@@ -186,6 +189,8 @@ export async function importDb(json: string): Promise<void> {
   // now, after the restore committed: a restore that fails keeps the clock
   // and its unsaved seconds.
   await dropHabitTimer();
+  // The app clock the same way (appTimer.ts).
+  await dropAppTimer();
 
   // Backups can carry duplicate same-named workspaces from older versions —
   // converge them right away (sync repeats this against the server later).

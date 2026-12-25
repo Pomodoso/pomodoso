@@ -94,6 +94,7 @@ export function checkManifest(m: PluginManifest): PluginIssue[] {
       if (BUILTIN_FIELDS[c.kind].includes(f.key)) {
         add([...at, 'key'], `"${f.key}" is built into ${c.kind} collections; pick another key`);
       }
+      if (f.timer && c.kind !== 'item') add([...at, 'timer'], `timer needs an item collection; "${c.key}" is ${c.kind}`);
       if (f.options) {
         const values = f.options.map(optionValue);
         const dup = values.find((v, k) => values.indexOf(v) !== k);

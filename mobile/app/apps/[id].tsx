@@ -12,6 +12,7 @@ import { Button, PluginIcon, ui } from '@/components/apps/primitives';
 import { PluginView, type PluginActions } from '@/components/apps/PluginView';
 import { SettingsFields } from '@/components/apps/SettingsFields';
 import { colors } from '@/constants/theme';
+import { useAppTimer } from '@/hooks/useAppTimer';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugin, usePluginClock, usePluginData, usePluginTasks } from '@/hooks/usePlugins';
 import {
@@ -80,6 +81,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
   const clock = usePluginClock();
   const { records, evaluator } = usePluginData(plugin, clock);
   const tasks = usePluginTasks();
+  const timer = useAppTimer(clock.weekStart);
   const tabs = m.views.filter(v => v.of === undefined);
   const startsOnRecord = Boolean(initialView && initialRecord && m.views.some(v => v.id === initialView && v.of !== undefined));
   const [viewId, setViewId] = useState(!startsOnRecord && tabs.some(v => v.id === initialView) ? initialView : tabs[0]?.id);
@@ -139,6 +141,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
               actions,
               openRecord: (v, r) => setOpened({ view: v, record: r }),
               tasks,
+              timer,
             }}
           />
         ) : null}

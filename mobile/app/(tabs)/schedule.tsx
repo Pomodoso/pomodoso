@@ -1,9 +1,12 @@
+import { dayLabel, meetingDay, weekOf } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLargeText } from '@/hooks/useLargeText';
+import { WeekStrip } from '@/components/WeekStrip';
 import { colors } from '@/constants/theme';
 import { useGoogleCalendar } from '@/hooks/useGoogleCalendar';
 import {
@@ -20,18 +23,27 @@ import { useProjects } from '@/hooks/useProjects';
 import { useSettings } from '@/hooks/useSettings';
 import { useTimer } from '@/hooks/useTimer';
 import { useTodayDate } from '@/hooks/useTodayDate';
+import { useWeekImport } from '@/hooks/useWeekImport';
+import { useWorkspace } from '@/hooks/useWorkspace';
 
 // Ports the extension's Schedule tab (HomeState.tsx's ScheduleContent and
-// MeetingCard): every meeting today, tracked or not, with the same badge to
-// choose which ones show on Home (Off → Today only → Always), a Start that
-// runs a stopwatch on the meeting, and Log for the ones already over.
+// MeetingCard): every meeting of a day of the week, tracked or not, with the
+// same badge to choose which ones show on Home (Off → Today only → Always), a
+// Start that runs a stopwatch on today's, and Log for the ones already over.
 
 const TRACK_LABEL = { off: '+ Track', once: 'Today', always: 'Always' } as const;
 
 export default function ScheduleScreen(): React.JSX.Element {
-  useTodayDate(); // re-renders at midnight, so "today" moves on
+  const today = useTodayDate();
   const largeText = useLargeText();
-  const { meetings } = useMeetings({ tracked: false });
+  // A day picked by hand stays; otherwise the screen follows today.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const day = pickedDay ?? today;
+  const isToday = day === today;
+  const { scopeId } = useWorkspace();
+  const { meetings, days } = useMeetings({ tracked: false, day, withDays: true });
+  // "Starting soon" is about today, whatever day is on screen.
+  const { meetings: todayMeetings } = useMeetings({ tracked: false });
   const { projects } = useProjects();
   const { settings, update } = useSettings();
   const { startSession } = useTimer();
@@ -40,10 +52,9 @@ export default function ScheduleScreen(): React.JSX.Element {
   const { connection, loading } = useGoogleCalendar();
   const connected = connection !== null;
 
-  const today = new Date();
-  const dayName = today.toLocaleDateString('en-US', { weekday: 'long' });
-  const dateStr = today.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  const startingSoon = meetings.find(m => m.minutesUntil !== null && m.minutesUntil <= 30);
+  const { loading: importing, failed, retry } = useWeekImport(weekOf(day, settings.weekStart)[0]!, scopeId);
+  const dayName = isToday ? 'today' : `on ${dayLabel(day)}`;
+  const startingSoon = todayMeetings.find(m => !m.logged && m.minutesUntil !== null && m.minutesUntil <= 30);
 
   function start(m: TodayMeeting): void {
     void startMeeting(m, startSession).then(started => {
@@ -55,10 +66,13 @@ export default function ScheduleScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.dateStrip}>
-          <Text style={styles.dateLabel}>Today · {dayName}</Text>
-          <Text style={styles.date}>{dateStr}</Text>
-        </View>
+        <WeekStrip
+          day={day}
+          today={today}
+          weekStart={settings.weekStart}
+          markedDays={days}
+          onSelectDay={d => setPickedDay(d === today ? null : d)}
+        />
 
         {startingSoon && (
           <View style={styles.soon}>
@@ -76,7 +90,7 @@ export default function ScheduleScreen(): React.JSX.Element {
         )}
 
         <View style={styles.sectionRow}>
-          <Text style={styles.sectionLabel}>Today&apos;s meetings · {meetings.length}</Text>
+          <Text style={styles.sectionLabel}>{isToday ? "Today's meetings" : 'Meetings'} · {meetings.length}</Text>
           <View style={styles.sectionActions}>
             <Pressable accessibilityRole="button" onPress={() => router.push('/calendar')} hitSlop={8} accessibilityLabel="Calendar settings">
               <Ionicons name="settings-outline" size={16} color={colors.textTertiary} />
@@ -97,25 +111,35 @@ export default function ScheduleScreen(): React.JSX.Element {
 
         {!loading && !connected && meetings.length === 0 && (
           <View style={styles.cta}>
-            <Text style={styles.ctaText}>Connect Google Calendar to see today&apos;s meetings here.</Text>
+            <Text style={styles.ctaText}>Connect Google Calendar to see {isToday ? "today's" : 'your'} meetings here.</Text>
             <Pressable accessibilityRole="button" style={styles.ctaBtn} onPress={() => router.push('/calendar')}>
               <Text style={styles.ctaBtnText}>Connect Calendar →</Text>
             </Pressable>
           </View>
         )}
 
-        {connected && meetings.length === 0 && <Text style={styles.empty}>No meetings today.</Text>}
+        {importing && <Text style={styles.status} accessibilityLiveRegion="polite">Updating…</Text>}
+        {failed && (
+          <Pressable onPress={retry} accessibilityRole="button">
+            <Text style={styles.status}>Couldn&apos;t update from Google Calendar. <Text style={styles.retry}>Retry</Text></Text>
+          </Pressable>
+        )}
+
+        {connected && meetings.length === 0 && !importing && <Text style={styles.empty}>No meetings {dayName}.</Text>}
 
         {meetings.map(m => {
           const project = m.projectId ? projects.find(p => p.id === m.projectId) : undefined;
           const allDay = isAllDayMeetingTime(m.time);
+          // Only today's can be started; a future day has nothing to log yet.
+          const meetingDate = meetingDay(m.time);
+          const ended = meetingDate < today || (meetingDate === today && m.past);
           return (
             <View key={m.id} style={[styles.item, largeText && styles.itemLarge]}>
               <Text style={[styles.time, largeText && styles.timeLarge]}>
                 {allDay ? 'All day' : parseMeetingTime(m.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
               </Text>
               {/* The card holds buttons of its own, so for VoiceOver the title opens it. */}
-              <Pressable accessible={false} style={[styles.card, largeText && styles.cardLarge, m.past && styles.cardPast]} onPress={() => router.push(`/meeting/${m.id}`)}>
+              <Pressable accessible={false} style={[styles.card, largeText && styles.cardLarge, ended && styles.cardPast]} onPress={() => router.push(`/meeting/${m.id}`)}>
                 <View style={styles.titleRow}>
                   <View style={[styles.dot, { backgroundColor: m.calendarColor ?? colors.textTertiary }]} />
                   <Text
@@ -128,16 +152,16 @@ export default function ScheduleScreen(): React.JSX.Element {
                   >
                     {m.title || 'Meeting'}
                   </Text>
-                  {!m.past && (
+                  {!ended && (
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => updateMeeting(m.id, { trackMode: nextTrackMode(m.trackMode) })}
                       hitSlop={6}
                       style={[styles.badge, m.trackMode === 'always' && styles.badgeAlways, m.trackMode === 'once' && styles.badgeOnce]}
-                      accessibilityLabel={`Tracking for ${m.title || 'Meeting'}: ${m.trackMode === 'off' ? 'off' : TRACK_LABEL[m.trackMode]}`}
+                      accessibilityLabel={`Tracking for ${m.title || 'Meeting'}: ${m.trackMode === 'off' ? 'off' : m.trackMode === 'once' && meetingDate !== today ? 'Once' : TRACK_LABEL[m.trackMode]}`}
                     >
                       <Text style={[styles.badgeText, m.trackMode === 'always' && styles.badgeTextAlways, m.trackMode === 'once' && styles.badgeTextOnce]}>
-                        {TRACK_LABEL[m.trackMode]}
+                        {m.trackMode === 'once' && meetingDate !== today ? 'Once' : TRACK_LABEL[m.trackMode]}
                       </Text>
                     </Pressable>
                   )}
@@ -152,17 +176,17 @@ export default function ScheduleScreen(): React.JSX.Element {
                 <View style={styles.metaRow}>
                   <Text style={styles.meta}>
                     {durationLabel(m.durationMinutes)}
-                    {m.past && m.logged && m.loggedMinutes != null
+                    {ended && m.logged && m.loggedMinutes != null
                       ? ` · tracked ${m.loggedMinutes}m`
-                      : m.minutesUntil !== null
+                      : meetingDate === today && m.minutesUntil !== null
                         ? ` · in ${m.minutesUntil}m`
                         : m.recurringLabel
                           ? ` · ${m.recurringLabel}`
                           : ''}
                   </Text>
-                  {m.past && m.logged ? (
+                  {meetingDate > today ? null : m.logged ? (
                     <Text style={styles.logged}>✓ Logged</Text>
-                  ) : m.past ? (
+                  ) : ended ? (
                     <Pressable accessibilityRole="button" style={styles.action} onPress={() => router.push(`/meeting/${m.id}`)} accessibilityLabel={`Log time for ${m.title || 'Meeting'}`}>
                       <Text style={styles.actionText}>Log</Text>
                     </Pressable>
@@ -184,9 +208,8 @@ export default function ScheduleScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: 20, paddingBottom: 40 },
-  dateStrip: { alignItems: 'center', marginBottom: 16 },
-  dateLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.textTertiary, marginBottom: 2 },
-  date: { fontSize: 18, fontWeight: '700', color: colors.text },
+  status: { fontSize: 12, color: colors.textTertiary, marginBottom: 10 },
+  retry: { color: colors.accent, fontWeight: '600' },
   soon: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.accentSoft, borderRadius: 12, padding: 12, marginBottom: 16 },
   soonIcon: { fontSize: 18 },
   soonBody: { flex: 1 },

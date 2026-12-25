@@ -254,8 +254,11 @@ export const fieldSchema = z
     /** A ref field: the collection its records point to. */
     collection: key.optional(),
     where: whereSchema.optional(),
+    /** A duration field of an item collection: a ▶/⏸ clock adds to it. */
+    timer: z.literal(true).optional(),
   })
   .superRefine((f, ctx) => {
+    if (f.type !== 'duration' && f.timer) ctx.addIssue({ code: 'custom', path: ['timer'], message: 'only duration fields take timer' });
     if (f.type === 'ref' && !f.collection) ctx.addIssue({ code: 'custom', path: ['collection'], message: 'a ref field needs the collection it points to' });
     if (f.type !== 'ref' && f.where) ctx.addIssue({ code: 'custom', path: ['where'], message: 'only ref fields take where' });
     if (f.type !== 'ref' && f.collection) ctx.addIssue({ code: 'custom', path: ['collection'], message: 'only ref fields take a collection' });
@@ -273,6 +276,7 @@ export const fieldSchema = z
       whenType(['select'], {}, { properties: { user_editable: { const: false } } }),
       whenType([...RANGED_TYPES], {}, { allOf: [forbids('min'), forbids('max')] }),
       whenType(['ref'], { required: ['collection'] }, { allOf: [forbids('collection'), forbids('where')] }),
+      whenType(['duration'], {}, forbids('timer')),
     ],
   });
 export type PluginField = z.infer<typeof fieldSchema>;

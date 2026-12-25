@@ -28,7 +28,7 @@ function task(over: Partial<ReportInput['tasks'][number]> = {}) {
 }
 
 function input(over: Partial<ReportInput> = {}): ReportInput {
-  return { tasks: [], projects: [], meetings: [], range: 'week', from: FROM, to: TO, ...over };
+  return { tasks: [], projects: [], meetings: [], range: 'week', from: FROM, to: TO, timeZone: 'UTC', ...over };
 }
 
 // ─── Range filtering ──────────────────────────────────────────────────────────
@@ -154,6 +154,18 @@ test('counts only logged meetings inside the range', () => {
   }));
   assert.equal(report.meetingsCount, 1, 'unlogged and out-of-range meetings both excluded');
   assert.equal(report.meetingSeconds, 30 * 60);
+});
+
+test('a meeting counts on its day in the configured zone, on both sides of UTC', () => {
+  const meetings = (time: string) => [{ id: 'm', time, logged: true, loggedMinutes: 30, updatedAt: TO }] as ReportInput['meetings'];
+  const count = (time: string, timeZone: string) => buildReport(input({ meetings: meetings(time), timeZone })).meetingsCount;
+  // The evening of the last day west of UTC is already the next day in UTC.
+  assert.equal(count('2026-08-25T01:00:00Z', 'America/Argentina/Buenos_Aires'), 1);
+  assert.equal(count('2026-08-25T01:00:00Z', 'UTC'), 0);
+  // The morning of the first day east of UTC is still the day before in UTC.
+  assert.equal(count('2026-08-16T20:00:00Z', 'Pacific/Auckland'), 1);
+  assert.equal(count('2026-08-16T20:00:00Z', 'UTC'), 0);
+  assert.equal(count(TO, 'America/Argentina/Buenos_Aires'), 1);
 });
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

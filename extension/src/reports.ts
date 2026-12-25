@@ -1,3 +1,4 @@
+import { meetingDay } from '@pomodoso/types/meeting-calendar';
 import { localDate } from './dates.ts';
 import type { MeetingRow, ProjectRow, TaskRow, TimeLogEntry } from './db.ts';
 
@@ -81,6 +82,8 @@ export interface ReportInput {
   range: ReportRange;
   from: string;
   to: string;
+  /** Decides which day a meeting is on. */
+  timeZone: string;
 }
 
 function logsInRange(logs: TimeLogEntry[] | undefined, from: string, to: string): TimeLogEntry[] {
@@ -97,7 +100,7 @@ function logsInRange(logs: TimeLogEntry[] | undefined, from: string, to: string)
  *  are counted separately for the same reason: finishing a task is worth
  *  reporting even when the work happened earlier.
  */
-export function buildReport({ tasks, projects, meetings, range, from, to }: ReportInput): ReportModel {
+export function buildReport({ tasks, projects, meetings, range, from, to, timeZone }: ReportInput): ReportModel {
   const projectById = new Map(projects.map(p => [p.id, p]));
 
   const lines: ReportLine[] = [];
@@ -146,7 +149,7 @@ export function buildReport({ tasks, projects, meetings, range, from, to }: Repo
 
   const loggedMeetings = meetings.filter(m => {
     if (!m.logged) return false;
-    const day = m.time.slice(0, 10);
+    const day = meetingDay(m.time, timeZone);
     return day >= from && day <= to;
   });
 
