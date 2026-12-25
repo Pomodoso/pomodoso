@@ -32,7 +32,7 @@ import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import type { TaskPlacement } from '@pomodoso/types';
 import {
-  dayLabel, dedupeMeetings, isAllDayMeetingTime, meetingDay, meetingEnded, meetingMs, weekOf,
+  dayLabel, dedupeMeetings, isAllDayMeetingTime, meetingDay, meetingEnded, meetingMs, shownBySelection, weekOf, type CalendarSelections,
   achievementTier, badgeKind, BADGE_CHALLENGE_LENGTH, CHALLENGE_BADGE_KIND, challengeAwardId, challengeProjectedEnd, challengeSkipAllowance, MAX_CHALLENGE_LENGTH_DAYS,
   nextAchievementTier, sameSchedule, occurrenceStatus, occurrenceLabel, type OccurrenceRow,
   challengeCanKeepGoing, challengeDaysOf, challengeDaysShown, challengeEarnsBadge,
@@ -579,11 +579,14 @@ export function HomeState({
     (h.days.length === 0 || h.days.includes(todayDow)) &&
     (!h.endDate || today <= h.endDate),
   );
+  const connectionsRow = useLiveQuery(() => db.settings.get('calendar_connections'));
   // One row per Google event, grouped by its day. Only redone when the rows
   // change: finding each one's day isn't free.
   const meetingsByDay = useMemo(() => {
+    const selections = (connectionsRow?.value ?? {}) as CalendarSelections;
     const shown = dedupeMeetings((meetingRows ?? []).filter(m =>
-      activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null,
+      (activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null)
+      && shownBySelection(m, selections),
     )).sort((a, b) => meetingMs(a.time) - meetingMs(b.time));
     const byDay = new Map<string, CalendarMeeting[]>();
     for (const m of shown) {
@@ -593,7 +596,7 @@ export function HomeState({
       else byDay.set(day, [m]);
     }
     return byDay;
-  }, [meetingRows, activeWsId, timezone]);
+  }, [meetingRows, connectionsRow, activeWsId, timezone]);
   const meetingsOn = (day: string) => (meetingsByDay.get(day) ?? []).map(m => timedMeeting(m, timezone));
   // Today's: Home, the counts and "starting soon", whatever day Schedule shows.
   const visibleMeetings = meetingsOn(today);

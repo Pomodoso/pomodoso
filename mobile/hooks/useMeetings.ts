@@ -1,11 +1,13 @@
-import { dedupeMeetings, meetingDay, trackModeChanges } from '@pomodoso/types';
+import { dedupeMeetings, meetingDay, shownBySelection, trackModeChanges, type CalendarSelections } from '@pomodoso/types';
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
-import { useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { db } from '@/db/client';
 import { meeting } from '@/db/schema';
 import type { MeetingRow, MeetingTrackMode } from '@/db/schema';
+import { getAllCalendarConnections } from '@/utils/googleCalendar';
 import { parseMeetingTime } from '@/utils/meetingTime';
 import { triggerSync } from '@/utils/sync';
 
@@ -26,6 +28,23 @@ function withTiming(m: MeetingRow, now: number): TodayMeeting {
     past: start + m.durationMinutes * 60_000 < now,
     minutesUntil: start > now ? Math.ceil((start - now) / 60_000) : null,
   };
+}
+
+// The last read, so a newly mounted screen doesn't flash hidden meetings.
+let lastSelections: CalendarSelections = {};
+
+/** The calendars selected on this device. They live in SecureStore, which has
+ *  no live query: read again each time the screen comes into focus. */
+function useCalendarSelections(): CalendarSelections {
+  const [selections, setSelections] = useState(lastSelections);
+  useFocusEffect(useCallback(() => {
+    void getAllCalendarConnections().then(next => {
+      if (JSON.stringify(next) === JSON.stringify(lastSelections)) return setSelections(lastSelections);
+      lastSelections = next;
+      setSelections(next);
+    });
+  }, []));
+  return selections;
 }
 
 /** One day's meetings (today's by default) in the active workspace scope,
@@ -50,7 +69,11 @@ export function useMeetings({ tracked = true, day, withDays = false }: { tracked
   );
 
   // Only redone when the rows change: finding each one's day isn't free.
-  const shown = useMemo(() => dedupeMeetings(rows ?? []).map(row => ({ row, day: meetingDay(row.time) })), [rows]);
+  const selections = useCalendarSelections();
+  const shown = useMemo(
+    () => dedupeMeetings((rows ?? []).filter(m => shownBySelection(m, selections))).map(row => ({ row, day: meetingDay(row.time) })),
+    [rows, selections],
+  );
   const days = useMemo(() => new Set(withDays ? shown.map(m => m.day) : []), [shown, withDays]);
 
   const now = Date.now();

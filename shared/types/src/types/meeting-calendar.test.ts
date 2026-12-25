@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { weekOf } from './habit-week.ts';
 import {
   calendarRange, createImportCache, dayLabel, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
-  planMeetingImport, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
+  planMeetingImport, shownBySelection, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
 } from './meeting-calendar.ts';
 
 const row = (over: Partial<StoredMeeting> = {}): StoredMeeting => ({
@@ -180,4 +180,19 @@ test('a caller still waiting asks again when the answer was dropped', async () =
   const run = async () => (++calls === 1 ? 'dropped' as const : 'done' as const);
   assert.equal(await load('k', run), 'done');
   assert.equal(calls, 2);
+});
+
+test('a deselected calendar hides only its untouched meetings, on this device', () => {
+  const on = { w: { selectedCalendarIds: ['c'] } };
+  const off = { w: { selectedCalendarIds: [] } };
+  assert.equal(shownBySelection(row(), on), true);
+  assert.equal(shownBySelection(row(), off), false);
+  for (const used of [{ logged: true }, { loggedMinutes: 5 }, { notes: 'n' }, { projectId: 'p' }, { trackMode: 'once' as const }, { trackMode: 'always' as const }]) {
+    assert.equal(shownBySelection(row(used), off), true);
+  }
+  // No connection here for that workspace, or no known calendar: shown.
+  assert.equal(shownBySelection(row(), {}), true);
+  assert.equal(shownBySelection(row({ workspaceId: 'x' }), off), true);
+  assert.equal(shownBySelection(row({ calendarId: undefined }), off), true);
+  assert.equal(shownBySelection(row({ googleEventId: undefined }), off), true);
 });

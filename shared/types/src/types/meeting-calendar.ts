@@ -116,6 +116,20 @@ export function dedupeMeetings<T extends StoredMeeting>(rows: readonly T[]): T[]
   return [...byEvent.values()];
 }
 
+/** This device's calendar connections, by workspace id. */
+export type CalendarSelections = Readonly<Record<string, { selectedCalendarIds: readonly string[] } | undefined>>;
+
+/**
+ * Whether a meeting is listed on this device. Deselecting a calendar hides its
+ * untouched meetings without deleting them: another device may still select it.
+ * Display only, nothing is written.
+ */
+export function shownBySelection(m: StoredMeeting, selections: CalendarSelections): boolean {
+  const selected = selections[m.workspaceId ?? '']?.selectedCalendarIds;
+  if (!selected || !m.googleEventId || !m.calendarId) return true;
+  return selected.includes(m.calendarId) || meetingHasUserData(m) || m.trackMode !== 'off';
+}
+
 // ─── Recurring series ─────────────────────────────────────────────────────────
 
 /** A new occurrence is tracked when the latest one before it is "always".
