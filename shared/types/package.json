@@ -8,6 +8,7 @@
       "import": "./src/index.ts",
       "types": "./src/index.ts"
     },
+    "./meeting-calendar": "./src/types/meeting-calendar.ts",
     "./recurrence": {
       "import": "./src/recurrence.ts",
       "types": "./src/recurrence.ts"

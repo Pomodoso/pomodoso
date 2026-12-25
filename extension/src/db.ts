@@ -480,7 +480,7 @@ const wsNameKey = (name: string) => name.trim().toLowerCase();
 
 // Per-workspace calendar config lives in settings as Record<wsId, …> — it must
 // follow the workspace when duplicates merge, or the connection appears "lost".
-const WS_KEYED_SETTINGS = ['calendar_connections', 'calendar_lists', 'calendar_last_synced'];
+const WS_KEYED_SETTINGS = ['calendar_connections', 'calendar_lists', 'calendar_last_synced', 'calendar_seen_events'];
 
 async function migrateWorkspaceData(fromId: string, toId: string): Promise<boolean> {
   const ts = now();

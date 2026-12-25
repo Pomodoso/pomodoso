@@ -37,6 +37,8 @@ const EXCLUDED_SETTINGS = new Set([
   // table, so they never reach a backup; the key is here so that a backup
   // that carries it (an extension's, say) can't write them into settings.
   'calendar_connections',
+  // What this device's selected calendars returned (SEEN_EVENTS_KEY).
+  'calendar_seen_events',
   'device_id',
   'sync_last_pull',
   'sync_choice',

@@ -572,7 +572,7 @@ async function handleMessageAsync(message: ExtensionMessage): Promise<unknown> {
         await chrome.storage.local.set({ calendar_just_connected: message.wsId });
         // Kick off an immediate sync using the configured timezone (falls back to system)
         const tz = await getTimezoneFromDb();
-        void syncTodayMeetings(message.wsId, tz);
+        void syncTodayMeetings(message.wsId, tz).catch(() => {});
         return result;
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Connection failed';

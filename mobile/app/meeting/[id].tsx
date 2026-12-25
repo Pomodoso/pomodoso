@@ -1,3 +1,4 @@
+import { meetingDay } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -21,6 +22,7 @@ import {
 import { useProjectPicker } from '@/hooks/useProjectPicker';
 import { useProjects } from '@/hooks/useProjects';
 import { useTimer } from '@/hooks/useTimer';
+import { useTodayDate } from '@/hooks/useTodayDate';
 
 // Ports the extension's MeetingDetailState (HomeState.tsx): title,
 // description and notes with the same format buttons as a task, a project,
@@ -38,6 +40,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
   const history = useMeetingHistory(meeting);
   const { projects, addProject, updateProject, removeProject } = useProjects();
   const { startSession } = useTimer();
+  const today = useTodayDate();
 
   const [title, setTitle] = useState(meeting?.title ?? '');
   const [description, setDescription] = useState(meeting?.description ?? '');
@@ -77,6 +80,8 @@ export default function MeetingDetailScreen(): React.JSX.Element {
     ? 'All day'
     : parseMeetingTime(m.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const project = m.projectId ? projects.find(p => p.id === m.projectId) : undefined;
+  // Only today's can be started; a future day has nothing to log yet.
+  const day = meetingDay(m.time);
   // Imported meetings take their title and description from the calendar,
   // and every refresh rewrites them (utils/googleCalendar.ts), so editing
   // them here would be silently undone. Notes, project and time are ours.
@@ -126,7 +131,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
           />
         )}
 
-        {!m.past && (
+        {day === today && !m.past && !m.logged && (
           <Pressable style={styles.startBtn} onPress={start}>
             <Text style={styles.startText}>▶ Start meeting</Text>
           </Pressable>
@@ -157,7 +162,9 @@ export default function MeetingDetailScreen(): React.JSX.Element {
               style={[styles.mode, m.trackMode === o.value && styles.modeOn]}
               onPress={() => updateMeeting(m.id, { trackMode: o.value })}
             >
-              <Text style={[styles.modeText, m.trackMode === o.value && styles.modeTextOn]}>{o.label}</Text>
+              <Text style={[styles.modeText, m.trackMode === o.value && styles.modeTextOn]}>
+                {o.value === 'once' && day !== today ? 'This day only' : o.label}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -183,6 +190,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
           placeholder="Notes from the meeting…"
         />
 
+        {day <= today && <>
         <Text style={styles.label}>Time logged</Text>
         <View style={styles.logRow}>
           <TextInput style={styles.numInput} value={logH} onChangeText={setLogH} keyboardType="number-pad" placeholder="0" placeholderTextColor={colors.textTertiary} />
@@ -194,6 +202,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
           </Pressable>
         </View>
         {m.logged && m.loggedMinutes != null && <Text style={styles.hint}>✓ Logged {m.loggedMinutes}m</Text>}
+        </>}
 
         {history.length > 0 && (
           <>
