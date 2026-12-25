@@ -315,6 +315,8 @@ function initDb(): void {
       recurrence TEXT,
       completed_dates TEXT NOT NULL DEFAULT '[]',
       scheduled_for TEXT,
+      this_week_at TEXT,
+      this_week_resolved_at TEXT,
       description TEXT,
       links TEXT NOT NULL DEFAULT '[]',
       note_entries TEXT NOT NULL DEFAULT '[]',
@@ -467,6 +469,18 @@ function initDb(): void {
   // The day a task moves into Today. Null for every existing task.
   try {
     expoDb.execSync('ALTER TABLE task ADD COLUMN scheduled_for TEXT;');
+  } catch {
+    /* column already present */
+  }
+
+  // When a task was put in This week. Null for every existing task.
+  try {
+    expoDb.execSync('ALTER TABLE task ADD COLUMN this_week_at TEXT;');
+  } catch {
+    /* column already present */
+  }
+  try {
+    expoDb.execSync('ALTER TABLE task ADD COLUMN this_week_resolved_at TEXT;');
   } catch {
     /* column already present */
   }

@@ -77,6 +77,7 @@ interface HomeStateProps {
   onPageTaskIds: Set<string>;
   todayPriorities: TodayTask[];
   todayTasks: TodayTask[];
+  thisWeek: TodayTask[];
   backlog: SelectedTask[];
   recurringTemplates: SelectedTask[];
   occurrences: (OccurrenceRow & { task: TodayTask })[];
@@ -85,6 +86,7 @@ interface HomeStateProps {
   prioritiesFull: boolean;
   onAddToPriorities: (task: SelectedTask) => void;
   onAddToTasks: (task: SelectedTask) => void;
+  onAddToThisWeek: (task: SelectedTask) => void;
   onRemoveFromToday: (taskId: string) => void;
   onSelectTask: (task: SelectedTask, occurrence?: string) => void;
   onStartTimer: (payload: TimerStartPayload, occurrence?: string) => Promise<void>;
@@ -268,9 +270,9 @@ function detectionPatternsForUrl(rawUrl: string | undefined): { host: string; do
 }
 
 export function HomeState({
-  timerState, timerOccurrence, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, backlog, recurringTemplates, occurrences, onOccurrence, projects, prioritiesFull,
+  timerState, timerOccurrence, timerSettings, detectedTicket, detectedExistingTasks, onPageTaskIds, todayPriorities, todayTasks, thisWeek, backlog, recurringTemplates, occurrences, onOccurrence, projects, prioritiesFull,
   workspaces, activeWsId, onSetActiveWs, timezone, maxPriorities,
-  onAddToPriorities, onAddToTasks, onRemoveFromToday, onSelectTask, onStartTimer, onAttachTask, onDoneTask, onDetachTask, onFinishStopwatch, onPausePomo, onResumePomo, onCompletePomo, onStartBreak, onSnooze, onExtendBreak, onStartNextPomo, onCancelTimer,
+  onAddToPriorities, onAddToTasks, onAddToThisWeek, onRemoveFromToday, onSelectTask, onStartTimer, onAttachTask, onDoneTask, onDetachTask, onFinishStopwatch, onPausePomo, onResumePomo, onCompletePomo, onStartBreak, onSnooze, onExtendBreak, onStartNextPomo, onCancelTimer,
   linkedTasks, onSelectLinkedTask,
   onUpdateTaskStatus, onAddToBacklog, onLinkToTask, onOpenSettings, onOpenCalendarSettings, onOpenAccount, onSignOut, onSyncNow,
   currentUrl, currentTitle, urlMatchesRule, onAddDetectionRule,
@@ -421,6 +423,7 @@ export function HomeState({
   const [habitsOpenInToday, setHabitsOpenInToday] = useLocalStorage<boolean>('pom_today_habits_open', true);
   const [challengesOpenInToday, setChallengesOpenInToday] = useLocalStorage<boolean>('pom_today_challenges_open', false);
   const [showScheduleInToday, setShowScheduleInToday] = useLocalStorage<boolean>('pom_schedule_in_today', true);
+  const [thisWeekOpen, setThisWeekOpen] = useLocalStorage<boolean>('pom_today_this_week_open', true);
   const [showWsPicker, setShowWsPicker] = useState(false);
   const wsPickerRef = useRef<HTMLDivElement>(null);
 
@@ -1582,6 +1585,37 @@ export function HomeState({
                 </DragOverlay>
               </DndContext>
             )}
+            {thisWeek.length > 0 && (
+              <div style={{ padding: '12px 14px 0' }}>
+                <TodaySectionHeader
+                  label={`This week · ${thisWeek.length}`}
+                  open={thisWeekOpen}
+                  onToggle={() => setThisWeekOpen(o => !o)}
+                />
+                {thisWeekOpen && thisWeek.map(task => {
+                  const proj = projectById(task.projectId);
+                  const ws = activeWsId === 'all' ? workspaces.find(w => w.id === task.workspaceId) : undefined;
+                  return (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      {...(proj ? { project: proj } : {})}
+                      {...(ws ? { workspaceBadge: ws } : {})}
+                      isActiveTask={isActive && timerState.taskId === task.id}
+                      onThisPage={onPageTaskIds.has(task.id)}
+                      timerRunning={isActive}
+                      timerHasTask={hasTask}
+                      focusSeconds={timerSettings.focusSeconds}
+                      onSelect={() => onSelectTask(task)}
+                      onPlay={() => handlePlayTask(task)}
+                      onDone={() => void onDoneTask()}
+                      onDetach={() => void onDetachTask()}
+                      onStatusChange={(status, statusId) => onUpdateTaskStatus(task.id, status, statusId)}
+                    />
+                  );
+                })}
+              </div>
+            )}
             {showScheduleInToday && (
               <div style={{ padding: '12px 14px 0' }}>
                 <SectionHeader
@@ -1669,7 +1703,7 @@ export function HomeState({
               pomosToday={timerState.pomosCompletedToday}
               trackedMinutesToday={Math.floor(
                 [...new Map(
-                  [...todayPriorities, ...todayTasks, ...recurringTemplates, ...backlog, ...completedToday].map(t => [t.id, t])
+                  [...todayPriorities, ...todayTasks, ...thisWeek, ...recurringTemplates, ...backlog, ...completedToday].map(t => [t.id, t])
                 ).values()]
                   .flatMap(t => t.timeLogs ?? [])
                   .filter(e => e.startedAt.slice(0, 10) === today)
@@ -1870,6 +1904,7 @@ export function HomeState({
                                   prioritiesFull={prioritiesFull}
                                   onAddToPriorities={() => onAddToPriorities(task)}
                                   onAddToTasks={() => onAddToTasks(task)}
+                                  onAddToThisWeek={() => onAddToThisWeek(task)}
                                   onRemove={() => onRemoveFromToday(task.id)}
                                   onSelect={() => onSelectTask(task)}
                                 />
@@ -2970,6 +3005,7 @@ interface BacklogRowProps {
   prioritiesFull: boolean;
   onAddToPriorities: () => void;
   onAddToTasks: () => void;
+  onAddToThisWeek?: () => void;
   onRemove: () => void;
   onSelect: () => void;
 }
@@ -2988,7 +3024,7 @@ function SortableBacklogRow(props: BacklogRowProps) {
   );
 }
 
-function BacklogRow({ task, today, project, isInPriorities, isInTasks, prioritiesFull, onAddToPriorities, onAddToTasks, onRemove, onSelect }: BacklogRowProps) {
+function BacklogRow({ task, today, project, isInPriorities, isInTasks, prioritiesFull, onAddToPriorities, onAddToTasks, onAddToThisWeek, onRemove, onSelect }: BacklogRowProps) {
   const statusConfig = useTaskStatusConfig();
   const isAdded = isInPriorities || isInTasks;
   const [tooltipAnchor, setTooltipAnchor] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -3075,6 +3111,9 @@ function BacklogRow({ task, today, project, isInPriorities, isInTasks, prioritie
         <div style={{ display: 'flex', gap: 3, flexShrink: 0 }} onClick={e => e.stopPropagation()}>
           {!prioritiesFull && (
             <button onClick={onAddToPriorities} title="Add as priority" style={{ padding: '2px 7px', fontSize: 11, fontWeight: 500, cursor: 'pointer', border: '1px solid var(--color-accent)', borderRadius: 'var(--radius-sm)', background: 'none', color: 'var(--color-accent)' }}>★</button>
+          )}
+          {onAddToThisWeek && (
+            <button onClick={onAddToThisWeek} title="Add to This week" style={{ padding: '2px 7px', fontSize: 11, fontWeight: 500, cursor: 'pointer', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', color: 'var(--color-text-muted)' }}>+ Week</button>
           )}
           <button onClick={onAddToTasks} title="Add to today's tasks" style={{ padding: '2px 7px', fontSize: 11, fontWeight: 500, cursor: 'pointer', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'none', color: 'var(--color-text-muted)' }}>+ Today</button>
         </div>

@@ -15,6 +15,7 @@ interface LinkPickerStateProps {
   allTasks: Record<string, SelectedTask>;
   todayPriorities: SelectedTask[];
   todayTasks: SelectedTask[];
+  thisWeek: SelectedTask[];
   backlog: SelectedTask[];
   onLink: (task: SelectedTask) => void;
   onBack: () => void;
@@ -29,7 +30,7 @@ function LinkIcon({ size = 13, color = 'currentColor' }: { size?: number; color?
   );
 }
 
-export function LinkPickerState({ ticket, allTasks, todayPriorities, todayTasks, backlog, onLink, onBack }: LinkPickerStateProps) {
+export function LinkPickerState({ ticket, allTasks, todayPriorities, todayTasks, thisWeek, backlog, onLink, onBack }: LinkPickerStateProps) {
   const [search, setSearch] = useState('');
   const q = search.trim().toLowerCase();
   const searching = q !== '';
@@ -61,6 +62,7 @@ export function LinkPickerState({ ticket, allTasks, todayPriorities, todayTasks,
       }]
     : [
         { label: 'Today', items: today },
+        { label: 'This week', items: thisWeek.filter(t => t.status !== 'done' && t.status !== 'cancelled') },
         { label: 'Backlog', items: backlog },
       ];
 
