@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
 import { db } from '@/db/client';
-import { achievements, habitHistory, habits, meeting, plugin, pluginRecord, pomodoroSession, project, SEED_IDS_KEY, settings, task, taskOrder, timerPrefs, WELCOME_SEEN_KEY, workspace } from '@/db/schema';
+import { achievements, habitHistory, habits, meeting, plugin, pluginRecord, pomodoroSession, project, SEED_IDS_KEY, settings, task, taskOrder, THIS_WEEK_OPEN_KEY, timerPrefs, WELCOME_SEEN_KEY, workspace } from '@/db/schema';
 import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { untouchedSeedIds } from '@/utils/seed';
@@ -45,6 +45,7 @@ const EXCLUDED_SETTINGS = new Set([
   'active_timer_remote',
   SEED_IDS_KEY,
   WELCOME_SEEN_KEY,
+  THIS_WEEK_OPEN_KEY,
   'sync_apps_full_pull',
   // Which rows still hold migration defaults (utils/recovery.ts): this
   // device's state, and a restore replaces the rows anyway.

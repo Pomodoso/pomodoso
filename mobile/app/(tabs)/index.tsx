@@ -22,6 +22,7 @@ import { StatusPicker } from '@/components/StatusPicker';
 import { ChallengesSection } from '@/components/ChallengesSection';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { TaskRow } from '@/components/TaskRow';
+import { ThisWeekSection } from '@/components/ThisWeekSection';
 import { TimerRing } from '@/components/TimerRing';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
@@ -80,7 +81,7 @@ export default function HomeScreen() {
   // task to swap, and paused/idle should still open the start picker.
   const canAttach = display.status === 'active' && display.kind === 'focus';
   const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
-  const { tasks, setTaskStatus, undoOccurrence, reorderTasks, togglePriority } = useTasks();
+  const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
   // Mirrors the Tasks screen: the cap is the section's whole point, so a
   // refused promotion says why instead of doing nothing.
   function promoteToPriority(id: string): void {
@@ -383,11 +384,14 @@ export default function HomeScreen() {
               onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
             />
           )}
-          promote={{
-            icon: 'arrow-down',
-            label: 'Move out of priorities',
-            onPress: t => togglePriority(t.id, settings.maxPriorities),
-          }}
+          actions={[
+            {
+              icon: 'arrow-down',
+              label: 'Move out of priorities',
+              onPress: t => togglePriority(t.id, settings.maxPriorities),
+            },
+            { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
+          ]}
         />
 
         {todayTasks.length > 0 && (
@@ -411,15 +415,36 @@ export default function HomeScreen() {
                   onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
                 />
               )}
-              promote={{
-                icon: 'star',
-                label: 'Move to priorities',
-                onPress: t => promoteToPriority(t.id),
-                enabled: t => !isResolvedStatus(t.status),
-              }}
+              actions={[
+                {
+                  icon: 'star',
+                  label: 'Move to priorities',
+                  onPress: t => promoteToPriority(t.id),
+                  enabled: t => !isResolvedStatus(t.status),
+                },
+                { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
+              ]}
             />
           </>
         )}
+
+
+        <ThisWeekSection
+          items={thisWeek}
+          renderItem={t => (
+            <TaskRow
+              key={t.id}
+              title={t.title}
+              ticket={t.ticketRef ?? undefined}
+              meta={t.meta ?? ''}
+              status={t.status}
+              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
+              onPress={() => router.push(`/task/${t.id}`)}
+              onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
+              onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+            />
+          )}
+        />
 
         {settings.showHabitsInToday && (
           <>

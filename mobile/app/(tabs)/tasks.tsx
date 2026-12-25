@@ -11,6 +11,7 @@ import { ReorderableSection } from '@/components/ReorderableSection';
 import { StartModePicker } from '@/components/StartModePicker';
 import { StatusPicker } from '@/components/StatusPicker';
 import { TaskRow } from '@/components/TaskRow';
+import { ThisWeekSection } from '@/components/ThisWeekSection';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
 import type { HistoryRange } from '@/hooks/useTaskHistory';
@@ -40,7 +41,7 @@ export default function TasksScreen() {
   // points it at that task rather than trying to start a second one.
   const canAttach = display.status === 'active' && display.kind === 'focus';
   const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
-  const { tasks, addTask, setTaskStatus, reorderTasks, togglePriority } = useTasks();
+  const { tasks, thisWeek, addTask, setTaskStatus, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
   const { settings } = useSettings();
   const { requestStatus, pickerProps: statusPickerProps } = useStatusPicker(setTaskStatus);
   const { projects, addProject, updateProject, removeProject } = useProjects();
@@ -74,8 +75,9 @@ export default function TasksScreen() {
   // it (App.tsx: "templates live in Recurring section, not backlog"). Without
   // this a recurring task appeared twice on the same screen — once here and
   // once under Recurring below.
+  const thisWeekIds = new Set(thisWeek.map(t => t.id));
   const backlog = tasks.filter(
-    t => !t.isPriority && !t.isToday && !t.recurrenceRule && !isResolvedStatus(t.status),
+    t => !t.isPriority && !t.isToday && !thisWeekIds.has(t.id) && !t.recurrenceRule && !isResolvedStatus(t.status),
   );
   // Manage all series separately, including ones not yet due.
   const recurringTemplates = tasks.filter(t => t.recurrenceRule);
@@ -130,11 +132,14 @@ export default function TasksScreen() {
                     onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
                   />
                 )}
-                promote={{
-                  icon: 'arrow-down',
-                  label: 'Move out of priorities',
-                  onPress: t => togglePriority(t.id, settings.maxPriorities),
-                }}
+                actions={[
+                  {
+                    icon: 'arrow-down',
+                    label: 'Move out of priorities',
+                    onPress: t => togglePriority(t.id, settings.maxPriorities),
+                  },
+                  { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
+                ]}
               />
             </>
           )}
@@ -160,15 +165,35 @@ export default function TasksScreen() {
                     onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
                   />
                 )}
-                promote={{
-                  icon: 'star',
-                  label: 'Move to priorities',
-                  onPress: t => promoteToPriority(t.id),
-                  enabled: t => !isResolvedStatus(t.status),
-                }}
+                actions={[
+                  {
+                    icon: 'star',
+                    label: 'Move to priorities',
+                    onPress: t => promoteToPriority(t.id),
+                    enabled: t => !isResolvedStatus(t.status),
+                  },
+                  { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
+                ]}
               />
             </>
           )}
+
+          <ThisWeekSection
+            items={thisWeek}
+            renderItem={t => (
+              <TaskRow
+                key={t.id}
+                title={t.title}
+                ticket={t.ticketRef ?? undefined}
+                meta={t.meta ?? ''}
+                status={t.status}
+                projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
+                onPress={() => router.push(`/task/${t.id}`)}
+                onPlayPress={canStart && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
+                onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+              />
+            )}
+          />
 
           {backlog.length > 0 && (
             <>
@@ -192,12 +217,15 @@ export default function TasksScreen() {
                     onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
                   />
                 )}
-                promote={{
-                  icon: 'star',
-                  label: 'Move to priorities',
-                  onPress: t => promoteToPriority(t.id),
-                  enabled: t => !isResolvedStatus(t.status),
-                }}
+                actions={[
+                  {
+                    icon: 'star',
+                    label: 'Move to priorities',
+                    onPress: t => promoteToPriority(t.id),
+                    enabled: t => !isResolvedStatus(t.status),
+                  },
+                  { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
+                ]}
               />
             </>
           )}
