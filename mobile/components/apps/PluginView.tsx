@@ -645,17 +645,17 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
                 >
                   {typeof image === 'string' && /^https:\/\//.test(image) ? <Image source={{ uri: image }} style={s.cover} /> : null}
                   <View style={{ flex: 1 }}>
-                    <Text
-                      style={s.listTitle}
-                      numberOfLines={2}
-                      onPress={tappable ? press : undefined}
-                      suppressHighlighting
+                    {/* No onPress on the text: touches, long-press included, stay the card's. */}
+                    <View
+                      accessible
                       accessibilityRole={tappable ? 'button' : 'text'}
+                      accessibilityLabel={title}
+                      onAccessibilityTap={tappable ? press : undefined}
                       accessibilityActions={canMove ? [{ name: 'move', label: 'Move' }] : undefined}
                       onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'move') setMoving(r.id); }}
                     >
-                      {title}
-                    </Text>
+                      <Text style={s.listTitle} numberOfLines={2}>{title}</Text>
+                    </View>
                     {subtitle ? <Text style={s.listMeta}>{subtitle}</Text> : null}
                     {isMoving ? null : <RecordClocks name={title} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
                   </View>

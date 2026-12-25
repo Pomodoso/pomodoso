@@ -34,7 +34,12 @@ export function HabitControl({ name, kind, done, count, goal, timeUnit = false, 
         <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(-step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Decrease ${name}`}>
           <Text style={styles.counterBtnText} maxFontSizeMultiplier={1.4}>−</Text>
         </Pressable>
-        <Text style={styles.counterValue} maxFontSizeMultiplier={1.6} accessibilityLabel={`${name}: ${timeUnit ? fmtHabitTime(count) : count} of ${timeUnit ? fmtHabitTime(goal ?? 0) : goal}`}>
+        <Text
+          style={styles.counterValue}
+          maxFontSizeMultiplier={1.6}
+          // Whole minutes while the clock runs, so VoiceOver isn't given something new every second.
+          accessibilityLabel={`${name}: ${!timeUnit ? count : clock?.running ? `${Math.floor(count / 60)} minutes` : fmtHabitTime(count)} of ${timeUnit ? fmtHabitTime(goal ?? 0) : goal}`}
+        >
           {timeUnit ? `${fmtHabitTime(count)}/${fmtHabitTime(goal ?? 0)}` : `${count}/${goal}`}
         </Text>
         <Pressable accessibilityRole="button" style={styles.counterBtn} onPress={() => onIncrement(step)} hitSlop={6} disabled={disabled} accessibilityLabel={`Increase ${name}`}>

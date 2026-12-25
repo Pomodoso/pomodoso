@@ -142,16 +142,15 @@ export default function ScheduleScreen(): React.JSX.Element {
               <Pressable accessible={false} style={[styles.card, largeText && styles.cardLarge, ended && styles.cardPast]} onPress={() => router.push(`/meeting/${m.id}`)}>
                 <View style={styles.titleRow}>
                   <View style={[styles.dot, { backgroundColor: m.calendarColor ?? colors.textTertiary }]} />
-                  <Text
-                    style={styles.title}
-                    numberOfLines={largeText ? 3 : 1}
-                    onPress={() => router.push(`/meeting/${m.id}`)}
-                    suppressHighlighting
+                  <View
+                    style={[styles.titleBox, largeText && styles.titleBoxLarge]}
+                    accessible
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${m.title || 'Meeting'}`}
+                    onAccessibilityTap={() => router.push(`/meeting/${m.id}`)}
                   >
-                    {m.title || 'Meeting'}
-                  </Text>
+                    <Text style={styles.title} numberOfLines={largeText ? 3 : 1}>{m.title || 'Meeting'}</Text>
+                  </View>
                   {!ended && (
                     <Pressable
                       accessibilityRole="button"
@@ -238,7 +237,10 @@ const styles = StyleSheet.create({
   cardPast: { opacity: 0.6 },
   titleRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  title: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.text },
+  titleBox: { flex: 1 },
+  // The badge goes under the title, which would otherwise split its words.
+  titleBoxLarge: { flexBasis: '80%' },
+  title: { fontSize: 14.5, fontWeight: '600', color: colors.text },
   badge: { borderWidth: 1, borderColor: colors.border, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
   badgeOnce: { backgroundColor: colors.infoSoft, borderColor: colors.infoSoft },
   badgeAlways: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
