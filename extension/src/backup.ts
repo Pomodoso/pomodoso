@@ -66,6 +66,14 @@ function withoutTimeDeletionSync(task: TaskRow): TaskRow {
   return { ...task, deletedTimeLogs, timeLogs: task.timeLogs?.filter(log => !deletedIds.has(log.id)) };
 }
 
+// Import bumps updatedAt, which would bring back into This week tasks resolved
+// before today. Drop their mark while the backup still says when they were.
+function withoutPastThisWeek(task: TaskRow): TaskRow {
+  const past = (task.status === 'done' || task.status === 'cancelled')
+    && new Date(task.updatedAt ?? 0).toDateString() !== new Date().toDateString();
+  return task.thisWeekAt && past ? { ...task, thisWeekAt: undefined } : task;
+}
+
 export async function exportDb(): Promise<string> {
   // One read transaction: the backup is a consistent snapshot, so a plugin
   // uninstalled mid-export can't come out live with its records deleted.
@@ -152,7 +160,7 @@ export async function importDb(json: string): Promise<void> {
     );
 
     await Promise.all([
-      db.tasks.bulkPut(refreshSyncMeta((rows('tasks') as TaskRow[]).map(withoutTimeDeletionSync))),
+      db.tasks.bulkPut(refreshSyncMeta((rows('tasks') as TaskRow[]).map(withoutTimeDeletionSync).map(withoutPastThisWeek))),
       db.taskOrders.bulkPut(refreshSyncMeta(rows('taskOrders') as never[])),
       db.projects.bulkPut(cleanProjects as never[]),
       db.workspaces.bulkPut(refreshSyncMeta(rows('workspaces') as never[])),

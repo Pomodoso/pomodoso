@@ -233,6 +233,9 @@ export const task = sqliteTable('task', {
   // YYYY-MM-DD the task moves into Today; cleared when it does. Mirrors the
   // extension's Task.scheduledFor (see taskScheduleDue in @pomodoso/types).
   scheduledFor: text('scheduled_for'),
+  // When the task was put in This week; also the section's order. Mirrors the
+  // extension's Task.thisWeekAt (see taskPlacementOf in @pomodoso/types).
+  thisWeekAt: text('this_week_at'),
   description: text('description'),
   // JSON-serialized TaskLink[] — mirrors extension's Task.links.
   links: text('links').notNull().default('[]'),
@@ -351,6 +354,9 @@ export const SEED_IDS_KEY = 'seed_row_ids';
 /** settings key set once the welcome screen has been answered on this device
  *  (components/WelcomeModal.tsx). */
 export const WELCOME_SEEN_KEY = 'welcome_seen';
+
+/** Whether "This week" is unfolded: this device's, so it stays out of backups. */
+export const THIS_WEEK_OPEN_KEY = 'this_week_open';
 
 export interface SeedIds {
   workspace: string[];

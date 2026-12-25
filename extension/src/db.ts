@@ -70,6 +70,9 @@ export interface TaskRow extends SyncMeta {
   // YYYY-MM-DD the task moves into Today; cleared when it does (see
   // taskScheduleDue in @pomodoso/types). `| undefined` so an update can clear it.
   scheduledFor?: string | undefined;
+  // When the task was put in This week; also the section's order (see
+  // taskPlacementOf in @pomodoso/types).
+  thisWeekAt?: string | undefined;
 }
 
 export interface TaskOrderRow {

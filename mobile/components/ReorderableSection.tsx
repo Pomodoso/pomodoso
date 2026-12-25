@@ -5,6 +5,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 
+interface RowAction<T> {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: (item: T) => void;
+  enabled?: (item: T) => boolean;
+}
+
 interface ReorderableSectionProps<T> {
   title: string;
   items: T[];
@@ -14,15 +21,9 @@ interface ReorderableSectionProps<T> {
   /** `startReorder` is for the row's long-press: it enters move mode with
    *  that row picked, so the arrows don't have to be hunted for first. */
   renderItem: (item: T, helpers: { startReorder: () => void }) => ReactNode;
-  /** Optional per-item action offered only while reordering — the Today
-   *  screen uses it to promote a task into Priorities. Returning false means
-   *  the move was refused (e.g. the priorities cap is full). */
-  promote?: {
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-    onPress: (item: T) => void;
-    enabled?: (item: T) => boolean;
-  };
+  /** Optional per-item actions offered only while reordering — the Today
+   *  screen uses them to move a task between sections. */
+  actions?: RowAction<T>[];
   /** Extra controls for the header row, shown when not reordering. */
   headerRight?: ReactNode;
   /** Shown between the header and the rows (Home's habit week). */
@@ -52,7 +53,7 @@ export function ReorderableSection<T>({
   keyOf,
   onReorder,
   renderItem,
-  promote,
+  actions = [],
   headerRight,
   subheader,
   groupOf,
@@ -125,17 +126,18 @@ export function ReorderableSection<T>({
           </View>
           {editing && (
             <View style={styles.controls}>
-              {promote && (
+              {actions.map(action => (
                 <Pressable
-                  style={[styles.ctrlBtn, promote.enabled?.(item) === false && styles.ctrlBtnDisabled]}
-                  onPress={() => promote.onPress(item)}
-                  disabled={promote.enabled?.(item) === false}
-                  accessibilityLabel={promote.label}
+                  key={action.label}
+                  style={[styles.ctrlBtn, action.enabled?.(item) === false && styles.ctrlBtnDisabled]}
+                  onPress={() => action.onPress(item)}
+                  disabled={action.enabled?.(item) === false}
+                  accessibilityLabel={action.label}
                   hitSlop={4}
                 >
-                  <Ionicons name={promote.icon} size={15} color={colors.accent} />
+                  <Ionicons name={action.icon} size={15} color={colors.accent} />
                 </Pressable>
-              )}
+              ))}
               <Pressable
                 style={[styles.ctrlBtn, !canMove(index, -1) && styles.ctrlBtnDisabled]}
                 onPress={() => move(index, -1)}

@@ -189,6 +189,7 @@ function taskExtra(t: typeof task.$inferSelect): Record<string, unknown> {
   writeExtra(extra, 'completedDates', parseJsonArray(t.completedDates));
   writeExtra(extra, 'statusId', t.statusId);
   writeExtra(extra, 'scheduledFor', t.scheduledFor);
+  writeExtra(extra, 'thisWeekAt', t.thisWeekAt);
   // No preferredMode column on mobile — deliberately not written, so the
   // extension's value survives rather than being blanked.
   return extra;
@@ -749,6 +750,7 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
       const completedDates = 'completedDates' in extra ? JSON.stringify(extra.completedDates) : (existing?.completedDates ?? '[]');
       const statusId = 'statusId' in extra ? (extra.statusId as string | null) : (existing?.statusId ?? null);
       const scheduledFor = 'scheduledFor' in extra ? (extra.scheduledFor as string | null) : (existing?.scheduledFor ?? null);
+      const thisWeekAt = 'thisWeekAt' in extra ? (extra.thisWeekAt as string | null) : (existing?.thisWeekAt ?? null);
       db.insert(task)
         .values({
           id,
@@ -768,6 +770,7 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
           recurrence,
           completedDates,
           scheduledFor,
+          thisWeekAt,
           description,
           links,
           noteEntries,
@@ -793,6 +796,7 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
             recurrence,
             completedDates,
             scheduledFor,
+            thisWeekAt,
             description,
             links,
             noteEntries,
