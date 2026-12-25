@@ -11,6 +11,7 @@ import { untouchedSeedIds } from '@/utils/seed';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, PROJECT_END_DATE_UNRECOVERED } from '@/utils/recovery';
 import { forgetHabitClock } from '@/hooks/useHabitTimer';
 import { markTaskOrderDirty } from '@/utils/sync';
+import { wireKeyFor } from '@/utils/syncedSettings';
 
 // Tables whose rows carry a workspaceId FK — need special handling on
 // import (see the "Ensure a workspace exists" block below), unlike the
@@ -293,11 +294,21 @@ export async function importBackup(json: string): Promise<void> {
         }
         // A restored preference's edit date is bumped, like a row's updatedAt
         // (see refreshSyncMeta): with the backup's older date, the server's
-        // later value would win the next sync and overwrite the restore.
+        // later value would win the next sync and overwrite the restore. One
+        // with no date in the backup gets one too, or it would never be sent.
         const editedAt = JSON.stringify(new Date().toISOString());
-        const restored = (rows as { key: string; value: string }[])
-          .filter(s => !isExcludedSetting(s.key))
-          .map(s => (s.key.endsWith('_updated_at') ? { ...s, value: editedAt } : s));
+        const kept = (rows as { key: string; value: string }[]).filter(s => !isExcludedSetting(s.key));
+        // Several local keys can share one wire key (the timer's), hence a Set.
+        const dateKeys = new Set(kept.flatMap(s => {
+          const wire = wireKeyFor(s.key);
+          return wire ? [`${wire}_updated_at`] : [];
+        }));
+        const restored = [
+          ...kept
+            .filter(s => !dateKeys.has(s.key))
+            .map(s => (s.key.endsWith('_updated_at') ? { ...s, value: editedAt } : s)),
+          ...[...dateKeys].map(key => ({ key, value: editedAt })),
+        ];
         if (restored.length > 0) tx.insert(settings).values(restored).run();
         continue;
       }

@@ -8,17 +8,13 @@ import {
   clearPendingSyncChoice, CONTENT_TABLES, getPendingSyncChoice, getSyncChoice, hasLocalData, replaceLocalData, needsSyncChoice, recordSyncChoice, requestSyncChoice,
   type SyncChoice,
 } from './syncChoice';
+import { applyRemoteSetting, markSettingsSynced, pendingSettings } from './settingsSync';
 import type {
   TaskRow, ProjectRow, WorkspaceRow,
   HabitRow, HabitHistoryRow, TaskOrderRow, TimeLogEntry, DetectionRuleRow, MeetingRow,
 } from './db';
-import { challengeStartedAtForPush, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, readExtra, writePullCursor, SYNCED_SETTING_KEYS } from '@pomodoso/types';
+import { challengeStartedAtForPush, habitDaysFromServer, habitFrequency, pullScope, readPullCursor, settingId, writeExtra, readExtra, writePullCursor, type SyncedSettingKey } from '@pomodoso/types';
 import { readSyncEpoch, syncModeFor, SYNC_EPOCH_KEY, writeSyncEpoch, type SyncMode, type TimerMode } from '@pomodoso/types';
-
-// ─── Settings keys synced to server ───────────────────────────────────────────
-// The list itself lives in @pomodoso/types so mobile derives from the same one;
-// see SYNCED_SETTING_KEYS for why keeping a private copy here went wrong.
-const SYNCED_SETTINGS = SYNCED_SETTING_KEYS;
 
 const SYNC_LAST_PULL_KEY = 'sync_last_pull';
 const pullEntities = (client: IApiClient, since?: string, deviceId?: string) =>
@@ -501,16 +497,10 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
   }
 
   // Settings
-  for (const key of SYNCED_SETTINGS) {
-    const row = await db.settings.get(key);
-    if (!row) continue;
-    const syncedRow = await db.settings.get(`${key}_synced_at`);
-    const syncedAt = syncedRow?.value as string | undefined;
-    const updatedRow = await db.settings.get(`${key}_updated_at`);
-    const updatedAt = (updatedRow?.value as string | undefined) ?? now();
-    if (syncedAt && syncedAt >= updatedAt) continue;
-    entities.push(toEntity('user_setting', settingId(key), updatedAt, null, {
-      key, value: row.value,
+  const settings = await pendingSettings(db.settings);
+  for (const s of settings) {
+    entities.push(toEntity('user_setting', settingId(s.key as SyncedSettingKey), s.updatedAt, null, {
+      key: s.key, value: s.value,
     }));
   }
 
@@ -566,9 +556,7 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
       for (const o of orders) {
         await db.taskOrders.where('wsId').equals(o.wsId).modify({ syncedAt: ts });
       }
-      for (const key of SYNCED_SETTINGS) {
-        await db.settings.put({ key: `${key}_synced_at`, value: ts });
-      }
+      await markSettingsSynced(db.settings, settings);
     } finally {
       setApplyingRemote(false);
     }
@@ -1021,12 +1009,7 @@ async function applyEntity(entity: SyncEntity, clockStops?: Set<string>): Promis
         return;
       }
 
-      // Generic settings key — only apply if server version is newer
-      if (!(SYNCED_SETTINGS as readonly string[]).includes(key)) return;
-      const existingSyncedAt = (await db.settings.get(`${key}_synced_at`))?.value as string | undefined;
-      if (existingSyncedAt && existingSyncedAt >= updated_at) return;
-      await db.settings.put({ key, value });
-      await db.settings.put({ key: `${key}_synced_at`, value: updated_at });
+      await applyRemoteSetting(db.settings, key, value, updated_at);
       break;
     }
   }

@@ -283,6 +283,37 @@ export const SYNCED_SETTING_KEYS = [
 
 export type SyncedSettingKey = (typeof SYNCED_SETTING_KEYS)[number];
 
+// A setting carries two local dates: `updatedAt`, the edit that produced the
+// stored value, and `syncedAt`, the last version exchanged with the server.
+// Compared as instants: the server may serialise with another precision.
+
+/** Whether the stored value is a local edit the server hasn't got yet. */
+export function isSettingPending(updatedAt: string | undefined, syncedAt: string | undefined): boolean {
+  if (!updatedAt) return false;
+  return !syncedAt || Date.parse(updatedAt) > Date.parse(syncedAt);
+}
+
+/**
+ * The `updated_at` to push a stored value with, or undefined when there is
+ * nothing to send. A value with neither date (stored before edits were dated)
+ * goes out as the epoch: it can fill a gap on the server but never wins over a
+ * dated value, and once marked synced it isn't sent again.
+ */
+export function settingPushDate(updatedAt: string | undefined, syncedAt: string | undefined): string | undefined {
+  const date = updatedAt ?? (syncedAt ? undefined : '1970-01-01T00:00:00.000Z');
+  return isSettingPending(date, syncedAt) ? date : undefined;
+}
+
+/** Whether a pulled value replaces the local one: it has to be newer than
+ *  both what was last synced and any local edit still waiting to be pushed. */
+export function acceptsRemoteSetting(
+  remoteUpdatedAt: string, updatedAt: string | undefined, syncedAt: string | undefined,
+): boolean {
+  const remote = Date.parse(remoteUpdatedAt);
+  if (syncedAt && remote <= Date.parse(syncedAt)) return false;
+  return !updatedAt || !isSettingPending(updatedAt, syncedAt) || remote > Date.parse(updatedAt);
+}
+
 // ─── Challenge start date ─────────────────────────────────────────────────────
 //
 // A challenge's start date decides which days count toward it, so a stale one

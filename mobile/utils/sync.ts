@@ -13,7 +13,7 @@ import { iso, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, plugin
 import { mergeDuplicatePluginInstalls, pluginFromColumns, putPlugins, putRecords, recordFromColumns } from '@/utils/pluginStore';
 import { untouchedSeedIds, dropSeedIfSupersededBy } from '@/utils/seed';
 import {
-  WIRE_KEYS, acceptRemoteSetting, isSettingDirty, markSettingSynced, readWireSetting, settingUpdatedAt,
+  WIRE_KEYS, acceptRemoteSetting, markSettingSynced, pendingSettingDate, readWireSetting,
 } from '@/utils/syncedSettings';
 import {
   getPendingSyncChoice,
@@ -470,11 +470,15 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
   // Shared preferences. utils/syncedSettings.ts owns the reshaping between
   // mobile's one-row-per-setting storage and the wire's bundled
   // timer_settings — see that file for why neither side changed.
-  const dirtySettings = WIRE_KEYS.filter(isSettingDirty);
-  for (const key of dirtySettings) {
-    const value = readWireSetting(key);
-    if (value === undefined) continue;
-    entities.push(toEntity('user_setting', settingId(key), settingUpdatedAt(key), null, { key, value }));
+  // The date each one is sent with, so an edit made during the request stays
+  // dirty.
+  const sentSettings = new Map<(typeof WIRE_KEYS)[number], string>();
+  for (const key of WIRE_KEYS) {
+    const updatedAt = pendingSettingDate(key);
+    const value = updatedAt && readWireSetting(key);
+    if (!updatedAt || value === undefined) continue;
+    sentSettings.set(key, updatedAt);
+    entities.push(toEntity('user_setting', settingId(key), updatedAt, null, { key, value }));
   }
 
   // Device heartbeat — registers this install, same pattern as extension's.
@@ -546,8 +550,8 @@ async function push(client: IApiClient, scope: string, epoch: number, syncDevice
         .where(and(eq(meeting.id, m.id), eq(meeting.updatedAt, m.updatedAt)))
         .run();
     }
-    for (const key of dirtySettings) {
-      markSettingSynced(key, settingUpdatedAt(key));
+    for (const [key, updatedAt] of sentSettings) {
+      markSettingSynced(key, updatedAt);
     }
     for (const o of dirtyOrders) {
       db.update(taskOrder)

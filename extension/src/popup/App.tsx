@@ -15,7 +15,7 @@ import { LinkPickerState } from './LinkPickerState';
 import { SyncChoiceDialog } from './SyncChoiceDialog';
 import { NotePickerState } from './NotePickerState';
 import {
-  db, now, localDate, migrateFromChromeStorageIfNeeded,
+  db, now, localDate, migrateFromChromeStorageIfNeeded, saveSyncedSetting,
   type TaskRow, type TaskOrderRow, type ProjectRow, type WorkspaceRow, type DetectionRuleRow, type TimeLogEntry,
 } from '../db';
 import { syncAllConnectedWorkspaces } from '../calendarSync';
@@ -1058,46 +1058,43 @@ function AppContent() {
 
   // ── Settings mutations ─────────────────────────────────────────────────────
   const updateTimerSettings = useCallback(async (updates: Partial<TimerSettings>) => {
-    const current = (await db.settings.get('timer_settings'))?.value as TimerSettings ?? { ...DEFAULT_TIMER_SETTINGS };
-    await db.settings.put({ key: 'timer_settings', value: { ...current, ...updates } });
-    await db.settings.put({ key: 'timer_settings_updated_at', value: now() });
+    await db.transaction('rw', db.settings, async () => {
+      const current = (await db.settings.get('timer_settings'))?.value as TimerSettings ?? { ...DEFAULT_TIMER_SETTINGS };
+      await saveSyncedSetting('timer_settings', { ...current, ...updates });
+    });
     triggerSync();
   }, []);
 
   const updateSoundSettings = useCallback(async (updates: Partial<SoundSettings>) => {
-    const current = (await db.settings.get('sound_settings'))?.value as SoundSettings ?? { ...DEFAULT_SOUND_SETTINGS };
-    await db.settings.put({ key: 'sound_settings', value: { ...current, ...updates } });
-    await db.settings.put({ key: 'sound_settings_updated_at', value: now() });
+    await db.transaction('rw', db.settings, async () => {
+      const current = (await db.settings.get('sound_settings'))?.value as SoundSettings ?? { ...DEFAULT_SOUND_SETTINGS };
+      await saveSyncedSetting('sound_settings', { ...current, ...updates });
+    });
     triggerSync();
   }, []);
 
   const updateTimezone = useCallback(async (tz: string) => {
-    await db.settings.put({ key: 'timezone', value: tz });
-    await db.settings.put({ key: 'timezone_updated_at', value: now() });
+    await saveSyncedSetting('timezone', tz);
     triggerSync();
   }, []);
 
   const updateMaxPriorities = useCallback(async (n: number) => {
-    await db.settings.put({ key: 'max_priorities', value: n });
-    await db.settings.put({ key: 'max_priorities_updated_at', value: now() });
+    await saveSyncedSetting('max_priorities', n);
     triggerSync();
   }, []);
 
   const updateAutoSortByStatus = useCallback(async (on: boolean) => {
-    await db.settings.put({ key: 'auto_sort_by_status', value: on });
-    await db.settings.put({ key: 'auto_sort_by_status_updated_at', value: now() });
+    await saveSyncedSetting('auto_sort_by_status', on);
     triggerSync();
   }, []);
 
   const updateWeekStart = useCallback(async (day: number) => {
-    await db.settings.put({ key: 'week_start', value: day });
-    await db.settings.put({ key: 'week_start_updated_at', value: now() });
+    await saveSyncedSetting('week_start', day);
     triggerSync();
   }, []);
 
   const updateWorkDays = useCallback(async (days: number[]) => {
-    await db.settings.put({ key: 'work_days', value: days });
-    await db.settings.put({ key: 'work_days_updated_at', value: now() });
+    await saveSyncedSetting('work_days', days);
     triggerSync();
   }, []);
 

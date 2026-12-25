@@ -10,6 +10,9 @@ import {
   readSyncChoice,
   settingId,
   SYNCED_SETTING_KEYS,
+  acceptsRemoteSetting,
+  isSettingPending,
+  settingPushDate,
   writeExtra,
   challengeStartedAtForPush,
   challengeStartedAtFromPull,
@@ -278,4 +281,27 @@ test('a pulled challenge takes the sent start, or keeps the local one when none 
   assert.equal(challengeStartedAtFromPull({ challengeStartedAt: null }, 21, '2026-10-01'), null);
   assert.equal(challengeStartedAtFromPull({}, 21, '2026-11-20'), '2026-11-20');
   assert.equal(challengeStartedAtFromPull({}, 21, undefined), null);
+});
+
+test('a setting is pending only after an edit newer than the last sync', () => {
+  assert.equal(isSettingPending(undefined, undefined), false);
+  assert.equal(isSettingPending('2026-01-01T10:00:00.000Z', undefined), true);
+  assert.equal(isSettingPending('2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00+00:00'), false);
+  assert.equal(isSettingPending('2026-01-01T10:00:00.500Z', '2026-01-01T10:00:00Z'), true);
+});
+
+test('a remote setting must beat both the last sync and a pending edit', () => {
+  const [t1, t2, t3] = ['2026-01-01T10:01:00Z', '2026-01-01T10:02:00Z', '2026-01-01T10:03:00Z'] as const;
+  assert.equal(acceptsRemoteSetting(t1, undefined, undefined), true);
+  assert.equal(acceptsRemoteSetting(t1, undefined, t2), false);
+  assert.equal(acceptsRemoteSetting(t2, t3, t1), false);
+  assert.equal(acceptsRemoteSetting(t3, t2, t1), true);
+});
+
+test('an undated setting is pushed once, as the epoch', () => {
+  const epoch = '1970-01-01T00:00:00.000Z';
+  assert.equal(settingPushDate(undefined, undefined), epoch);
+  assert.equal(settingPushDate(undefined, epoch), undefined);
+  assert.equal(settingPushDate('2026-01-01T10:00:00Z', undefined), '2026-01-01T10:00:00Z');
+  assert.equal(settingPushDate('2026-01-01T10:00:00Z', '2026-01-01T10:00:00Z'), undefined);
 });

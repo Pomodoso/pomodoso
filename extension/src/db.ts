@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { TimerMode, DetectionRule, SoundSettings, TimerSettings, RecurrenceRule } from '@pomodoso/types';
+import type { TimerMode, DetectionRule, SoundSettings, SyncedSettingKey, TimerSettings, RecurrenceRule } from '@pomodoso/types';
 import { DEFAULT_TIMER_SETTINGS, DEFAULT_SOUND_SETTINGS, habitLogId } from '@pomodoso/types';
 import type { PluginManifest } from '@pomodoso/types/plugins';
 export type { RecurrenceRule };
@@ -429,6 +429,16 @@ export class PomoDB extends Dexie {
       plugins:       'id, slug',
       pluginRecords: 'id, pluginId, [pluginId+collection], [pluginId+collection+day]',
     });
+    // v19: repair settings sync. Every push stamped <key>_synced_at = now for
+    // all synced keys, sent or not, so pulls dropped other devices' edits and
+    // the incremental cursor moved past them. Clear both once: the next sync
+    // pulls everything again. Local edits keep their _updated_at, so an old one
+    // can't win over a newer server value.
+    this.version(19).stores({}).upgrade(async tx => {
+      const settings = tx.table('settings');
+      const keys = (await settings.toCollection().primaryKeys()) as string[];
+      await settings.bulkDelete(keys.filter(k => k === 'sync_last_pull' || k.endsWith('_synced_at')));
+    });
   }
 }
 
@@ -823,6 +833,15 @@ export async function migrateFromChromeStorageIfNeeded(): Promise<void> {
 }
 
 // ─── Settings helpers ──────────────────────────────────────────────────────────
+
+/** A local edit of a synced preference. Value and edit date are written in one
+ *  transaction, so a pull can't land between them and lose the edit. */
+export async function saveSyncedSetting(key: SyncedSettingKey, value: unknown): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    await db.settings.put({ key, value });
+    await db.settings.put({ key: `${key}_updated_at`, value: now() });
+  });
+}
 
 export async function getTimerSettingsFromDb(): Promise<TimerSettings> {
   const row = await db.settings.get('timer_settings');
