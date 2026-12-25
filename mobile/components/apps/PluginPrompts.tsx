@@ -166,6 +166,7 @@ function PromptCard({ candidate, day, moreDays, today, clock, close }: {
         <Chip label="No" on={false} disabled={busy} onPress={dismiss} />
         {c ? (
           <Pressable
+            accessibilityRole="button"
             disabled={busy}
             style={styles.yes}
             onPress={() =>
@@ -206,7 +207,7 @@ function PromptCard({ candidate, day, moreDays, today, clock, close }: {
           </Text>
           <Text style={styles.question}>{question}</Text>
         </View>
-        <Pressable onPress={dismiss} disabled={busy} hitSlop={8} accessibilityLabel={moreDays ? 'Dismiss all pending days' : 'Dismiss'}>
+        <Pressable accessibilityRole="button" onPress={dismiss} disabled={busy} hitSlop={8} accessibilityLabel={moreDays ? 'Dismiss all pending days' : 'Dismiss'}>
           <Text style={{ fontSize: 18, color: colors.textTertiary }}>×</Text>
         </Pressable>
       </View>

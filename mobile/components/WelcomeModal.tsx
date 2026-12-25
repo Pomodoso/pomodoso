@@ -106,10 +106,11 @@ export function WelcomeModal(): React.JSX.Element | null {
 
           <Text style={styles.hint}>With the template you can edit, add, or delete anything. These are just examples.</Text>
 
-          <Pressable style={styles.primary} onPress={() => close()}>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={() => close()}>
             <Text style={styles.primaryText}>Use template →</Text>
           </Pressable>
           <Pressable
+            accessibilityRole="button"
             style={styles.secondary}
             onPress={() => close(dropUntouchedSeed)}
           >
@@ -125,10 +126,10 @@ export function WelcomeModal(): React.JSX.Element | null {
           <View style={styles.row}>
             {/* The demo stays until sign-in: if the account has data, sync
                 drops the untouched demo (dropSeedIfSupersededBy). */}
-            <Pressable style={[styles.secondary, styles.half]} onPress={() => close(() => router.push('/login'))}>
+            <Pressable accessibilityRole="button" style={[styles.secondary, styles.half]} onPress={() => close(() => router.push('/login'))}>
               <Text style={styles.linkText}>Sign in to sync</Text>
             </Pressable>
-            <Pressable style={[styles.secondary, styles.half]} onPress={() => close(() => router.push('/settings/data'))}>
+            <Pressable accessibilityRole="button" style={[styles.secondary, styles.half]} onPress={() => close(() => router.push('/settings/data'))}>
               <Text style={styles.linkText}>Restore a backup</Text>
             </Pressable>
           </View>

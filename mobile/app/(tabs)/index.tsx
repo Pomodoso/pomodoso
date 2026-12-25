@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
 import { BreakBanner } from '@/components/BreakBanner';
@@ -48,6 +49,7 @@ function formatTime(totalSeconds: number): string {
 }
 
 export default function HomeScreen() {
+  const largeText = useLargeText();
   const { workspace, isAll } = useWorkspace();
   // intoToday: a task added from this screen belongs on this screen.
   const addTaskSheet = useAddTask({ defaultPlacement: 'today' });
@@ -161,6 +163,11 @@ export default function HomeScreen() {
   const isStopwatch = display.mode === 'stopwatch';
   const isBreak = display.kind === 'short_break' || display.kind === 'long_break';
   const timeLabel = display.status === 'idle' ? formatTime(0) : formatTime(isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0));
+  // Whole minutes, so VoiceOver isn't given something new every second.
+  const spokenTime = (seconds: number, what: string) => {
+    const m = Math.floor(seconds / 60);
+    return `${m} ${m === 1 ? 'minute' : 'minutes'} ${what}`;
+  };
   const ringColor = display.status === 'idle' ? colors.accent : isBreak ? colors.break : isStopwatch ? colors.success : colors.accent;
 
   /** One of today's habits on Home; long-press picks it up to move (pending ones only). */
@@ -168,7 +175,7 @@ export default function HomeScreen() {
     const live = habitClockProps(habit, habitTimer, today);
     return (
       <View style={[styles.habitCard, habit.paused && styles.habitRowPaused]}>
-        <View style={styles.habitRow}>
+        <View style={[styles.habitRow, largeText && { flexWrap: 'wrap' }]}>
           <View style={[styles.habitIcon, !live.done && styles.habitIconPending]}>
             <Ionicons
               name={habit.icon as ComponentProps<typeof Ionicons>['name']}
@@ -176,7 +183,8 @@ export default function HomeScreen() {
               color={live.done ? colors.success : colors.textTertiary}
             />
           </View>
-          <Pressable style={styles.habitNameBlock} onLongPress={startReorder}>
+          {/* Not a button: a tap does nothing, and Reorder is the way to move it without a long-press. */}
+          <Pressable accessibilityRole="text" style={[styles.habitNameBlock, largeText && { flexBasis: '70%' }]} onLongPress={startReorder}>
             <Text style={styles.habitName}>{habit.name}</Text>
             {habit.paused && <Text style={styles.habitPaused}>⚠ Challenge paused</Text>}
             {habit.kind === 'counter' && !habit.timeUnit && habit.unit && habit.unitAmount && (
@@ -187,6 +195,7 @@ export default function HomeScreen() {
             )}
           </Pressable>
           <HabitControl
+            name={habit.name}
             kind={habit.kind}
             done={live.done}
             count={live.count}
@@ -207,7 +216,12 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.workspace} onPress={() => router.push('/workspaces')}>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.workspace}
+          onPress={() => router.push('/workspaces')}
+          accessibilityLabel={`Switch workspace, now ${isAll ? 'All workspaces' : workspace.name}`}
+        >
           <View style={[styles.workspaceDot, { backgroundColor: isAll ? colors.border : workspace.color }]}>
             {isAll ? (
               <Ionicons name="albums-outline" size={13} color={colors.textSecondary} />
@@ -223,7 +237,7 @@ export default function HomeScreen() {
         {/* navigate, not push: /settings resolves to the Settings tab, and
             pushing a tab route stacks a second (tabs) navigator on top of the
             first instead of switching to it. */}
-        <Pressable onPress={() => router.navigate('/settings')} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={() => router.navigate('/settings')} hitSlop={8} accessibilityLabel="Settings">
           <Ionicons name="settings-outline" size={20} color={colors.textTertiary} />
         </Pressable>
       </View>
@@ -246,12 +260,15 @@ export default function HomeScreen() {
             <BreakBanner variant="break-over" taskTitle={pendingNextFocus.taskTitle} onPrimary={startNextFocus} onSecondary={dismissBreakDone} />
           ) : display.status === 'idle' ? (
             <>
-              <View style={styles.modeToggle}>
+              <View style={[styles.modeToggle, largeText && styles.modeToggleLarge]}>
                 {(['pomodoro', 'stopwatch'] as const).map(mode => (
                   <Pressable
                     key={mode}
                     style={[styles.modeOption, idleMode === mode && styles.modeOptionActive]}
                     onPress={() => setIdleMode(mode)}
+                    accessibilityRole="tab"
+                    accessibilityLabel={mode === 'pomodoro' ? 'Pomodoro' : 'Stopwatch'}
+                    accessibilityState={{ selected: idleMode === mode }}
                   >
                     <Text style={[styles.modeOptionText, idleMode === mode && styles.modeOptionTextActive]}>
                       {mode === 'pomodoro' ? '🍅 Pomodoro' : '⏱ Stopwatch'}
@@ -260,11 +277,21 @@ export default function HomeScreen() {
                 ))}
               </View>
 
-              <TimerRing size={216} progress={0} timeLabel={formatTime(idleMode === 'pomodoro' ? display.focusSeconds : 0)} />
+              <TimerRing
+                size={216}
+                progress={0}
+                timeLabel={formatTime(idleMode === 'pomodoro' ? display.focusSeconds : 0)}
+                timeAccessibilityLabel={spokenTime(idleMode === 'pomodoro' ? display.focusSeconds : 0, idleMode === 'pomodoro' ? 'focus session' : 'elapsed')}
+              />
 
               <Text style={styles.pomoCount}>Pomo {display.pomosToday} of {display.dailyGoal} today</Text>
 
-              <Pressable style={styles.startBtn} onPress={() => startSession(idleMode, null)}>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.startBtn}
+                onPress={() => startSession(idleMode, null)}
+                accessibilityLabel={`Start ${idleMode === 'pomodoro' ? 'focus session' : 'stopwatch'}`}
+              >
                 <Ionicons name="play" size={16} color={colors.surface} />
                 <Text style={styles.startBtnText}>Start {idleMode === 'pomodoro' ? 'focus session' : 'stopwatch'}</Text>
               </Pressable>
@@ -286,9 +313,15 @@ export default function HomeScreen() {
                 </Text>
               </View>
 
-              <TimerRing size={216} progress={isStopwatch ? 1 : display.progress} timeLabel={timeLabel} color={ringColor}>
+              <TimerRing
+                size={216}
+                progress={isStopwatch ? 1 : display.progress}
+                timeLabel={timeLabel}
+                timeAccessibilityLabel={spokenTime(isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0), isStopwatch ? 'elapsed' : 'remaining')}
+                color={ringColor}
+              >
                 {!isStopwatch && !isBreak && (
-                  <Text style={styles.pomoRowLabel}>Pomo {display.pomosToday + 1} of {display.dailyGoal}</Text>
+                  <Text style={styles.pomoRowLabel} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>Pomo {display.pomosToday + 1} of {display.dailyGoal}</Text>
                 )}
               </TimerRing>
 
@@ -297,7 +330,7 @@ export default function HomeScreen() {
                   <View style={styles.currentTaskHeader}>
                     <Text style={styles.currentTaskLabel}>{isBreak ? 'Break — up next' : 'Working on'}</Text>
                     {canAttach && (
-                      <Pressable onPress={detachTask} hitSlop={10} accessibilityLabel="Detach task">
+                      <Pressable accessibilityRole="button" onPress={detachTask} hitSlop={10} accessibilityLabel={`Detach ${display.taskTitle}`}>
                         <Text style={styles.detachText}>Detach</Text>
                       </Pressable>
                     )}
@@ -306,7 +339,7 @@ export default function HomeScreen() {
                   {display.ticketRef && (
                     <View style={styles.currentTaskMeta}>
                       <View style={styles.ticketPill}>
-                        <Text style={styles.ticketPillText}>{display.ticketRef}</Text>
+                        <Text style={styles.ticketPillText} maxFontSizeMultiplier={1.5}>{display.ticketRef}</Text>
                       </View>
                     </View>
                   )}
@@ -327,17 +360,17 @@ export default function HomeScreen() {
 
               <View style={styles.controls}>
                 {display.status === 'paused' ? (
-                  <Pressable style={styles.btn} onPress={resumeSession}>
+                  <Pressable accessibilityRole="button" style={styles.btn} onPress={resumeSession} accessibilityLabel="Resume timer">
                     <Ionicons name="play" size={15} color={colors.text} />
                     <Text style={styles.btnText}>Resume</Text>
                   </Pressable>
                 ) : (
-                  <Pressable style={styles.btn} onPress={pauseSession}>
+                  <Pressable accessibilityRole="button" style={styles.btn} onPress={pauseSession} accessibilityLabel="Pause timer">
                     <Ionicons name="pause" size={15} color={colors.text} />
                     <Text style={styles.btnText}>Pause</Text>
                   </Pressable>
                 )}
-                <Pressable style={[styles.btn, styles.btnStop]} onPress={stopSession}>
+                <Pressable accessibilityRole="button" style={[styles.btn, styles.btnStop]} onPress={stopSession} accessibilityLabel="Stop timer">
                   <Ionicons name="stop" size={15} color={colors.accent} />
                   <Text style={[styles.btnText, styles.btnStopText]}>Stop</Text>
                 </Pressable>
@@ -373,6 +406,7 @@ export default function HomeScreen() {
           items={priorities}
           groupOf={t => t.workspaceId}
           keyOf={t => t.id}
+          nameOf={t => t.title}
           onReorder={reorderTasks}
           renderItem={(t, r) => (
             <TaskRow
@@ -404,6 +438,7 @@ export default function HomeScreen() {
               items={todayTasks}
               groupOf={t => t.workspaceId}
               keyOf={t => t.id}
+              nameOf={t => t.title}
               onReorder={reorderTasks}
               renderItem={(t, r) => (
                 <TaskRow
@@ -455,6 +490,7 @@ export default function HomeScreen() {
               title="Habits today"
               items={pendingHabits}
               keyOf={h => h.id}
+              nameOf={h => h.name}
               // Today shows only the habits scheduled for today and not yet
               // met, so the drop has to be re-slotted into the full list before
               // it is saved — otherwise the rest would fall out of the order
@@ -504,7 +540,13 @@ export default function HomeScreen() {
           <>
             <Text style={styles.sectionTitle}>Meetings today</Text>
             {meetings.map(m => (
-              <Pressable key={m.id} style={[styles.meetingRow, m.past && styles.meetingRowPast]} onPress={() => router.push(`/meeting/${m.id}`)}>
+              <Pressable
+                accessibilityRole="button"
+                key={m.id}
+                style={[styles.meetingRow, m.past && styles.meetingRowPast]}
+                onPress={() => router.push(`/meeting/${m.id}`)}
+                accessibilityLabel={`Open ${m.title || 'Meeting'}, ${isAllDayMeetingTime(m.time) ? 'all day' : `${parseMeetingTime(m.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ${m.durationMinutes} minutes`}${m.past ? ', past' : ''}`}
+              >
                 <View style={[styles.meetingDot, { backgroundColor: m.calendarColor ?? colors.textTertiary }]} />
                 <View style={styles.meetingBody}>
                   <Text style={[styles.meetingTitle, m.past && styles.meetingTitlePast]} numberOfLines={1}>
@@ -526,7 +568,7 @@ export default function HomeScreen() {
 
       <StartModePicker {...pickerProps} />
       <StatusPicker {...statusPickerProps} />
-      <Pressable style={styles.fab} onPress={addTaskSheet.open}>
+      <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
       </Pressable>
 
@@ -575,6 +617,8 @@ const styles = StyleSheet.create({
     gap: 2,
     marginBottom: 20,
   },
+  // Stacked when the two names no longer fit side by side.
+  modeToggleLarge: { flexDirection: 'column' },
   modeOption: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8 },
   modeOptionActive: { backgroundColor: colors.surface },
   modeOptionText: { fontSize: 12.5, fontWeight: '500', color: colors.textTertiary },

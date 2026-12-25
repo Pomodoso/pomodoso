@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLargeText } from '@/hooks/useLargeText';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { ReorderableSection } from '@/components/ReorderableSection';
@@ -36,6 +37,7 @@ const RANGE_OPTIONS: { value: HistoryRange; label: string }[] = [
 ];
 
 export default function TasksScreen() {
+  const largeText = useLargeText();
   const { display, idleMode, setIdleMode, startSession, attachTask } = useTimer();
   // Same rule as Home: with a focus session running, a task's play button
   // points it at that task rather than trying to start a second one.
@@ -91,19 +93,21 @@ export default function TasksScreen() {
         <View style={styles.headerActions}>
           {canStart && (
             <Pressable
+              accessibilityRole="button"
               style={styles.modeBadge}
               onPress={() => setIdleMode(idleMode === 'pomodoro' ? 'stopwatch' : 'pomodoro')}
+              accessibilityLabel={`Switch timer mode, now ${idleMode === 'pomodoro' ? 'Pomodoro' : 'Stopwatch'}`}
             >
               <Text style={styles.modeBadgeText}>{idleMode === 'pomodoro' ? '🍅 Pomodoro' : '⏱ Stopwatch'}</Text>
             </Pressable>
           )}
-          <Ionicons name="search-outline" size={20} color={colors.textTertiary} />
+          <Ionicons name="search-outline" size={20} color={colors.textTertiary} accessibilityElementsHidden importantForAccessibility="no" />
         </View>
       </View>
 
-      <View style={styles.subTabRow}>
+      <View style={[styles.subTabRow, largeText && styles.subTabRowLarge]}>
         {(['backlog', 'recurring', 'history'] as const).map(t => (
-          <Pressable key={t} style={[styles.subTabBtn, subTab === t && styles.subTabBtnActive]} onPress={() => setSubTab(t)}>
+          <Pressable key={t} style={[styles.subTabBtn, largeText && styles.subTabBtnLarge, subTab === t && styles.subTabBtnActive]} onPress={() => setSubTab(t)} accessibilityRole="tab" accessibilityState={{ selected: subTab === t }}>
             <Text style={[styles.subTabText, subTab === t && styles.subTabTextActive]}>{t === 'backlog' ? 'Backlog' : t === 'recurring' ? 'Recurring' : 'History'}</Text>
           </Pressable>
         ))}
@@ -118,6 +122,7 @@ export default function TasksScreen() {
                 items={priorities}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -151,6 +156,7 @@ export default function TasksScreen() {
                 items={todayTasks}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -202,6 +208,7 @@ export default function TasksScreen() {
                 items={backlog}
                 groupOf={t => t.workspaceId}
                 keyOf={t => t.id}
+                nameOf={t => t.title}
                 onReorder={reorderTasks}
                 renderItem={(t, r) => (
                   <TaskRow
@@ -251,9 +258,11 @@ export default function TasksScreen() {
           <View style={styles.rangeRow}>
             {RANGE_OPTIONS.map(opt => (
               <Pressable
+                accessibilityRole="button"
                 key={opt.value}
                 style={[styles.filterChip, history.range === opt.value && styles.filterChipActive]}
                 onPress={() => history.setRange(opt.value)}
+                accessibilityState={{ selected: history.range === opt.value }}
               >
                 <Text style={[styles.filterChipText, history.range === opt.value && styles.filterChipTextActive]}>{opt.label}</Text>
               </Pressable>
@@ -299,7 +308,7 @@ export default function TasksScreen() {
         </ScrollView>
       )}
 
-      <Pressable style={styles.fab} onPress={addTaskSheet.open}>
+      <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
       </Pressable>
 
@@ -317,6 +326,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
@@ -343,6 +354,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   subTabBtn: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 8 },
+  subTabRowLarge: { flexDirection: 'column' },
+  subTabBtnLarge: { flex: 0 },
   subTabBtnActive: { backgroundColor: colors.bg },
   subTabText: { fontSize: 13, fontWeight: '500', color: colors.textTertiary },
   subTabTextActive: { fontWeight: '700', color: colors.text },

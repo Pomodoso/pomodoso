@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 
 /** The month, the selected day and its week, which picks the day. */
 export function WeekStrip({ day, today, weekStart, markedDays, onSelectDay }: {
@@ -12,15 +13,16 @@ export function WeekStrip({ day, today, weekStart, markedDays, onSelectDay }: {
   markedDays: ReadonlySet<string>;
   onSelectDay: (day: string) => void;
 }): React.JSX.Element {
+  const largeText = useLargeText();
   return (
     <View style={styles.wrap}>
-      <View style={styles.header}>
-        <View style={styles.heading}>
+      <View style={[styles.header, largeText && { flexWrap: 'wrap' }]}>
+        <View style={[styles.heading, largeText && { flexBasis: '100%' }]}>
           <Text style={styles.month}>{dayLabel(day, { month: 'long', year: 'numeric' })}</Text>
           <Text style={styles.date}>{day === today ? 'Today · ' : ''}{dayLabel(day)}</Text>
         </View>
         {day !== today && (
-          <Pressable style={styles.nav} onPress={() => onSelectDay(today)} hitSlop={6} accessibilityRole="button">
+          <Pressable style={styles.nav} onPress={() => onSelectDay(today)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Go to today">
             <Text style={styles.navText}>Today</Text>
           </Pressable>
         )}
@@ -46,8 +48,8 @@ export function WeekStrip({ day, today, weekStart, markedDays, onSelectDay }: {
               accessibilityState={{ selected }}
               accessibilityLabel={`${dayLabel(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}${isToday ? ', today' : ''}${marked ? ', has meetings' : ''}`}
             >
-              <Text style={[styles.weekday, { color: tint }]}>{dayLabel(date, { weekday: 'short' })}</Text>
-              <Text style={[styles.number, { color: tint }]}>{Number(date.slice(8))}</Text>
+              <Text style={[styles.weekday, { color: tint }]} numberOfLines={1} maxFontSizeMultiplier={1.4}>{dayLabel(date, { weekday: 'short' })}</Text>
+              <Text style={[styles.number, { color: tint }]} maxFontSizeMultiplier={1.4}>{Number(date.slice(8))}</Text>
               <View style={[styles.mark, marked && { backgroundColor: tint }]} />
             </Pressable>
           );
@@ -69,7 +71,7 @@ const styles = StyleSheet.create({
   day: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   dayToday: { borderColor: colors.accent },
   daySelected: { backgroundColor: colors.accent, borderColor: colors.accent },
-  weekday: { fontSize: 10, opacity: 0.8 },
+  weekday: { fontSize: 10 },
   number: { fontSize: 14, fontWeight: '700' },
   mark: { width: 4, height: 4, borderRadius: 2 },
 });

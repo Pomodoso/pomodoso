@@ -2,6 +2,7 @@ import type { RecurrenceFreq, RecurrenceRule } from '@pomodoso/types';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import { DAY_NAMES } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
 
@@ -124,8 +125,8 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           <ScrollView showsVerticalScrollIndicator={false}>
             <Text style={styles.prompt}>{initialRule ? 'Edit recurrence' : 'Make recurring'}</Text>
 
@@ -133,9 +134,11 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
             <View style={styles.freqRow}>
               {FREQ_OPTIONS.map(opt => (
                 <Pressable
+                  accessibilityRole="button"
                   key={opt.value}
                   style={[styles.freqBtn, freq === opt.value && styles.freqBtnActive]}
                   onPress={() => setFreq(opt.value)}
+                  accessibilityState={{ selected: freq === opt.value }}
                 >
                   <Text style={[styles.freqBtnText, freq === opt.value && styles.freqBtnTextActive]}>{opt.label}</Text>
                 </Pressable>
@@ -144,7 +147,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
 
             <View style={styles.inlineRow}>
               <Text style={styles.inlineLabel}>Every</Text>
-              <TextInput style={styles.smallInput} value={interval} onChangeText={setIntervalStr} keyboardType="number-pad" />
+              <TextInput style={styles.smallInput} accessibilityLabel={`Every how many ${FREQ_UNIT[freq]}s`} value={interval} onChangeText={setIntervalStr} keyboardType="number-pad" />
               <Text style={styles.inlineLabel}>
                 {FREQ_UNIT[freq]}
                 {intervalN > 1 ? 's' : ''}
@@ -158,8 +161,8 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
                   {SUN_FIRST_LABELS.map((label, i) => {
                     const active = weekdays.includes(i);
                     return (
-                      <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleWeekday(i)}>
-                        <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]}>{label}</Text>
+                      <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleWeekday(i)} accessibilityRole="checkbox" accessibilityLabel={DAY_NAMES[(i + 6) % 7]} accessibilityState={{ checked: active }}>
+                        <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
                       </Pressable>
                     );
                   })}
@@ -171,7 +174,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
             {freq === 'monthly' && (
               <View style={styles.inlineRow}>
                 <Text style={styles.inlineLabel}>Day</Text>
-                <TextInput style={styles.smallInput} value={monthDay} onChangeText={setMonthDay} keyboardType="number-pad" />
+                <TextInput style={styles.smallInput} accessibilityLabel="Day of the month" value={monthDay} onChangeText={setMonthDay} keyboardType="number-pad" />
                 <Text style={styles.inlineLabel}>of the month</Text>
               </View>
             )}
@@ -179,15 +182,15 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
             {freq === 'yearly' && (
               <View style={styles.inlineRow}>
                 <Text style={styles.inlineLabel}>Month</Text>
-                <TextInput style={styles.smallInput} value={yearMonth} onChangeText={setYearMonth} keyboardType="number-pad" />
+                <TextInput style={styles.smallInput} accessibilityLabel="Month" value={yearMonth} onChangeText={setYearMonth} keyboardType="number-pad" />
                 <Text style={styles.inlineLabel}>Day</Text>
-                <TextInput style={styles.smallInput} value={yearDay} onChangeText={setYearDay} keyboardType="number-pad" />
+                <TextInput style={styles.smallInput} accessibilityLabel="Day" value={yearDay} onChangeText={setYearDay} keyboardType="number-pad" />
               </View>
             )}
 
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>All day</Text>
-              <Switch value={allDay} onValueChange={setAllDay} trackColor={{ true: colors.accent }} />
+              <Switch accessibilityLabel="All day" value={allDay} onValueChange={setAllDay} trackColor={{ true: colors.accent }} />
             </View>
             {!allDay && (
               <>
@@ -195,6 +198,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
                   style={styles.input}
                   placeholder="HH:MM"
                   placeholderTextColor={colors.textTertiary}
+                  accessibilityLabel="Time"
                   value={time}
                   onChangeText={setTime}
                 />
@@ -207,6 +211,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
               style={styles.input}
               placeholder="YYYY-MM-DD"
               placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="Start date"
               value={startDate}
               onChangeText={setStartDate}
             />
@@ -214,7 +219,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
 
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>Has an end date</Text>
-              <Switch value={hasEnd} onValueChange={setHasEnd} trackColor={{ true: colors.accent }} />
+              <Switch accessibilityLabel="Has an end date" value={hasEnd} onValueChange={setHasEnd} trackColor={{ true: colors.accent }} />
             </View>
             {hasEnd && (
               <>
@@ -222,6 +227,7 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
                   style={styles.input}
                   placeholder="YYYY-MM-DD"
                   placeholderTextColor={colors.textTertiary}
+                  accessibilityLabel="End date"
                   value={endDate}
                   onChangeText={setEndDate}
                 />
@@ -235,22 +241,22 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
                 <Text style={styles.switchLabel}>Carry over if missed</Text>
                 <Text style={styles.switchHint}>Stays in Today until done, instead of resetting each day.</Text>
               </View>
-              <Switch value={carryOver} onValueChange={setCarryOver} trackColor={{ true: colors.accent }} />
+              <Switch accessibilityLabel="Carry over if missed" value={carryOver} onValueChange={setCarryOver} trackColor={{ true: colors.accent }} />
             </View>
 
             {previewRule && <Text style={styles.previewText}>{formatRecurrenceLabel(previewRule)}</Text>}
 
-            <Pressable style={[styles.saveBtn, !formValid && styles.saveBtnDisabled]} onPress={handleSave} disabled={!formValid}>
+            <Pressable accessibilityRole="button" style={[styles.saveBtn, !formValid && styles.saveBtnDisabled]} onPress={handleSave} disabled={!formValid}>
               <Text style={styles.saveBtnText}>Save</Text>
             </Pressable>
 
             {initialRule && (
-              <Pressable style={styles.removeBtn} onPress={handleRemove}>
+              <Pressable accessibilityRole="button" style={styles.removeBtn} onPress={handleRemove}>
                 <Text style={styles.removeBtnText}>Remove recurrence</Text>
               </Pressable>
             )}
 
-            <Pressable style={styles.cancel} onPress={onCancel}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={onCancel}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </ScrollView>
@@ -292,10 +298,10 @@ const styles = StyleSheet.create({
   freqBtnActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   freqBtnText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
   freqBtnTextActive: { color: colors.accent },
-  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
+  inlineRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
   inlineLabel: { fontSize: 13, color: colors.textSecondary },
   smallInput: {
-    width: 52,
+    minWidth: 52,
     paddingHorizontal: 8,
     paddingVertical: 7,
     borderRadius: 8,

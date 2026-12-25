@@ -1,10 +1,10 @@
 import { getAgentUsage, listAgentConnections, TokenApiClient } from '@pomodoso/api';
 import { AGENT_LIMIT_REACHED_TEXT, agentLastUsed, agentTransportLabel, agentUsageSummary, MCP_SETUP_GUIDE_URL, MCP_STDIO_PAIR_COMMAND, type AgentConnection, type AgentUsage } from '@pomodoso/types';
-import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BackButton } from '@/components/BackButton';
 import { colors } from '@/constants/theme';
 import { ProUpsell } from '@/components/ProUpsell';
 import { useAuth } from '@/hooks/useAuth';
@@ -89,9 +89,7 @@ export default function AgentsScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable accessibilityLabel="Back" accessibilityRole="button" onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </Pressable>
+        <BackButton />
         <Text style={styles.title}>Agents</Text>
         <View style={{ width: 24 }} />
       </View>

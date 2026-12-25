@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5, paddingVertical: 1, borderRadius: 8,
     borderWidth: 1, borderColor: colors.bg,
   },
-  chipText: { fontSize: 10, fontWeight: '700', color: '#fff' },
+  chipText: { fontSize: 10, fontWeight: '700', color: colors.text },
   text: { flex: 1, minWidth: 0 },
   title: { fontSize: 13, fontWeight: '700', color: colors.text },
   subtitle: { fontSize: 12, color: colors.textSecondary },

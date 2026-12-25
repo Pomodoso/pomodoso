@@ -28,8 +28,10 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 
 import { BreakdownBars, Button, Chip, DotGrid, DotRing, Legend, progressUnits, SeriesChart, ui, YearGrid } from './primitives';
 import { RecordForm } from './RecordForm';
@@ -149,7 +151,7 @@ function RecordScreenClocks({ id, ctx }: { id: string; ctx: BlockCtx }): React.J
   for (const c of ctx.manifest.collections) {
     if (timerFields(c).length === 0) continue;
     const r = ctx.evaluator.records(c.key).find(x => x.id === id);
-    if (r) return <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />;
+    if (r) return <RecordClocks name={recordTitle(ctx.manifest, r)} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />;
   }
   return null;
 }
@@ -202,6 +204,7 @@ function Block({ block: b, ctx }: { block: PluginBlock; ctx: BlockCtx }): ReactN
           disabled={ctx.readOnly}
           style={{ flex: 1, paddingVertical: 14 }}
           textStyle={{ fontSize: 16 }}
+          accessibilityLabel={ctx.text(b.label)}
           onPress={() => (b.details === 'form' ? ctx.edit({ mode: 'new', collection: c, initial, title: ctx.text(b.label) }) : ctx.fire.add(c.key, initial))}
         />
       );
@@ -210,7 +213,7 @@ function Block({ block: b, ctx }: { block: PluginBlock; ctx: BlockCtx }): ReactN
       return (
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {add}
-          <Button kind="secondary" label="−" disabled={ctx.readOnly || !last} style={{ paddingHorizontal: 20 }} textStyle={{ fontSize: 18 }} onPress={() => last && ctx.fire.remove(last)} />
+          <Button kind="secondary" label="−" accessibilityLabel={`Remove the last one: ${ctx.text(b.label)}`} disabled={ctx.readOnly || !last} style={{ paddingHorizontal: 20 }} textStyle={{ fontSize: 18 }} onPress={() => last && ctx.fire.remove(last)} />
         </View>
       );
     }
@@ -222,6 +225,7 @@ function Block({ block: b, ctx }: { block: PluginBlock; ctx: BlockCtx }): ReactN
         <Button
           kind="secondary"
           label={`+ ${ctx.text(b.label)}`}
+          accessibilityLabel={ctx.text(b.label)}
           disabled={ctx.readOnly}
           onPress={() => ctx.edit({ mode: 'new', collection: c, initial: initialRecordData(c, resolveMap(ctx, b.prefill)), title: ctx.text(b.label) })}
         />
@@ -479,7 +483,7 @@ function MovingBar({ onDone }: { onDone: () => void }): React.JSX.Element {
   return (
     <View style={s.movingBar}>
       <Text style={s.movingHint}>Move it with ↑ ↓, or tap another to pick it</Text>
-      <Pressable style={s.done} onPress={onDone} hitSlop={6}>
+      <Pressable accessibilityRole="button" style={s.done} onPress={onDone} hitSlop={6} accessibilityLabel="Done moving">
         <Ionicons name="checkmark" size={12} color={colors.accent} />
         <Text style={s.doneText}>Done</Text>
       </Pressable>
@@ -488,22 +492,23 @@ function MovingBar({ onDone }: { onDone: () => void }): React.JSX.Element {
 }
 
 /** ↑ ↓ on the picked row of a manual order. */
-function UpDown({ up, down }: { up: (() => void) | undefined; down: (() => void) | undefined }): React.JSX.Element {
+function UpDown({ name, up, down }: { name: string; up: (() => void) | undefined; down: (() => void) | undefined }): React.JSX.Element {
   const arrow = (icon: 'chevron-up' | 'chevron-down', label: string, f: (() => void) | undefined) => (
-    <Pressable style={[s.move, !f && { opacity: 0.3 }]} onPress={f} disabled={!f} hitSlop={4} accessibilityLabel={label}>
+    <Pressable accessibilityRole="button" style={[s.move, !f && { opacity: 0.3 }]} onPress={f} disabled={!f} hitSlop={4} accessibilityLabel={label}>
       <Ionicons name={icon} size={15} color={colors.textSecondary} />
     </Pressable>
   );
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
-      {arrow('chevron-up', 'Move up', up)}
-      {arrow('chevron-down', 'Move down', down)}
+      {arrow('chevron-up', `Move ${name} up`, up)}
+      {arrow('chevron-down', `Move ${name} down`, down)}
     </View>
   );
 }
 
 function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'list' }>; ctx: BlockCtx }): React.JSX.Element | null {
   // `sort: manual`: long-press a row to move it, with ↑ ↓.
+  const largeText = useLargeText();
   const [moving, setMoving] = useState<string | null>(null);
   const c = ctx.collection(b.collection);
   if (!c) return null;
@@ -529,28 +534,32 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
                 ? () => ctx.openRecord!(b.opens!, r.id)
                 : undefined;
           return (
-            <View key={r.id} style={[s.listRow, i > 0 && s.listDivider, picked && s.picked]}>
+            <View key={r.id} style={[s.listRow, largeText && { flexWrap: 'wrap' }, i > 0 && s.listDivider, picked && s.picked]}>
               <Pressable
-                style={{ flex: 1 }}
+                accessibilityRole="button"
+                style={largeText ? { flexBasis: '100%' } : { flex: 1 }}
                 disabled={!onTitle && !canMove}
                 onPress={onTitle}
                 onLongPress={canMove ? () => setMoving(r.id) : undefined}
+                accessibilityLabel={[primary, secondary].filter(Boolean).join(', ')}
+                accessibilityActions={canMove ? [{ name: 'move', label: 'Move' }] : undefined}
+                onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'move') setMoving(r.id); }}
               >
-                <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={1}>
+                <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={largeText ? 4 : 1}>
                   {primary}
                   {b.opens && ctx.openRecord && !(typeof url === 'string' && url) ? <Text style={{ color: colors.textTertiary }}> ›</Text> : null}
                 </Text>
-                {secondary ? <Text style={s.listMeta} numberOfLines={1}>{secondary}</Text> : null}
+                {secondary ? <Text style={s.listMeta} numberOfLines={largeText ? 4 : 1}>{secondary}</Text> : null}
               </Pressable>
-              {isMoving ? null : <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
+              {isMoving ? null : <RecordClocks name={primary} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
               {picked ? (
-                <UpDown up={i > 0 ? () => moveTo(r, i - 1) : undefined} down={i < rows.length - 1 ? () => moveTo(r, i + 1) : undefined} />
+                <UpDown name={primary} up={i > 0 ? () => moveTo(r, i - 1) : undefined} down={i < rows.length - 1 ? () => moveTo(r, i + 1) : undefined} />
               ) : isMoving ? null : (
                 <>
                   {b.swipe && !ctx.readOnly ? (
-                    <Chip label={b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'} on={false} onPress={() => ctx.fire.update(r, { ...r.data, ...resolveMap(ctx, b.swipe!.set) })} />
+                    <Chip label={b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'} accessibilityLabel={`${b.swipe.label !== undefined ? ctx.text(b.swipe.label) : 'Done'}: ${primary}`} on={false} onPress={() => ctx.fire.update(r, { ...r.data, ...resolveMap(ctx, b.swipe!.set) })} />
                   ) : null}
-                  {!ctx.readOnly ? <EditButton onPress={() => ctx.edit({ mode: 'edit', collection: c, record: r })} /> : null}
+                  {!ctx.readOnly ? <EditButton label={`Edit ${primary}`} onPress={() => ctx.edit({ mode: 'edit', collection: c, record: r })} /> : null}
                 </>
               )}
             </View>
@@ -611,7 +620,7 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
               <Text style={{ fontSize: 12, color: colors.textTertiary }}>{cards.length}</Text>
               <View style={{ flex: 1 }} />
               {!ctx.readOnly && !isMoving ? (
-                <Pressable onPress={() => addTo(g.value)} hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={() => addTo(g.value)} hitSlop={8} accessibilityLabel={`Add to ${g.label}`}>
                   <Text style={{ fontSize: 13, color: colors.accent, fontWeight: '600' }}>+ Add</Text>
                 </Pressable>
               ) : null}
@@ -621,28 +630,43 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
               const subtitle = b.card.subtitle ? displayValue(ctx, c, b.card.subtitle, r) : '';
               const badge = b.card.badge ? displayValue(ctx, c, b.card.badge, r) : '';
               const picked = isMoving && moving === r.id;
+              const title = displayValue(ctx, c, b.card.title, r) || 'Untitled';
+              const tappable = !(ctx.readOnly && !(b.opens && ctx.openRecord));
+              const press = () => (isMoving ? setMoving(r.id) : tap(r));
               return (
                 <Pressable
                   key={r.id}
+                  // The card holds the move buttons, so for VoiceOver the title stands for it.
+                  accessible={false}
                   style={[ui.card, s.boardCard, picked && s.pickedCard]}
-                  onPress={() => (isMoving ? setMoving(r.id) : tap(r))}
+                  onPress={press}
                   onLongPress={canMove ? () => setMoving(r.id) : undefined}
                   disabled={ctx.readOnly && !(b.opens && ctx.openRecord)}
                 >
                   {typeof image === 'string' && /^https:\/\//.test(image) ? <Image source={{ uri: image }} style={s.cover} /> : null}
                   <View style={{ flex: 1 }}>
-                    <Text style={s.listTitle} numberOfLines={2}>{displayValue(ctx, c, b.card.title, r) || 'Untitled'}</Text>
+                    {/* No onPress on the text: touches, long-press included, stay the card's. */}
+                    <View
+                      accessible
+                      accessibilityRole={tappable ? 'button' : 'text'}
+                      accessibilityLabel={title}
+                      onAccessibilityTap={tappable ? press : undefined}
+                      accessibilityActions={canMove ? [{ name: 'move', label: 'Move' }] : undefined}
+                      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'move') setMoving(r.id); }}
+                    >
+                      <Text style={s.listTitle} numberOfLines={2}>{title}</Text>
+                    </View>
                     {subtitle ? <Text style={s.listMeta}>{subtitle}</Text> : null}
-                    {isMoving ? null : <RecordClocks collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
+                    {isMoving ? null : <RecordClocks name={title} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
                   </View>
                   {badge ? <Text style={{ fontSize: 12, color: colors.warning }}>{badge}</Text> : null}
                   {picked ? (
-                    <UpDown up={i > 0 ? () => move(r, g.value, i - 1) : undefined} down={i < cards.length - 1 ? () => move(r, g.value, i + 1) : undefined} />
+                    <UpDown name={title} up={i > 0 ? () => move(r, g.value, i - 1) : undefined} down={i < cards.length - 1 ? () => move(r, g.value, i + 1) : undefined} />
                   ) : null}
                   {!ctx.readOnly && (!isMoving || picked) ? (
                     <View style={{ flexDirection: 'row', gap: 4 }}>
-                      <MoveButton glyph="‹" to={groups[gi - 1]} onMove={to => move(r, to)} />
-                      <MoveButton glyph="›" to={groups[gi + 1]} onMove={to => move(r, to)} />
+                      <MoveButton name={title} glyph="‹" to={groups[gi - 1]} onMove={to => move(r, to)} />
+                      <MoveButton name={title} glyph="›" to={groups[gi + 1]} onMove={to => move(r, to)} />
                     </View>
                   ) : null}
                 </Pressable>
@@ -656,13 +680,14 @@ function BoardBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'bo
   );
 }
 
-function MoveButton({ glyph, to, onMove }: { glyph: string; to: { value: string; label: string } | undefined; onMove: (to: string) => void }): React.JSX.Element {
+function MoveButton({ name, glyph, to, onMove }: { name: string; glyph: string; to: { value: string; label: string } | undefined; onMove: (to: string) => void }): React.JSX.Element {
   return (
     <Pressable
+      accessibilityRole="button"
       disabled={!to}
       onPress={() => to && onMove(to.value)}
       hitSlop={4}
-      accessibilityLabel={to ? `Move to ${to.label}` : undefined}
+      accessibilityLabel={to ? `Move ${name} to ${to.label}` : undefined}
       style={[s.move, !to && { opacity: 0.25 }]}
     >
       <Text style={{ fontSize: 16, color: colors.textSecondary }}>{glyph}</Text>
@@ -680,9 +705,9 @@ function DayPicker({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'day
   return (
     <View style={ui.card}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <Button kind="ghost" label="‹" onPress={() => setDay(addDays(day, -1))} />
+        <Button kind="ghost" label="‹" accessibilityLabel="Previous day" onPress={() => setDay(addDays(day, -1))} />
         <Text style={{ fontSize: 15, fontWeight: '600', color: colors.text }}>{label}</Text>
-        <Button kind="ghost" label="›" disabled={day >= ctx.today} onPress={() => setDay(addDays(day, 1))} />
+        <Button kind="ghost" label="›" accessibilityLabel="Next day" disabled={day >= ctx.today} onPress={() => setDay(addDays(day, 1))} />
       </View>
       <View style={[s.wrapRow, { justifyContent: 'center' }]}>
         {fieldOptions(c.key, field, ctx.settings).map(o => (
@@ -696,10 +721,11 @@ function DayPicker({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'day
 // ─── Editing ─────────────────────────────────────────────────────────────────
 
 function EditSheet({ editing, ctx, onClose }: { editing: Editing | null; ctx: BlockCtx; onClose: () => void }): React.JSX.Element {
+  const reduceMotion = useReducedMotion();
   return (
-    <Modal visible={editing !== null} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={editing !== null} transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Pressable style={s.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         {editing ? <SheetBody editing={editing} ctx={ctx} onClose={onClose} /> : null}
       </KeyboardAvoidingView>
     </Modal>
@@ -751,9 +777,9 @@ function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
   );
 }
 
-function EditButton({ onPress }: { onPress: () => void }): React.JSX.Element {
+function EditButton({ label, onPress }: { label: string; onPress: () => void }): React.JSX.Element {
   return (
-    <Pressable onPress={onPress} hitSlop={8} accessibilityLabel="Edit" style={{ padding: 4 }}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={8} accessibilityLabel={label} style={{ padding: 4 }}>
       <Text style={{ fontSize: 15, color: colors.textTertiary }}>✎</Text>
     </Pressable>
   );

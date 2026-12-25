@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
@@ -31,6 +32,7 @@ function periodLabel(product: IapProduct): string {
 }
 
 export function Paywall({ visible, onClose }: { visible: boolean; onClose: () => void }): React.JSX.Element | null {
+  const reduceMotion = useReducedMotion();
   const auth = useAuth();
   const [products, setProducts] = useState<IapProduct[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -121,21 +123,24 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
   if (!visible) return null;
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
             <Text style={styles.title}>Pomodoso Pro</Text>
-            <Pressable onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.textTertiary} />
             </Pressable>
           </View>
 
+          {/* One scroll for everything under the title, so large text never
+              pushes Restore or the legal links off the sheet. */}
+          <ScrollView bounces={false}>
           <Text style={styles.benefits}>
             Sync across devices · Unlimited workspaces · Web dashboard · Full history
           </Text>
 
-          <ScrollView style={styles.list} contentContainerStyle={{ gap: 10 }}>
+          <View style={[styles.list, { gap: 10 }]}>
             {products === null ? (
               <ActivityIndicator color={colors.accent} style={{ marginVertical: 24 }} />
             ) : products.length === 0 ? (
@@ -150,10 +155,12 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
             ) : (
               products.map(product => (
                 <Pressable
+                  accessibilityRole="button"
                   key={product.id}
                   style={[styles.plan, busy === product.id && styles.planBusy]}
                   onPress={() => void handleBuy(product)}
                   disabled={busy !== null}
+                  accessibilityLabel={`${product.title}, ${product.price} ${periodLabel(product)}`}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.planTitle}>{product.title}</Text>
@@ -167,13 +174,13 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
                 </Pressable>
               ))
             )}
-          </ScrollView>
+          </View>
 
           {/* Required by App Store review, not optional: an app that sells
               anything without a restore path is rejected. It also covers the
               real cases — a reinstall, a new device, or a purchase whose
               delivery never landed. */}
-          <Pressable style={styles.restore} onPress={() => void handleRestore()} disabled={busy !== null}>
+          <Pressable accessibilityRole="button" style={styles.restore} onPress={() => void handleRestore()} disabled={busy !== null}>
             <Text style={styles.restoreText}>
               {busy === 'restore' ? 'Restoring…' : 'Restore purchases'}
             </Text>
@@ -189,14 +196,15 @@ export function Paywall({ visible, onClose }: { visible: boolean; onClose: () =>
               website. Title, length and price are already above; these were the
               missing half, and their absence is a documented rejection reason. */}
           <View style={styles.legalLinks}>
-            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/terms')} hitSlop={8}>
+            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/terms')} hitSlop={8} accessibilityRole="link">
               <Text style={styles.legalLink}>Terms of Use</Text>
             </Pressable>
             <Text style={styles.legalSeparator}>·</Text>
-            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/privacy')} hitSlop={8}>
+            <Pressable onPress={() => void Linking.openURL('https://pomodoso.com/privacy')} hitSlop={8} accessibilityRole="link">
               <Text style={styles.legalLink}>Privacy Policy</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>

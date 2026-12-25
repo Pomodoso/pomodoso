@@ -12,7 +12,7 @@ import {
   sameSchedule,
 } from '@pomodoso/types';
 
-import { DAY_LABELS } from '@/constants/habitDays';
+import { DAY_LABELS, DAY_NAMES } from '@/constants/habitDays';
 import { HABIT_ICON_OPTIONS } from '@/constants/habitIcons';
 import { colors } from '@/constants/theme';
 import type { HabitInput, HabitWithProgress } from '@/hooks/useHabits';
@@ -173,13 +173,14 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
           <ScrollView showsVerticalScrollIndicator={false}>
             <Text style={styles.prompt}>{initialHabit ? 'Edit habit' : 'New habit'}</Text>
 
             <TextInput
               style={styles.input}
+              accessibilityLabel="Habit name"
               placeholder="Habit name"
               placeholderTextColor={colors.textTertiary}
               value={name}
@@ -190,7 +191,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
             <Text style={styles.label}>Icon</Text>
             <View style={styles.iconRow}>
               {HABIT_ICON_OPTIONS.map(opt => (
-                <Pressable key={opt} style={[styles.iconBtn, icon === opt && styles.iconBtnActive]} onPress={() => setIcon(opt)}>
+                <Pressable accessibilityRole="button" key={opt} style={[styles.iconBtn, icon === opt && styles.iconBtnActive]} onPress={() => setIcon(opt)} accessibilityLabel={`Icon: ${opt.replace(/-outline$/, '').replace(/-/g, ' ')}`} accessibilityState={{ selected: icon === opt }}>
                   <Ionicons
                     name={opt as ComponentProps<typeof Ionicons>['name']}
                     size={18}
@@ -202,23 +203,23 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
 
             <Text style={styles.label}>Type</Text>
             <View style={styles.kindRow}>
-              <Pressable style={[styles.kindBtn, kind === 'boolean' && styles.kindBtnActive]} onPress={() => setKind('boolean')}>
+              <Pressable accessibilityRole="button" style={[styles.kindBtn, kind === 'boolean' && styles.kindBtnActive]} onPress={() => setKind('boolean')} accessibilityLabel="Checkbox" accessibilityState={{ selected: kind === 'boolean' }}>
                 <Text style={[styles.kindBtnText, kind === 'boolean' && styles.kindBtnTextActive]}>Checkbox</Text>
               </Pressable>
-              <Pressable style={[styles.kindBtn, kind === 'counter' && styles.kindBtnActive]} onPress={() => setKind('counter')}>
+              <Pressable accessibilityRole="button" style={[styles.kindBtn, kind === 'counter' && styles.kindBtnActive]} onPress={() => setKind('counter')} accessibilityLabel="Counter" accessibilityState={{ selected: kind === 'counter' }}>
                 <Text style={[styles.kindBtnText, kind === 'counter' && styles.kindBtnTextActive]}>Counter</Text>
               </Pressable>
             </View>
 
             {kind === 'counter' && (
               <View style={styles.kindRow}>
-                <Pressable style={[styles.kindBtn, !timeUnit && styles.kindBtnActive]} onPress={() => { setTimeUnit(false); setTimer(false); }}>
+                <Pressable accessibilityRole="button" style={[styles.kindBtn, !timeUnit && styles.kindBtnActive]} onPress={() => { setTimeUnit(false); setTimer(false); }} accessibilityLabel="Number" accessibilityState={{ selected: !timeUnit }}>
                   <Text style={[styles.kindBtnText, !timeUnit && styles.kindBtnTextActive]}>Number</Text>
                 </Pressable>
-                <Pressable style={[styles.kindBtn, timeUnit && !timer && styles.kindBtnActive]} onPress={() => { setTimeUnit(true); setTimer(false); }}>
+                <Pressable accessibilityRole="button" style={[styles.kindBtn, timeUnit && !timer && styles.kindBtnActive]} onPress={() => { setTimeUnit(true); setTimer(false); }} accessibilityLabel="Time" accessibilityState={{ selected: timeUnit && !timer }}>
                   <Text style={[styles.kindBtnText, timeUnit && !timer && styles.kindBtnTextActive]}>Time</Text>
                 </Pressable>
-                <Pressable style={[styles.kindBtn, timer && styles.kindBtnActive]} onPress={() => { setTimeUnit(true); setTimer(true); }}>
+                <Pressable accessibilityRole="button" style={[styles.kindBtn, timer && styles.kindBtnActive]} onPress={() => { setTimeUnit(true); setTimer(true); }} accessibilityLabel="Timer" accessibilityState={{ selected: timer }}>
                   <Text style={[styles.kindBtnText, timer && styles.kindBtnTextActive]}>Timer ▶</Text>
                 </Pressable>
               </View>
@@ -235,6 +236,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                   <Text style={styles.fieldHint}>Daily goal (mm:ss)</Text>
                   <TextInput
                     style={styles.input}
+                    accessibilityLabel="Daily goal, minutes and seconds"
                     placeholder="15:00"
                     placeholderTextColor={colors.textTertiary}
                     value={timeGoal}
@@ -246,6 +248,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                   <Text style={styles.fieldHint}>+/− step (mm:ss)</Text>
                   <TextInput
                     style={styles.input}
+                    accessibilityLabel="Step, minutes and seconds"
                     placeholder="1:00"
                     placeholderTextColor={colors.textTertiary}
                     value={timeStep}
@@ -260,6 +263,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
               <View style={styles.counterRow}>
                 <TextInput
                   style={[styles.input, styles.counterInput]}
+                  accessibilityLabel="Daily goal"
                   placeholder="Goal (required)"
                   placeholderTextColor={colors.textTertiary}
                   value={goal}
@@ -268,6 +272,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                 />
                 <TextInput
                   style={[styles.input, styles.counterInput]}
+                  accessibilityLabel="Amount per step"
                   placeholder="Amount/step"
                   placeholderTextColor={colors.textTertiary}
                   value={unitAmount}
@@ -276,6 +281,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                 />
                 <TextInput
                   style={[styles.input, styles.counterInput]}
+                  accessibilityLabel="Unit"
                   placeholder="Unit (ml)"
                   placeholderTextColor={colors.textTertiary}
                   value={unit}
@@ -287,7 +293,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
             <View style={styles.daysHeader}>
               <Text style={styles.label}>Days</Text>
               {days.length < 7 && (
-                <Pressable onPress={() => setDays(ALL_DAYS)}>
+                <Pressable accessibilityRole="button" onPress={() => setDays(ALL_DAYS)}>
                   <Text style={styles.resetText}>Reset to every day</Text>
                 </Pressable>
               )}
@@ -296,8 +302,8 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
               {DAY_LABELS.map((label, i) => {
                 const active = days.includes(i);
                 return (
-                  <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleDay(i)}>
-                    <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]}>{label}</Text>
+                  <Pressable key={i} style={[styles.dayBtn, active && styles.dayBtnActive]} onPress={() => toggleDay(i)} accessibilityRole="checkbox" accessibilityLabel={DAY_NAMES[i]} accessibilityState={{ checked: active }}>
+                    <Text style={[styles.dayBtnText, active && styles.dayBtnTextActive]} maxFontSizeMultiplier={1.4}>{label}</Text>
                   </Pressable>
                 );
               })}
@@ -306,12 +312,13 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
 
             <View style={styles.daysHeader}>
               <Text style={[styles.label, { marginTop: 18 }]}>End date (optional)</Text>
-              <Pressable onPress={() => setEndDate(trimmedEnd ? '' : today)}>
+              <Pressable accessibilityRole="button" onPress={() => setEndDate(trimmedEnd ? '' : today)}>
                 <Text style={[styles.resetText, { marginTop: 18 }]}>{trimmedEnd ? 'Clear' : 'End today'}</Text>
               </Pressable>
             </View>
             <TextInput
               style={[styles.input, !endDateValid && styles.inputError]}
+              accessibilityLabel="End date"
               placeholder="YYYY-MM-DD"
               placeholderTextColor={colors.textTertiary}
               value={endDate}
@@ -332,13 +339,14 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
 
             <View style={styles.challengeHeader}>
               <Text style={styles.label}>21-day challenge</Text>
-              <Switch value={isChallenge} onValueChange={setIsChallenge} trackColor={{ true: colors.accent }} />
+              <Switch accessibilityLabel="21-day challenge" value={isChallenge} onValueChange={setIsChallenge} trackColor={{ true: colors.accent }} />
             </View>
             {isChallenge && (
               <>
                 <View style={[styles.counterRow, { alignItems: 'center' }]}>
                   <TextInput
                     style={[styles.input, styles.counterInput, { flex: 0, width: 70, marginBottom: 0 }]}
+                    accessibilityLabel="Challenge length in days"
                     value={challengeLengthDays}
                     onChangeText={setChallengeLengthDays}
                     keyboardType="number-pad"
@@ -362,6 +370,7 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
             )}
 
             <Pressable
+              accessibilityRole="button"
               style={[styles.saveBtn, !canSave && styles.saveBtnDisabled]}
               onPress={handleSave}
               disabled={!canSave}
@@ -370,18 +379,18 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
             </Pressable>
 
             {initialHabit && onArchive && (
-              <Pressable style={styles.archiveBtn} onPress={() => onArchive(!initialHabit.archived)}>
+              <Pressable accessibilityRole="button" style={styles.archiveBtn} onPress={() => onArchive(!initialHabit.archived)}>
                 <Text style={styles.archiveBtnText}>{initialHabit.archived ? 'Unarchive habit' : 'Archive habit'}</Text>
               </Pressable>
             )}
 
             {initialHabit && (
-              <Pressable style={styles.deleteBtn} onPress={handleDelete}>
+              <Pressable accessibilityRole="button" style={styles.deleteBtn} onPress={handleDelete}>
                 <Text style={styles.deleteBtnText}>{confirmingDelete ? 'Tap again to delete' : 'Delete habit'}</Text>
               </Pressable>
             )}
 
-            <Pressable style={styles.cancel} onPress={onCancel}>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={onCancel}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
           </ScrollView>

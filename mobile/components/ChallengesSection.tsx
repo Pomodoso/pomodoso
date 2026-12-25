@@ -44,7 +44,8 @@ function missedDaysLabel(dates: string[]): string {
   return `${dates.length} days`;
 }
 
-function CardAction({ label, hint, tone, compact, onPress }: {
+function CardAction({ habitName, label, hint, tone, compact, onPress }: {
+  habitName: string;
   label: string;
   hint?: string;
   tone: 'primary' | 'quiet';
@@ -55,6 +56,7 @@ function CardAction({ label, hint, tone, compact, onPress }: {
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
       style={[styles.action, compact && styles.actionCompact, tone === 'primary' && styles.actionPrimary]}
       // A single-line compact button draws about 34pt tall, under the 44pt a
       // thumb needs. The card can't afford the height, so the touchable area
@@ -62,6 +64,7 @@ function CardAction({ label, hint, tone, compact, onPress }: {
       // these sit side by side, and horizontal slop would have them overlap.
       hitSlop={compact ? { top: 6, bottom: 6 } : undefined}
       onPress={onPress}
+      accessibilityLabel={[`${label}: ${habitName}`, hint].filter(Boolean).join(', ')}
     >
       <Text style={[styles.actionText, tone === 'primary' && styles.actionTextPrimary]}>{label}</Text>
       {hint && (
@@ -105,9 +108,12 @@ export function ChallengesSection({ habits, actions, compact = false, showInToda
         </Text>
         {onToggleShowInToday && (
           <Pressable
+            accessibilityRole="button"
             style={[styles.pinButton, showInToday && styles.pinButtonActive]}
             onPress={onToggleShowInToday}
             hitSlop={6}
+            accessibilityLabel="Show challenges in Today"
+            accessibilityState={{ selected: showInToday }}
           >
             <Ionicons name="pin" size={11} color={showInToday ? colors.accent : colors.textTertiary} />
             <Text style={[styles.pinButtonText, showInToday && styles.pinButtonTextActive]}>
@@ -161,8 +167,8 @@ export function ChallengesSection({ habits, actions, compact = false, showInToda
 
             {complete && actions && (
               <View style={[styles.actionRow, compact && styles.actionRowCompact]}>
-                <CardAction tone="primary" label="Go again" compact={compact} onPress={() => actions.onStartOver(habit.id)} />
-                <CardAction
+                <CardAction habitName={habit.name} tone="primary" label="Go again" compact={compact} onPress={() => actions.onStartOver(habit.id)} />
+                <CardAction habitName={habit.name}
                   tone="quiet"
                   label="Keep as habit"
                   compact={compact}
@@ -180,7 +186,7 @@ export function ChallengesSection({ habits, actions, compact = false, showInToda
               <>
                 <View style={[styles.actionRow, compact && styles.actionRowCompact]}>
                   {canKeepGoing ? (
-                    <CardAction
+                    <CardAction habitName={habit.name}
                       tone="primary"
                       label="Keep going"
                       compact={compact}
@@ -194,7 +200,7 @@ export function ChallengesSection({ habits, actions, compact = false, showInToda
                   ) : (
                     <Text style={styles.noSkips}>No skips left — this run has to start over.</Text>
                   )}
-                  <CardAction
+                  <CardAction habitName={habit.name}
                     tone={canKeepGoing ? 'quiet' : 'primary'}
                     label="Start over"
                     compact={compact}
@@ -273,7 +279,7 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', backgroundColor: colors.accent },
   progressFillComplete: { backgroundColor: colors.success },
   meta: { fontSize: 11, fontWeight: '600', color: colors.textTertiary, marginTop: 6 },
-  actionRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  actionRow: { flexWrap: 'wrap', flexDirection: 'row', gap: 6, marginTop: 10 },
   actionRowCompact: { marginTop: 8 },
   action: {
     flex: 1, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8,
@@ -286,7 +292,7 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
   actionTextPrimary: { color: '#fff' },
   actionHint: { fontSize: 9, color: colors.textTertiary, marginTop: 1, textAlign: 'center' },
-  actionHintPrimary: { color: '#fff', opacity: 0.85 },
+  actionHintPrimary: { color: '#fff' },
   noSkips: { flex: 1, fontSize: 10, color: colors.textTertiary, alignSelf: 'center', lineHeight: 14 },
   costLine: { fontSize: 10, color: colors.textTertiary, marginTop: 4, lineHeight: 14 },
 });

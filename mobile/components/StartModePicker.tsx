@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 import type { TimerMode } from '@/hooks/useTimer';
@@ -18,34 +18,36 @@ interface StartModePickerProps {
 export function StartModePicker({ visible, taskTitle, onPick, onCancel }: StartModePickerProps) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
-          {taskTitle && (
-            <Text style={styles.title} numberOfLines={2}>
-              {taskTitle}
-            </Text>
-          )}
-          <Text style={styles.prompt}>Start with...</Text>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={e => e.stopPropagation()}>
+          <ScrollView bounces={false}>
+            {taskTitle && (
+              <Text style={styles.title} numberOfLines={2}>
+                {taskTitle}
+              </Text>
+            )}
+            <Text style={styles.prompt}>Start with...</Text>
 
-          <Pressable style={styles.option} onPress={() => onPick('pomodoro')}>
-            <Text style={styles.optionEmoji}>🍅</Text>
-            <View style={styles.optionText}>
-              <Text style={styles.optionTitle}>Pomodoro</Text>
-              <Text style={styles.optionDesc}>25 min focus session</Text>
-            </View>
-          </Pressable>
+            <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('pomodoro')} accessibilityLabel="Pomodoro, 25 minute focus session">
+              <Text style={styles.optionEmoji} maxFontSizeMultiplier={1.2}>🍅</Text>
+              <View style={styles.optionText}>
+                <Text style={styles.optionTitle} numberOfLines={1} adjustsFontSizeToFit>Pomodoro</Text>
+                <Text style={styles.optionDesc}>25 min focus session</Text>
+              </View>
+            </Pressable>
 
-          <Pressable style={styles.option} onPress={() => onPick('stopwatch')}>
-            <Text style={styles.optionEmoji}>⏱</Text>
-            <View style={styles.optionText}>
-              <Text style={styles.optionTitle}>Stopwatch</Text>
-              <Text style={styles.optionDesc}>Open-ended, counts up</Text>
-            </View>
-          </Pressable>
+            <Pressable accessibilityRole="button" style={styles.option} onPress={() => onPick('stopwatch')} accessibilityLabel="Stopwatch, open-ended, counts up">
+              <Text style={styles.optionEmoji} maxFontSizeMultiplier={1.2}>⏱</Text>
+              <View style={styles.optionText}>
+                <Text style={styles.optionTitle} numberOfLines={1} adjustsFontSizeToFit>Stopwatch</Text>
+                <Text style={styles.optionDesc}>Open-ended, counts up</Text>
+              </View>
+            </Pressable>
 
-          <Pressable style={styles.cancel} onPress={onCancel}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </Pressable>
+            <Pressable accessibilityRole="button" style={styles.cancel} onPress={onCancel}>
+              <Text style={styles.cancelText}>Cancel</Text>
+            </Pressable>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -58,6 +60,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
+    maxHeight: '90%',
     padding: 20,
     paddingBottom: 36,
   },

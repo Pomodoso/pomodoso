@@ -144,7 +144,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={8} accessibilityLabel="Back">
           <Text style={styles.back}>‹ Back</Text>
         </Pressable>
       </View>
@@ -170,9 +170,11 @@ export default function LoginScreen() {
         )}
 
         <Pressable
+          accessibilityRole="button"
           style={[styles.googleBtn, googleLoading && styles.disabled]}
           onPress={() => void handleGoogleSignIn()}
           disabled={googleLoading}
+          accessibilityLabel="Continue with Google"
         >
           {googleLoading ? (
             <ActivityIndicator color={colors.text} size="small" />
@@ -192,6 +194,7 @@ export default function LoginScreen() {
 
         <TextInput
           style={styles.input}
+          accessibilityLabel="Email"
           placeholder="Email"
           placeholderTextColor={colors.textTertiary}
           value={email}
@@ -202,6 +205,7 @@ export default function LoginScreen() {
         />
         <TextInput
           style={styles.input}
+          accessibilityLabel="Password"
           placeholder="Password"
           placeholderTextColor={colors.textTertiary}
           value={password}
@@ -211,7 +215,7 @@ export default function LoginScreen() {
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <Pressable style={[styles.submitBtn, loading && styles.disabled]} onPress={() => void handleSubmit()} disabled={loading}>
+        <Pressable accessibilityRole="button" style={[styles.submitBtn, loading && styles.disabled]} onPress={() => void handleSubmit()} disabled={loading} accessibilityLabel={mode === 'signin' ? 'Sign in' : 'Create account'}>
           {loading ? (
             <ActivityIndicator color={colors.surface} size="small" />
           ) : (
@@ -221,6 +225,7 @@ export default function LoginScreen() {
 
         {mode === 'signin' && (
           <Pressable
+            accessibilityRole="button"
             onPress={() => void handleForgotPassword()}
             disabled={resetState === 'sending'}
             style={styles.linkRow}
@@ -236,7 +241,7 @@ export default function LoginScreen() {
         )}
 
         {mode === 'signin' && (
-          <Pressable onPress={() => void handleMagicLink()} disabled={magicState === 'sending'} style={styles.linkRow}>
+          <Pressable accessibilityRole="button" onPress={() => void handleMagicLink()} disabled={magicState === 'sending'} style={styles.linkRow}>
             <Text style={styles.link}>
               {magicState === 'sent'
                 ? '✉️ Magic link sent — check your email'
@@ -251,7 +256,7 @@ export default function LoginScreen() {
           <Text style={styles.switchModeText}>
             {mode === 'signin' ? "New to Pomodoso? " : 'Already have an account? '}
           </Text>
-          <Pressable onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
+          <Pressable accessibilityRole="button" onPress={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
             <Text style={styles.switchModeLink}>{mode === 'signin' ? 'Create an account' : 'Sign in'}</Text>
           </Pressable>
         </View>

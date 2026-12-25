@@ -3,6 +3,9 @@
 // form always saves a length-7 selection back down to []).
 export const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
+/** Same order, spelled out: what a screen reader says for those letters. */
+export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
 // JS Date#getDay() is 0=Sun..6=Sat — shift to the 0=Mon..6=Sun convention
 // habit.days uses everywhere else.
 export function toMondayFirstDow(date: Date): number {

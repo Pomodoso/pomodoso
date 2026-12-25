@@ -78,7 +78,7 @@ export function RemoteTimerBanner(): React.JSX.Element | null {
     <View style={styles.banner}>
       <Ionicons name="phone-portrait-outline" size={14} color={colors.info} />
       <Text style={styles.label}>Running on another device</Text>
-      <Text style={styles.clock}>{clock}</Text>
+      <Text style={styles.clock} accessibilityLabel={`${parseInt(clock, 10)} minutes ${isPomodoro ? 'remaining' : 'elapsed'}`}>{clock}</Text>
     </View>
   );
 }

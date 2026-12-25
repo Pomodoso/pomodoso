@@ -27,10 +27,10 @@ export function BreakBanner({ variant, taskTitle, breakLabel, onPrimary, onSecon
         </Text>
       )}
       <View style={styles.actions}>
-        <Pressable style={styles.primaryBtn} onPress={onPrimary}>
+        <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={onPrimary}>
           <Text style={styles.primaryBtnText}>{isOffer ? `Start ${breakLabel}` : 'Start next pomodoro'}</Text>
         </Pressable>
-        <Pressable style={styles.secondaryBtn} onPress={onSecondary}>
+        <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={onSecondary}>
           <Text style={styles.secondaryBtnText}>{isOffer ? 'Skip' : 'Dismiss'}</Text>
         </Pressable>
       </View>
@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
   emoji: { fontSize: 32, marginBottom: 8 },
   title: { fontSize: 18, fontWeight: '700', color: colors.text, marginBottom: 4 },
   subtitle: { fontSize: 13, color: colors.textSecondary, marginBottom: 16 },
-  actions: { flexDirection: 'row', gap: 8, width: '100%' },
+  actions: { flexWrap: 'wrap', flexDirection: 'row', gap: 8, width: '100%' },
   primaryBtn: {
     flex: 1,
     alignItems: 'center',

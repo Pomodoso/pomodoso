@@ -100,6 +100,7 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
         <View style={{ gap: 5 }}>
           <Text style={ui.label}>When</Text>
           <TextInput
+            accessibilityLabel="When"
             style={[ui.input, whenBad && styles.bad]}
             value={when}
             editable={!disabled}
@@ -130,7 +131,7 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
       ))}
       <View style={styles.actions}>
         {onDelete ? (
-          <Button kind="ghost" label="Delete" onPress={onDelete} disabled={disabled} style={{ marginRight: 'auto' }} textStyle={{ color: colors.accent }} />
+          <Button kind="ghost" label="Delete" accessibilityLabel="Delete entry" onPress={onDelete} disabled={disabled} style={{ marginRight: 'auto' }} textStyle={{ color: colors.accent }} />
         ) : null}
         {onCancel ? <Button kind="ghost" label="Cancel" onPress={onCancel} /> : null}
         <Button kind="primary" label={submitLabel} onPress={submit} disabled={blocked} />
@@ -192,6 +193,7 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
 }): React.JSX.Element {
   const str = typeof value === 'string' ? value : '';
   const num = typeof value === 'number' ? value : undefined;
+  const name = fieldLabel(f);
 
   switch (f.type) {
     case 'text':
@@ -199,6 +201,7 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
     case 'image_url':
       return (
         <TextInput
+          accessibilityLabel={name}
           style={ui.input}
           value={str}
           maxLength={TEXT_MAX}
@@ -211,31 +214,31 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
         />
       );
     case 'longtext':
-      return <TextInput style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} value={str} maxLength={LONGTEXT_MAX} editable={!disabled} multiline onChangeText={onChange} />;
+      return <TextInput accessibilityLabel={name} style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} value={str} maxLength={LONGTEXT_MAX} editable={!disabled} multiline onChangeText={onChange} />;
     case 'date':
-      return <TextInput style={ui.input} value={str} editable={!disabled} placeholder="YYYY-MM-DD" placeholderTextColor={colors.textTertiary} autoCapitalize="none" onChangeText={onChange} />;
+      return <TextInput accessibilityLabel={name} style={ui.input} value={str} editable={!disabled} placeholder="YYYY-MM-DD" placeholderTextColor={colors.textTertiary} autoCapitalize="none" onChangeText={onChange} />;
     case 'number':
     case 'duration':
-      return <NumberInput value={num} unit={f.unit ?? (f.type === 'duration' ? 'min' : undefined)} disabled={disabled} onChange={onChange} />;
+      return <NumberInput label={name} value={num} unit={f.unit ?? (f.type === 'duration' ? 'min' : undefined)} disabled={disabled} onChange={onChange} />;
     case 'boolean':
-      return <Switch value={value === true} disabled={disabled} onValueChange={onChange} trackColor={{ true: colors.accent, false: colors.border }} />;
+      return <Switch accessibilityLabel={name} value={value === true} disabled={disabled} onValueChange={onChange} trackColor={{ true: colors.accent, false: colors.border }} />;
     case 'scale':
     case 'rating': {
       const min = f.min ?? 1;
       const max = f.max ?? 5;
       if (max - min + 1 > 10 || !Number.isInteger(min) || !Number.isInteger(max)) {
-        return <NumberInput value={num} disabled={disabled} onChange={onChange} />;
+        return <NumberInput label={name} value={num} disabled={disabled} onChange={onChange} />;
       }
       const steps = Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i);
       return (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {steps.map(n =>
             f.type === 'rating' ? (
-              <Pressable key={n} disabled={disabled} hitSlop={4} onPress={() => onChange(num === n && f.optional ? undefined : n)}>
+              <Pressable accessibilityRole="button" key={n} disabled={disabled} hitSlop={4} accessibilityLabel={`${name}: ${n} of ${max} stars`} accessibilityState={{ selected: num === n }} onPress={() => onChange(num === n && f.optional ? undefined : n)}>
                 <Text style={{ fontSize: 26, color: num !== undefined && n <= num ? colors.warning : colors.borderStrong }}>★</Text>
               </Pressable>
             ) : (
-              <Chip key={n} label={String(n)} on={num === n} disabled={disabled} onPress={() => onChange(num === n && f.optional ? undefined : n)} />
+              <Chip key={n} label={String(n)} accessibilityLabel={`${name}: ${n}`} on={num === n} disabled={disabled} onPress={() => onChange(num === n && f.optional ? undefined : n)} />
             ),
           )}
         </View>
@@ -253,6 +256,7 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
               <Chip
                 key={o.value}
                 label={o.label}
+                accessibilityLabel={`${name}: ${o.label}`}
                 color={o.color}
                 on={on}
                 disabled={disabled}
@@ -267,11 +271,12 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
       );
     }
     case 'tags':
-      return <TagsInput value={Array.isArray(value) ? (value as string[]) : []} disabled={disabled} onChange={onChange} />;
+      return <TagsInput label={name} value={Array.isArray(value) ? (value as string[]) : []} disabled={disabled} onChange={onChange} />;
     case 'ref':
     case 'task':
       return (
         <PickOne
+          label={name}
           value={str}
           choices={choices ?? []}
           optional={f.optional === true}
@@ -284,11 +289,12 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
   }
 }
 
-function NumberInput({ value, unit, disabled, onChange }: { value: number | undefined; unit?: string | undefined; disabled?: boolean | undefined; onChange: (v: unknown) => void }): React.JSX.Element {
+function NumberInput({ label, value, unit, disabled, onChange }: { label: string; value: number | undefined; unit?: string | undefined; disabled?: boolean | undefined; onChange: (v: unknown) => void }): React.JSX.Element {
   const [draft, setDraft] = useState(value === undefined ? '' : String(value));
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <TextInput
+        accessibilityLabel={unit ? `${label}, in ${unit}` : label}
         style={[ui.input, { flex: 1 }]}
         value={draft}
         editable={!disabled}
@@ -305,7 +311,8 @@ function NumberInput({ value, unit, disabled, onChange }: { value: number | unde
 }
 
 /** A pick from a list (a task among dozens): type to filter, tap a match. */
-function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: {
+function PickOne({ label, value, choices, optional, disabled, gone, empty, onChange }: {
+  label: string;
   value: string;
   choices: FieldChoice[];
   optional: boolean;
@@ -321,7 +328,7 @@ function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: 
   if (choices.length === 0 && !value) return <Text style={styles.muted}>{empty}</Text>;
   if (!open) {
     return (
-      <Pressable style={ui.input} disabled={disabled} onPress={() => setOpen(true)}>
+      <Pressable accessibilityRole="button" style={ui.input} disabled={disabled} onPress={() => setOpen(true)} accessibilityLabel={`${label}: ${picked?.label ?? (value ? gone : optional ? 'None' : 'Pick one')}`}>
         <Text style={{ fontSize: 15, color: picked ? colors.text : colors.textTertiary }}>{picked?.label ?? (value ? gone : optional ? 'None' : 'Pick one')}</Text>
       </Pressable>
     );
@@ -333,19 +340,19 @@ function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: 
   };
   return (
     <View style={styles.pickBox}>
-      <TextInput style={ui.input} value={q} autoFocus placeholder="Search…" placeholderTextColor={colors.textTertiary} onChangeText={setQ} />
+      <TextInput accessibilityLabel={`Search ${label}`} style={ui.input} value={q} autoFocus placeholder="Search…" placeholderTextColor={colors.textTertiary} onChangeText={setQ} />
       {picked?.displayOnly ? (
-        <Pressable style={styles.option} onPress={() => { setQ(''); setOpen(false); }}>
+        <Pressable accessibilityRole="button" style={styles.option} onPress={() => { setQ(''); setOpen(false); }}>
           <Text style={styles.muted}>Keep current</Text>
         </Pressable>
       ) : null}
       {optional && value ? (
-        <Pressable style={styles.option} onPress={() => pick(undefined)}>
+        <Pressable accessibilityRole="button" style={styles.option} onPress={() => pick(undefined)}>
           <Text style={styles.muted}>None</Text>
         </Pressable>
       ) : null}
       {matches.map(c => (
-        <Pressable key={c.value} style={[styles.option, c.value === value && { backgroundColor: colors.accentSoft }]} onPress={() => pick(c.value)}>
+        <Pressable accessibilityRole="button" key={c.value} style={[styles.option, c.value === value && { backgroundColor: colors.accentSoft }]} accessibilityState={{ selected: c.value === value }} onPress={() => pick(c.value)}>
           <Text style={{ fontSize: 14, color: colors.text }} numberOfLines={1}>{c.label}</Text>
         </Pressable>
       ))}
@@ -355,10 +362,11 @@ function PickOne({ value, choices, optional, disabled, gone, empty, onChange }: 
 }
 
 /** Tags as one comma-separated text box; every keystroke reports the parsed list. */
-function TagsInput({ value, disabled, onChange }: { value: string[]; disabled?: boolean | undefined; onChange: (v: string[]) => void }): React.JSX.Element {
+function TagsInput({ label, value, disabled, onChange }: { label: string; value: string[]; disabled?: boolean | undefined; onChange: (v: string[]) => void }): React.JSX.Element {
   const [text, setText] = useState(value.join(', '));
   return (
     <TextInput
+      accessibilityLabel={label}
       style={ui.input}
       value={text}
       editable={!disabled}
