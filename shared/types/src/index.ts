@@ -21,3 +21,4 @@ export * from './types/task-schedule';
 export * from './types/task-status';
 export * from './types/task-ticket-id';
 export * from './types/text-format';
+export * from './types/today-velocity';

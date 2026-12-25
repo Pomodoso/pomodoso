@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@pomodoso/types';
+import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
 
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
@@ -24,6 +24,7 @@ import { ReorderableSection } from '@/components/ReorderableSection';
 import { TaskRow } from '@/components/TaskRow';
 import { ThisWeekSection } from '@/components/ThisWeekSection';
 import { TimerRing } from '@/components/TimerRing';
+import { TodayVelocity } from '@/components/TodayVelocity';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
 import { useHabits } from '@/hooks/useHabits';
@@ -149,13 +150,13 @@ export default function HomeScreen() {
   const priorities = tasks.filter(t => t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)));
   const todayTasks = tasks.filter(t => t.isToday && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today)));
 
-  // Matches extension's TodayFooter (HomeState.tsx) — "X/Y tasks · N pomos ·
-  // Zm tracked", scoped to priorities + today's tasks specifically
-  // (excluding backlog), same as todayPriorities/todayTasks there.
-  const todayAll = [...priorities, ...todayTasks];
-  const tasksDone = todayAll.filter(t => t.status === 'done').length + occurrences.filter(o => o.resolved === 'done').length;
-  const tasksTotal = todayAll.length + occurrences.length;
-  const footerText = `${tasksDone}/${tasksTotal} tasks · ${display.pomosToday} pomo${display.pomosToday === 1 ? '' : 's'} · ${formatMinutes(trackedMinutesToday)} tracked`;
+  const velocity = todayVelocity(
+    [...priorities, ...todayTasks],
+    occurrences.map(o => ({ id: o.task.id, occurrence: o.occurrence, resolved: o.resolved })),
+  );
+  // Matches extension's TodayFooter (HomeState.tsx). Task counts are in the
+  // velocity block above.
+  const footerText = `${display.pomosToday} pomo${display.pomosToday === 1 ? '' : 's'} · ${formatMinutes(trackedMinutesToday)} tracked`;
 
   const isStopwatch = display.mode === 'stopwatch';
   const isBreak = display.kind === 'short_break' || display.kind === 'long_break';
@@ -344,6 +345,8 @@ export default function HomeScreen() {
             </>
           )}
         </View>
+
+        {velocity && <TodayVelocity velocity={velocity} />}
 
         {occurrences.length > 0 && (
           <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: colors.infoSoft, borderColor: colors.border, borderWidth: 1 }}>
