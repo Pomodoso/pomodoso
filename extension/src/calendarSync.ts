@@ -1,6 +1,6 @@
 import {
-  calendarRange, createImportCache, meetingEnded, planMeetingImport, shiftDay, trackModeChanges,
-  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult,
+  calendarRange, createImportCache, recordSeenEvents, SEEN_EVENTS_KEY, meetingEnded, planMeetingImport, shiftDay, trackModeChanges,
+  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult, type SeenEvents,
 } from '@pomodoso/types';
 import { db, now, type MeetingTrackMode } from './db';
 import { localDate } from './dates';
@@ -221,6 +221,8 @@ export async function connectCalendar(wsId: string): Promise<{ connection: Calen
   await db.transaction('rw', db.settings, async () => {
     await writeRecord('calendar_connections', wsId, connection);
     await writeRecord('calendar_lists', wsId, calendars);
+    // What another account's calendars held says nothing about this one.
+    await deleteFromRecord(SEEN_EVENTS_KEY, wsId);
   });
 
   return { connection, calendars };
@@ -241,9 +243,10 @@ export async function getCalendarList(wsId: string): Promise<CalendarInfo[]> {
 }
 
 export async function updateSelectedCalendars(wsId: string, ids: string[]): Promise<void> {
-  const conn = await getCalendarConnection(wsId);
-  if (!conn) return;
-  await writeRecord('calendar_connections', wsId, { ...conn, selectedCalendarIds: ids });
+  await db.transaction('rw', db.settings, async () => {
+    const conn = await getCalendarConnection(wsId);
+    if (conn) await writeRecord('calendar_connections', wsId, { ...conn, selectedCalendarIds: ids });
+  });
 }
 
 export async function disconnectCalendar(wsId: string): Promise<void> {
@@ -256,6 +259,7 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
     await deleteFromRecord('calendar_connections', wsId);
     await deleteFromRecord('calendar_lists', wsId);
     await deleteFromRecord('calendar_last_synced', wsId);
+    await deleteFromRecord(SEEN_EVENTS_KEY, wsId);
   });
 }
 
@@ -297,16 +301,18 @@ async function fetchEvents(
  * while asking.
  */
 async function importRange(
-  wsId: string, timezone: string, from: string, to: string, isWanted: () => boolean,
+  wsId: string, timezone: string, from: string, to: string, asked: string, isWanted: () => boolean,
 ): Promise<ImportResult> {
-  const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return 'done';
+  const before = await getCalendarConnection(wsId);
+  if (!before || before.selectedCalendarIds.length === 0) return 'done';
   const token = await getValidToken(wsId);
+  // One read, after the token: what is asked for is what `asked` names.
+  const conn = await getCalendarConnection(wsId);
+  if (!conn || identity(wsId, conn) !== asked) return 'dropped';
   if (!token) return 'failed';
 
   // Map calendar id → { name, color } so each meeting can carry its source
   // calendar for the badge. Falls back to the raw id if the list is missing.
-  const asked = await connectionKey(wsId);
   const calList = await getCalendarList(wsId);
   const calInfo = new Map(calList.map(c => [c.id, c]));
   const range = calendarRange(from, to, timezone);
@@ -351,6 +357,11 @@ async function importRange(
     for (const id of plan.deletes) {
       await db.meetings.update(id, { deletedAt: ts, updatedAt: ts });
     }
+    const seen = await readRecord<SeenEvents>(SEEN_EVENTS_KEY);
+    const heard = recordSeenEvents(seen[wsId] ?? {}, {
+      calendars, selected: conn.selectedCalendarIds, from, to, today: localDate(timezone), timeZone: timezone,
+    });
+    if (JSON.stringify(heard) !== JSON.stringify(seen[wsId])) await writeRecord(SEEN_EVENTS_KEY, wsId, heard);
     return true;
   });
 
@@ -364,9 +375,12 @@ const loadDay = createImportCache(0);
 const loadWeek = createImportCache(WEEK_TTL_MS);
 
 /** The connection's identity: another account or selection is another request. */
-async function connectionKey(wsId: string): Promise<string> {
-  const conn = await getCalendarConnection(wsId);
+function identity(wsId: string, conn: CalendarConnection | null): string {
   return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
+}
+
+async function connectionKey(wsId: string): Promise<string> {
+  return identity(wsId, await getCalendarConnection(wsId));
 }
 
 async function markSynced(wsId: string): Promise<void> {
@@ -377,11 +391,15 @@ async function markSynced(wsId: string): Promise<void> {
 
 export async function syncTodayMeetings(wsId: string, timezone: string): Promise<void> {
   const today = localDate(timezone);
-  const result = await loadDay(`${await connectionKey(wsId)}|${today}|${timezone}`, async isWanted => {
-    const imported = await importRange(wsId, timezone, today, shiftDay(today, 1), isWanted);
-    if (imported === 'done') await markSynced(wsId);
-    return imported;
-  });
+  let asked = '';
+  const result = await loadDay(
+    async () => `${asked = await connectionKey(wsId)}|${today}|${timezone}`,
+    async isWanted => {
+      const imported = await importRange(wsId, timezone, today, shiftDay(today, 1), asked, isWanted);
+      if (imported === 'done') await markSynced(wsId);
+      return imported;
+    },
+  );
   if (result === 'failed') throw new Error("Couldn't update from Google Calendar.");
 }
 
@@ -393,13 +411,14 @@ export async function syncWeekMeetings(
   wsIds: readonly string[], timezone: string, weekFrom: string,
   { force = false, isCurrent = () => true }: { force?: boolean; isCurrent?: () => boolean } = {},
 ): Promise<boolean> {
-  const results = await Promise.all(wsIds.map(async wsId =>
-    loadWeek(
-      `${await connectionKey(wsId)}|${weekFrom}|${timezone}`,
-      isWanted => importRange(wsId, timezone, weekFrom, shiftDay(weekFrom, 7), isWanted),
+  const results = await Promise.all(wsIds.map(wsId => {
+    let asked = '';
+    return loadWeek(
+      async () => `${asked = await connectionKey(wsId)}|${weekFrom}|${timezone}`,
+      isWanted => importRange(wsId, timezone, weekFrom, shiftDay(weekFrom, 7), asked, isWanted),
       { force, isCurrent },
-    ).catch((): ImportResult => 'failed'),
-  ));
+    ).catch((): ImportResult => 'failed');
+  }));
   return results.every(result => result !== 'failed');
 }
 

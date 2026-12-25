@@ -120,14 +120,76 @@ export function dedupeMeetings<T extends StoredMeeting>(rows: readonly T[]): T[]
 export type CalendarSelections = Readonly<Record<string, { selectedCalendarIds: readonly string[] } | undefined>>;
 
 /**
+ * Which calendars returned each event of one workspace, as this device last
+ * heard. A row keeps the `calendarId` it was filed under (rewriting it would
+ * ping-pong between devices), so this is how an event that a selected calendar
+ * also holds is known. Device-local: never synced or backed up.
+ */
+export type SeenEvents = Readonly<Record<string, { day: string; calendarIds: readonly string[] }>>;
+
+/** Stored under this settings key, by workspace id. */
+export const SEEN_EVENTS_KEY = 'calendar_seen_events';
+
+const SEEN_DAYS = 90;
+const SEEN_MAX = 3000;
+
+/** `seen` after importing the days [from, to). */
+export function recordSeenEvents(
+  seen: SeenEvents,
+  input: {
+    calendars: readonly FetchedCalendar[];
+    selected: readonly string[];
+    from: string;
+    to: string;
+    today: string;
+    timeZone?: string | undefined;
+  },
+): SeenEvents {
+  const { calendars, selected, from, to, today, timeZone } = input;
+  const answered = new Set(calendars.filter(c => !c.failed).map(c => c.id));
+  const cutoff = shiftDay(today, -SEEN_DAYS);
+  const next = new Map<string, { day: string; calendarIds: Set<string> }>();
+  for (const [id, entry] of Object.entries(seen)) {
+    const inRange = entry.day >= from && entry.day < to;
+    if (!inRange && entry.day < cutoff) continue;
+    // In the range, what an answered calendar holds is replaced by its answer.
+    const calendarIds = entry.calendarIds.filter(c => selected.includes(c) && !(inRange && answered.has(c)));
+    next.set(id, { day: entry.day, calendarIds: new Set(calendarIds) });
+  }
+  for (const calendar of calendars) {
+    for (const item of calendar.events) {
+      const time = item.start?.dateTime ?? item.start?.date;
+      if (item.status === 'cancelled' || !time) continue;
+      const day = meetingDay(time, timeZone);
+      const calendarIds = next.get(item.id)?.calendarIds ?? new Set<string>();
+      next.set(item.id, { day, calendarIds: calendarIds.add(calendar.id) });
+    }
+  }
+  return Object.fromEntries(
+    [...next]
+      .filter(([, e]) => e.calendarIds.size > 0)
+      // Over the bound, the oldest days go first.
+      .sort((a, b) => b[1].day.localeCompare(a[1].day) || a[0].localeCompare(b[0]))
+      .slice(0, SEEN_MAX)
+      .map(([id, e]) => [id, { day: e.day, calendarIds: [...e.calendarIds].sort() }]),
+  );
+}
+
+/**
  * Whether a meeting is listed on this device. Deselecting a calendar hides its
  * untouched meetings without deleting them: another device may still select it.
  * Display only, nothing is written.
  */
-export function shownBySelection(m: StoredMeeting, selections: CalendarSelections): boolean {
+export function shownBySelection(
+  m: StoredMeeting,
+  selections: CalendarSelections,
+  seen: Readonly<Record<string, SeenEvents | undefined>> = {},
+): boolean {
   const selected = selections[m.workspaceId ?? '']?.selectedCalendarIds;
   if (!selected || !m.googleEventId || !m.calendarId) return true;
-  return selected.includes(m.calendarId) || meetingHasUserData(m) || m.trackMode !== 'off';
+  return selected.includes(m.calendarId)
+    || !!seen[m.workspaceId ?? '']?.[m.googleEventId]?.calendarIds.some(c => selected.includes(c))
+    || meetingHasUserData(m) || m.trackMode !== 'off';
 }
 
 // ─── Recurring series ─────────────────────────────────────────────────────────
@@ -150,9 +212,10 @@ export function inheritedTrackMode(
 
 /**
  * Every row a tracking change writes: the meeting (and its duplicates), and,
- * when "always" is set or removed, the later occurrences already imported in
- * the same workspace. Occurrences the user set to "once" keep it, and earlier
- * ones are never touched.
+ * when "always" is set or removed, the other occurrences already imported in
+ * the same workspace. Later ones follow, except those the user set to "once".
+ * Earlier ones are only touched on removal: their "always" becomes "once", so
+ * they stay tracked but no longer pass it on to the next occurrence.
  */
 export function trackModeChanges(
   rows: readonly StoredMeeting[],
@@ -166,12 +229,14 @@ export function trackModeChanges(
     if (m.id === target.id || m.deletedAt) continue;
     if (sameEventKey(m) === key) {
       changes.push({ id: m.id, trackMode: mode });
-    } else if (
-      cascade && m.recurringEventId === target.recurringEventId && m.workspaceId === target.workspaceId
-      && meetingMs(m.time) > meetingMs(target.time) && m.trackMode !== 'once'
-    ) {
-      const next = mode === 'always' ? 'always' : 'off';
-      if (m.trackMode !== next) changes.push({ id: m.id, trackMode: next });
+    } else if (cascade && m.recurringEventId === target.recurringEventId && m.workspaceId === target.workspaceId) {
+      const at = meetingMs(m.time) - meetingMs(target.time);
+      if (at > 0 && m.trackMode !== 'once') {
+        const next = mode === 'always' ? 'always' : 'off';
+        if (m.trackMode !== next) changes.push({ id: m.id, trackMode: next });
+      } else if (at < 0 && mode !== 'always' && m.trackMode === 'always') {
+        changes.push({ id: m.id, trackMode: 'once' });
+      }
     }
   }
   return changes;
@@ -345,14 +410,15 @@ export type ImportResult = 'done' | 'failed' | 'dropped';
 export function createImportCache(ttlMs: number, now: () => number = Date.now) {
   const inFlight = new Map<string, { request: Promise<ImportResult>; waiters: (() => boolean)[] }>();
   const fresh = new Map<string, number>();
-  return function load(
-    key: string,
+  return async function load(
+    keyOf: () => string | Promise<string>,
     run: (isWanted: () => boolean) => Promise<ImportResult>,
     { force = false, isCurrent = () => true, retry = true }: { force?: boolean; isCurrent?: () => boolean; retry?: boolean } = {},
   ): Promise<ImportResult> {
+    const key = await keyOf();
     let pending = inFlight.get(key);
     if (!pending) {
-      if (!force && now() - (fresh.get(key) ?? -Infinity) < ttlMs) return Promise.resolve('done');
+      if (!force && now() - (fresh.get(key) ?? -Infinity) < ttlMs) return 'done';
       const waiters: (() => boolean)[] = [];
       const request = Promise.resolve()
         .then(() => run(() => waiters.some(wanted => wanted())))
@@ -366,7 +432,7 @@ export function createImportCache(ttlMs: number, now: () => number = Date.now) {
     }
     pending.waiters.push(isCurrent);
     return pending.request.then(result =>
-      result === 'dropped' && retry && isCurrent() ? load(key, run, { isCurrent, retry: false }) : result,
+      result === 'dropped' && retry && isCurrent() ? load(keyOf, run, { isCurrent, retry: false }) : result,
     );
   };
 }

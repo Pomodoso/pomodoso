@@ -1,11 +1,11 @@
-import { dedupeMeetings, meetingDay, shownBySelection, trackModeChanges, type CalendarSelections } from '@pomodoso/types';
+import { dedupeMeetings, meetingDay, shownBySelection, trackModeChanges, SEEN_EVENTS_KEY, type CalendarSelections, type SeenEvents } from '@pomodoso/types';
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { db } from '@/db/client';
-import { meeting } from '@/db/schema';
+import { meeting, settings } from '@/db/schema';
 import type { MeetingRow, MeetingTrackMode } from '@/db/schema';
 import { getAllCalendarConnections } from '@/utils/googleCalendar';
 import { parseMeetingTime } from '@/utils/meetingTime';
@@ -70,9 +70,12 @@ export function useMeetings({ tracked = true, day, withDays = false }: { tracked
 
   // Only redone when the rows change: finding each one's day isn't free.
   const selections = useCalendarSelections();
+  const { data: seenRows } = useLiveQuery(db.select().from(settings).where(eq(settings.key, SEEN_EVENTS_KEY)));
+  const seenJson = seenRows?.[0]?.value;
+  const seen = useMemo(() => (seenJson ? JSON.parse(seenJson) : {}) as Record<string, SeenEvents>, [seenJson]);
   const shown = useMemo(
-    () => dedupeMeetings((rows ?? []).filter(m => shownBySelection(m, selections))).map(row => ({ row, day: meetingDay(row.time) })),
-    [rows, selections],
+    () => dedupeMeetings((rows ?? []).filter(m => shownBySelection(m, selections, seen))).map(row => ({ row, day: meetingDay(row.time) })),
+    [rows, selections, seen],
   );
   const days = useMemo(() => new Set(withDays ? shown.map(m => m.day) : []), [shown, withDays]);
 

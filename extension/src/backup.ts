@@ -20,6 +20,8 @@ const EXCLUDED_SETTINGS = new Set([
   'calendar_connections',
   'calendar_lists',
   'calendar_last_synced',
+  // What this device's selected calendars returned (SEEN_EVENTS_KEY).
+  'calendar_seen_events',
   'auth_session',
   'entitlements',
   'device_id',

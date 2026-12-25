@@ -1,12 +1,12 @@
 import * as AuthSession from 'expo-auth-session';
 import {
-  calendarRange, createImportCache, planMeetingImport, shiftDay,
-  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult,
+  calendarRange, createImportCache, recordSeenEvents, SEEN_EVENTS_KEY, planMeetingImport, shiftDay,
+  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult, type SeenEvents,
 } from '@pomodoso/types';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db/client';
-import { meeting } from '@/db/schema';
+import { meeting, settings } from '@/db/schema';
 import { getChunkedItem, removeChunkedItem, setChunkedItem } from '@/utils/secureStore';
 import { uid } from '@/utils/id';
 import { triggerSync } from '@/utils/sync';
@@ -64,21 +64,56 @@ async function readRecord<T>(key: string): Promise<Record<string, T>> {
   }
 }
 
-async function writeRecord<T>(key: string, wsId: string, value: T): Promise<void> {
-  const record = await readRecord<T>(key);
-  record[wsId] = value;
-  await setChunkedItem(key, JSON.stringify(record));
+// SecureStore has no transactions, so every read-then-write of these records
+// goes through one queue: a token refresh can't undo a disconnect or a new
+// selection made while it ran.
+let writes: Promise<unknown> = Promise.resolve();
+function queued<T>(task: () => Promise<T>): Promise<T> {
+  const result = writes.then(task);
+  writes = result.catch(() => {});
+  return result;
 }
 
-async function deleteFromRecord(key: string, wsId: string): Promise<void> {
-  const record = await readRecord(key);
-  delete record[wsId];
-  const remaining = Object.keys(record).length;
-  if (remaining === 0) {
-    await removeChunkedItem(key);
-  } else {
+/** Writes what `change` makes of the current value, or nothing when it answers
+ *  undefined. The check and the write are one step of the queue. */
+function updateRecord<T>(key: string, wsId: string, change: (current: T | undefined) => T | undefined): Promise<boolean> {
+  return queued(async () => {
+    const record = await readRecord<T>(key);
+    const next = change(record[wsId]);
+    if (next === undefined) return false;
+    record[wsId] = next;
     await setChunkedItem(key, JSON.stringify(record));
-  }
+    return true;
+  });
+}
+
+async function writeRecord<T>(key: string, wsId: string, value: T): Promise<void> {
+  await updateRecord<T>(key, wsId, () => value);
+}
+
+function deleteFromRecord(key: string, wsId: string): Promise<void> {
+  return queued(async () => {
+    const record = await readRecord(key);
+    delete record[wsId];
+    if (Object.keys(record).length === 0) {
+      await removeChunkedItem(key);
+    } else {
+      await setChunkedItem(key, JSON.stringify(record));
+    }
+  });
+}
+
+/** This device's record of what its selected calendars returned, in the
+ *  settings table (excluded from backups). Synchronous, like the meetings. */
+function writeSeenEvents(wsId: string, change: (seen: SeenEvents) => SeenEvents | undefined): void {
+  const row = db.select().from(settings).where(eq(settings.key, SEEN_EVENTS_KEY)).all()[0];
+  const all = (row ? JSON.parse(row.value) : {}) as Record<string, SeenEvents>;
+  const next = change(all[wsId] ?? {});
+  if (next) all[wsId] = next;
+  else delete all[wsId];
+  const value = JSON.stringify(all);
+  if (value === row?.value) return;
+  db.insert(settings).values({ key: SEEN_EVENTS_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
 }
 
 export async function getCalendarConnection(wsId: string): Promise<CalendarConnection | null> {
@@ -96,9 +131,7 @@ export async function getCalendarList(wsId: string): Promise<CalendarInfo[]> {
 }
 
 export async function updateSelectedCalendars(wsId: string, ids: string[]): Promise<void> {
-  const conn = await getCalendarConnection(wsId);
-  if (!conn) return;
-  await writeRecord('calendar_connections', wsId, { ...conn, selectedCalendarIds: ids });
+  await updateRecord<CalendarConnection>('calendar_connections', wsId, conn => conn && { ...conn, selectedCalendarIds: ids });
 }
 
 export async function getCalendarLastSynced(wsId: string): Promise<string | null> {
@@ -130,14 +163,12 @@ async function getValidToken(wsId: string): Promise<string | null> {
     const refreshed = await AuthSession.refreshAsync({ clientId: CLIENT_ID, refreshToken: conn.refreshToken }, discovery);
     // Only the token fields, onto the connection as it is now: a disconnect or
     // a new selection made meanwhile must survive this write.
-    const current = await getCalendarConnection(wsId);
-    if (!current || current.connectedAt !== conn.connectedAt) return null;
-    await writeRecord('calendar_connections', wsId, {
-      ...current,
-      accessToken: refreshed.accessToken,
-      tokenExpiry: Date.now() + (refreshed.expiresIn ?? 3600) * 1000,
-    });
-    return refreshed.accessToken;
+    const written = await updateRecord<CalendarConnection>('calendar_connections', wsId, current =>
+      current?.connectedAt === conn.connectedAt
+        ? { ...current, accessToken: refreshed.accessToken, tokenExpiry: Date.now() + (refreshed.expiresIn ?? 3600) * 1000 }
+        : undefined,
+    );
+    return written ? refreshed.accessToken : null;
   } catch {
     return null;
   }
@@ -214,6 +245,8 @@ export async function connectCalendar(wsId: string): Promise<{ connection: Calen
 
   await writeRecord('calendar_connections', wsId, connection);
   await writeRecord('calendar_lists', wsId, calendars);
+  // What another account's calendars held says nothing about this one.
+  writeSeenEvents(wsId, () => undefined);
 
   return { connection, calendars };
 }
@@ -236,6 +269,7 @@ export async function disconnectCalendar(wsId: string): Promise<void> {
   await deleteFromRecord('calendar_connections', wsId);
   await deleteFromRecord('calendar_lists', wsId);
   await deleteFromRecord('calendar_last_synced', wsId);
+  writeSeenEvents(wsId, () => undefined);
 }
 
 // ─── Sync ───────────────────────────────────────────────────────────────────
@@ -276,13 +310,15 @@ async function fetchEvents(
 // The device's time zone decides where a day starts: mobile has no timezone
 // setting. `dropped` when nobody wants the answer any more, or the connection
 // or its selection changed while asking.
-async function importRange(wsId: string, from: string, to: string, isWanted: () => boolean): Promise<ImportResult> {
-  const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return 'done';
+async function importRange(wsId: string, from: string, to: string, asked: string, isWanted: () => boolean): Promise<ImportResult> {
+  const before = await getCalendarConnection(wsId);
+  if (!before || before.selectedCalendarIds.length === 0) return 'done';
   const token = await getValidToken(wsId);
+  // One read, after the token: what is asked for is what `asked` names.
+  const conn = await getCalendarConnection(wsId);
+  if (!conn || identity(wsId, conn) !== asked) return 'dropped';
   if (!token) return 'failed';
 
-  const asked = await connectionKey(wsId);
   const calList = await getCalendarList(wsId);
   const calInfo = new Map(calList.map(c => [c.id, c]));
   const range = calendarRange(from, to);
@@ -327,6 +363,8 @@ async function importRange(wsId: string, from: string, to: string, isWanted: () 
   for (const id of plan.deletes) {
     db.update(meeting).set({ deletedAt: nowIso, updatedAt: nowIso }).where(eq(meeting.id, id)).run();
   }
+  const today = new Date().toLocaleDateString('en-CA');
+  writeSeenEvents(wsId, seen => recordSeenEvents(seen, { calendars, selected: conn.selectedCalendarIds, from, to, today }));
   if (plan.updates.length || plan.inserts.length || plan.deletes.length) triggerSync();
 
   return calendars.every(c => !c.failed) ? 'done' : 'failed';
@@ -338,9 +376,12 @@ const loadDay = createImportCache(0);
 const loadWeek = createImportCache(WEEK_TTL_MS);
 
 /** The connection's identity: another account or selection is another request. */
-async function connectionKey(wsId: string): Promise<string> {
-  const conn = await getCalendarConnection(wsId);
+function identity(wsId: string, conn: CalendarConnection | null): string {
   return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
+}
+
+async function connectionKey(wsId: string): Promise<string> {
+  return identity(wsId, await getCalendarConnection(wsId));
 }
 
 async function markSynced(wsId: string): Promise<void> {
@@ -354,11 +395,15 @@ async function markSynced(wsId: string): Promise<void> {
 // workspace and day share one request.
 export async function syncTodayMeetings(wsId: string): Promise<void> {
   const today = new Date().toLocaleDateString('en-CA');
-  const result = await loadDay(`${await connectionKey(wsId)}|${today}`, async isWanted => {
-    const imported = await importRange(wsId, today, shiftDay(today, 1), isWanted);
-    if (imported === 'done') await markSynced(wsId);
-    return imported;
-  });
+  let asked = '';
+  const result = await loadDay(
+    async () => `${asked = await connectionKey(wsId)}|${today}`,
+    async isWanted => {
+      const imported = await importRange(wsId, today, shiftDay(today, 1), asked, isWanted);
+      if (imported === 'done') await markSynced(wsId);
+      return imported;
+    },
+  );
   if (result === 'failed') throw new Error("Couldn't update from Google Calendar.");
 }
 
@@ -373,13 +418,14 @@ export async function syncWeekMeetings(
   { force = false, isCurrent = () => true }: { force?: boolean; isCurrent?: () => boolean } = {},
 ): Promise<boolean> {
   const wsIds = scopeId === null ? Object.keys(await getAllCalendarConnections()) : [scopeId];
-  const results = await Promise.all(wsIds.map(async wsId =>
-    loadWeek(
-      `${await connectionKey(wsId)}|${weekFrom}`,
-      isWanted => importRange(wsId, weekFrom, shiftDay(weekFrom, 7), isWanted),
+  const results = await Promise.all(wsIds.map(wsId => {
+    let asked = '';
+    return loadWeek(
+      async () => `${asked = await connectionKey(wsId)}|${weekFrom}`,
+      isWanted => importRange(wsId, weekFrom, shiftDay(weekFrom, 7), asked, isWanted),
       { force, isCurrent },
-    ).catch((): ImportResult => 'failed'),
-  ));
+    ).catch((): ImportResult => 'failed');
+  }));
   return results.every(result => result !== 'failed');
 }
 

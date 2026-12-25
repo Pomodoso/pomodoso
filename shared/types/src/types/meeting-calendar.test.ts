@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { weekOf } from './habit-week.ts';
 import {
   calendarRange, createImportCache, dayLabel, dedupeMeetings, inheritedTrackMode, meetingDay, meetingEnded,
-  planMeetingImport, shownBySelection, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
+  planMeetingImport, recordSeenEvents, shownBySelection, trackModeChanges, zonedDayStart, type FetchedCalendar, type StoredMeeting,
 } from './meeting-calendar.ts';
 
 const row = (over: Partial<StoredMeeting> = {}): StoredMeeting => ({
@@ -134,8 +134,29 @@ test('setting and removing "always" reaches later occurrences except "once"', ()
   assert.deepEqual(trackModeChanges(rows, rows[1]!, 'always'), [{ id: 'me', trackMode: 'always' }, { id: 'next', trackMode: 'always' }]);
   const on = [at('me', 10, 'always'), at('next', 17, 'always'), at('mine', 24, 'once')];
   assert.deepEqual(trackModeChanges(on, on[0]!, 'off'), [{ id: 'me', trackMode: 'off' }, { id: 'next', trackMode: 'off' }]);
+  assert.deepEqual(trackModeChanges(on, on[0]!, 'once'), [{ id: 'me', trackMode: 'once' }, { id: 'next', trackMode: 'off' }]);
   // Off → once says nothing about the series.
   assert.deepEqual(trackModeChanges(rows, rows[0]!, 'once'), [{ id: 'past', trackMode: 'once' }]);
+});
+
+test('after leaving "always" no earlier occurrence passes it on', () => {
+  const at = (id: string, day: number, trackMode: StoredMeeting['trackMode']) =>
+    row({ id, googleEventId: id, recurringEventId: 's', time: `2026-03-${String(day).padStart(2, '0')}T10:00:00Z`, trackMode });
+  const apply = (rows: StoredMeeting[], id: string, mode: StoredMeeting['trackMode']) => {
+    const changes = trackModeChanges(rows, rows.find(r => r.id === id)!, mode);
+    return rows.map(r => ({ ...r, trackMode: changes.find(c => c.id === r.id)?.trackMode ?? r.trackMode }));
+  };
+  const next = { recurringEventId: 's', time: '2026-03-31T10:00:00Z' };
+  for (const later of [[], [at('later', 24, 'always')]]) {
+    const rows = [at('old', 3, 'always'), at('me', 10, 'always'), ...later];
+    // The detail screen goes straight to "once"; the badge cycles through "off".
+    const direct = apply(rows, 'me', 'once');
+    const cycled = apply(apply(rows, 'me', 'off'), 'me', 'once');
+    for (const after of [direct, cycled]) {
+      assert.deepEqual(after.map(r => r.trackMode), ['once', 'once', ...later.map(() => 'off')]);
+      assert.equal(inheritedTrackMode(after, next), 'off');
+    }
+  }
 });
 
 test('one row per event and workspace, preferring the one in use', () => {
@@ -148,14 +169,14 @@ test('a range is asked for once while fresh, again after a failure or a retry', 
   let calls = 0;
   const load = createImportCache(100, () => clock);
   const run = (result: 'done' | 'failed') => async () => { calls++; return result; };
-  await Promise.all([load('k', run('failed')), load('k', run('failed'))]);
+  await Promise.all([load(() => 'k', run('failed')), load(() => 'k', run('failed'))]);
   assert.equal(calls, 1);
-  await load('k', run('done'));
-  await load('k', run('done'));
+  await load(() => 'k', run('done'));
+  await load(() => 'k', run('done'));
   assert.equal(calls, 2);
-  await load('k', run('done'), { force: true });
+  await load(() => 'k', run('done'), { force: true });
   clock = 100;
-  await load('k', run('done'));
+  await load(() => 'k', run('done'));
   assert.equal(calls, 4);
 });
 
@@ -168,17 +189,17 @@ test('a shared request is wanted while any of its callers is', async () => {
     return isWanted() ? 'done' as const : 'dropped' as const;
   };
   // The first caller (say "All") moved on; the second (one workspace) hasn't.
-  const results = await Promise.all([load('k', run, { isCurrent: () => false }), load('k', run, { isCurrent: () => true })]);
+  const results = await Promise.all([load(() => 'k', run, { isCurrent: () => false }), load(() => 'k', run, { isCurrent: () => true })]);
   assert.deepEqual(results, ['done', 'done']);
   assert.equal(calls, 1);
-  assert.equal(await load('other', run, { isCurrent: () => false }), 'dropped');
+  assert.equal(await load(() => 'other', run, { isCurrent: () => false }), 'dropped');
 });
 
 test('a caller still waiting asks again when the answer was dropped', async () => {
   const load = createImportCache(100);
   let calls = 0;
   const run = async () => (++calls === 1 ? 'dropped' as const : 'done' as const);
-  assert.equal(await load('k', run), 'done');
+  assert.equal(await load(() => 'k', run), 'done');
   assert.equal(calls, 2);
 });
 
@@ -195,4 +216,25 @@ test('a deselected calendar hides only its untouched meetings, on this device', 
   assert.equal(shownBySelection(row({ workspaceId: 'x' }), off), true);
   assert.equal(shownBySelection(row({ calendarId: undefined }), off), true);
   assert.equal(shownBySelection(row({ googleEventId: undefined }), off), true);
+});
+
+test("a row filed under a deselected calendar is shown while a selected one returns its event", () => {
+  const range = { from: '2026-03-09', to: '2026-03-16', today: '2026-03-10', timeZone: 'UTC' };
+  const onlyD = { w: { selectedCalendarIds: ['d'] } };
+  const d = cal([event()], { id: 'd' });
+  assert.equal(shownBySelection(row(), onlyD), false);
+  const seen = recordSeenEvents({}, { ...range, calendars: [d], selected: ['d'] });
+  assert.deepEqual(seen, { e1: { day: '2026-03-10', calendarIds: ['d'] } });
+  assert.equal(shownBySelection(row(), onlyD, { w: seen }), true);
+  // Deselecting that one too hides it, without another import.
+  assert.equal(shownBySelection(row(), { w: { selectedCalendarIds: ['z'] } }, { w: seen }), false);
+  // A failed answer forgets nothing; an answer without the event does.
+  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [], failed: true }], selected: ['d'] }), seen);
+  assert.deepEqual(recordSeenEvents(seen, { ...range, calendars: [{ ...d, events: [] }], selected: ['d'] }), {});
+});
+
+test('what was seen is bounded by age, outside the range being imported', () => {
+  const seen = { old: { day: '2025-01-01', calendarIds: ['c'] }, recent: { day: '2026-03-01', calendarIds: ['c'] } };
+  const after = recordSeenEvents(seen, { calendars: [], selected: ['c'], from: '2026-03-09', to: '2026-03-16', today: '2026-03-10' });
+  assert.deepEqual(Object.keys(after), ['recent']);
 });

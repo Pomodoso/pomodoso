@@ -32,7 +32,7 @@ import { TimerRing } from '@pomodoso/ui';
 import type { TimerStartPayload, TimerAttachPayload, TimerState, TicketRef } from '@pomodoso/types';
 import type { TaskPlacement } from '@pomodoso/types';
 import {
-  dayLabel, dedupeMeetings, isAllDayMeetingTime, meetingDay, meetingEnded, meetingMs, shownBySelection, weekOf, type CalendarSelections,
+  dayLabel, dedupeMeetings, isAllDayMeetingTime, meetingDay, meetingEnded, meetingMs, shownBySelection, weekOf, SEEN_EVENTS_KEY, type CalendarSelections, type SeenEvents,
   achievementTier, badgeKind, BADGE_CHALLENGE_LENGTH, CHALLENGE_BADGE_KIND, challengeAwardId, challengeProjectedEnd, challengeSkipAllowance, MAX_CHALLENGE_LENGTH_DAYS,
   nextAchievementTier, sameSchedule, occurrenceStatus, occurrenceLabel, type OccurrenceRow,
   challengeCanKeepGoing, challengeDaysOf, challengeDaysShown, challengeEarnsBadge,
@@ -580,13 +580,15 @@ export function HomeState({
     (!h.endDate || today <= h.endDate),
   );
   const connectionsRow = useLiveQuery(() => db.settings.get('calendar_connections'));
+  const seenRow = useLiveQuery(() => db.settings.get(SEEN_EVENTS_KEY));
   // One row per Google event, grouped by its day. Only redone when the rows
   // change: finding each one's day isn't free.
   const meetingsByDay = useMemo(() => {
     const selections = (connectionsRow?.value ?? {}) as CalendarSelections;
+    const seen = (seenRow?.value ?? {}) as Record<string, SeenEvents>;
     const shown = dedupeMeetings((meetingRows ?? []).filter(m =>
       (activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null)
-      && shownBySelection(m, selections),
+      && shownBySelection(m, selections, seen),
     )).sort((a, b) => meetingMs(a.time) - meetingMs(b.time));
     const byDay = new Map<string, CalendarMeeting[]>();
     for (const m of shown) {
@@ -596,7 +598,7 @@ export function HomeState({
       else byDay.set(day, [m]);
     }
     return byDay;
-  }, [meetingRows, connectionsRow, activeWsId, timezone]);
+  }, [meetingRows, connectionsRow, seenRow, activeWsId, timezone]);
   const meetingsOn = (day: string) => (meetingsByDay.get(day) ?? []).map(m => timedMeeting(m, timezone));
   // Today's: Home, the counts and "starting soon", whatever day Schedule shows.
   const visibleMeetings = meetingsOn(today);
