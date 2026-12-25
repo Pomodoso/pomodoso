@@ -8,6 +8,7 @@ import { challengeDaysOf, challengeNeedsDecision, challengeProgress } from '../t
 import { habitDueOn, habitMet, type HabitLogOf } from '../types/habit-week.ts';
 import { habitClosed } from '../types/habit-time.ts';
 import { createEvaluator, type EvalContext, type PluginRecord } from './compute.ts';
+import { localDayOf } from './dates.ts';
 import { APP_HABIT_COUNTED_KEY, HABIT_LINK_KEY, habitLinkId, withoutHabitLink } from './habit-link.ts';
 import type { PluginManifest } from './manifest.ts';
 
@@ -38,31 +39,33 @@ export function habitFits(manifest: PluginManifest, habit: Pick<LinkHabit, 'kind
 
 /**
  * Whether the habit can take progress credited to `day`: there, not archived,
- * not ended, and not a challenge run waiting on a missed day (which can't be
- * logged `today` by hand either).
+ * not ended, and not a challenge run waiting on a day missed before `day`. The
+ * run is read as of `day`: a clock that crosses midnight credits the day it
+ * started, which isn't missed just because it's over.
  */
-export function habitTakesProgress(habit: LinkHabit, logOf: (date: string) => ReturnType<HabitLogOf>, day: string, today: string): boolean {
+export function habitTakesProgress(habit: LinkHabit, logOf: (date: string) => ReturnType<HabitLogOf>, day: string): boolean {
   if (habit.deletedAt || habit.archivedAt || habitClosed(habit.endDate, day)) return false;
   if (!habit.challengeLengthDays) return true;
   const state = {
     lengthDays: habit.challengeLengthDays,
-    startedAt: habit.challengeStartedAt ?? today,
+    startedAt: habit.challengeStartedAt ?? day,
     completedAt: habit.challengeCompletedAt ?? null,
     skippedDays: [...(habit.challengeSkippedDays ?? [])],
   };
   const days = challengeDaysOf(
     state.startedAt,
-    today,
+    day,
     (date) => habitDueOn({ id: '', kind: habit.kind, days: habit.days }, date),
     (date) => habitMet(habit, logOf(date)),
   );
-  return !challengeNeedsDecision(challengeProgress(state, days, today));
+  return !challengeNeedsDecision(challengeProgress(state, days, day));
 }
 
 /**
  * Whether this write is the moment a record starts matching the file's
  * `habit.done`, the same transition `rules` fire on: a record created already
- * matching counts, one that already matched doesn't.
+ * matching counts, one that already matched doesn't. Only today's records: an
+ * entry filled in for a past day says nothing about today's habit.
  */
 export function habitDoneTransition(
   manifest: PluginManifest,
@@ -72,6 +75,8 @@ export function habitDoneTransition(
 ): boolean {
   const done = manifest.habit?.done;
   if (!done || done.collection !== next.collection) return false;
+  const day = next.day ?? (next.occurred_at ? localDayOf(next.occurred_at, ctx.timeZone) : ctx.today);
+  if (day !== ctx.today) return false;
   const others = ctx.records.filter((r) => r.id !== next.id);
   const matches = (record: PluginRecord) =>
     createEvaluator(manifest, { ...ctx, records: [...others, record] })

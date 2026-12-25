@@ -8,7 +8,7 @@ import type { PluginTimer } from '@/components/apps/TimerButton';
 import { db } from '@/db/client';
 import { pluginRecord, settings } from '@/db/schema';
 import { atomically, creditHabitTime, finishHabitCredit } from '@/utils/appHabit';
-import { deviceTimeZone, livePlugin, localToday, writeRecordUpdate, type PluginClock } from '@/utils/plugins';
+import { deviceTimeZone, livePlugin, writeRecordUpdate, type PluginClock } from '@/utils/plugins';
 import { recordFromColumns } from '@/utils/pluginStore';
 
 // The clock on apps' `timer: true` fields (mobile's side of the extension's
@@ -53,7 +53,7 @@ function stopAppClock(clock: PluginClock): void {
         if (time?.collection === record.collection && time.field === state.field) {
           try {
             const day = new Date(state.startedAt).toLocaleDateString('en-CA');
-            credits.push(atomically(() => creditHabitTime(plugin, appTimerSeconds(state, at), day, localToday(clock.timeZone))));
+            credits.push(atomically(() => creditHabitTime(plugin, appTimerSeconds(state, at), day)));
           } catch (e) {
             console.warn('Could not add the app time to the habit', e);
           }

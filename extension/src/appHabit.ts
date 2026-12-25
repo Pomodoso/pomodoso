@@ -25,26 +25,26 @@ export interface HabitCredit {
 }
 
 /** Whether `habit` can take progress credited to `day`. */
-export async function habitAvailable(habit: HabitRow, day: string, today: string): Promise<boolean> {
+export async function habitAvailable(habit: HabitRow, day: string): Promise<boolean> {
   const rows = habit.challengeLengthDays ? await db.habitHistory.where('habitId').equals(habit.id).toArray() : [];
   const byDate = new Map(rows.map((r) => [r.date, r]));
-  return habitTakesProgress(habit as LinkHabit, (d) => byDate.get(d), day, today);
+  return habitTakesProgress(habit as LinkHabit, (d) => byDate.get(d), day);
 }
 
 /** The connected habit, when it's compatible and can take progress. */
-async function linkedHabit(plugin: PluginRow, day: string, today: string): Promise<HabitRow | undefined> {
+async function linkedHabit(plugin: PluginRow, day: string): Promise<HabitRow | undefined> {
   const id = habitLinkId(plugin.settings);
   const habit = id ? await db.habits.get(id) : undefined;
   if (!habit || !habitFits(plugin.manifest, habit)) return undefined;
-  return (await habitAvailable(habit, day, today)) ? habit : undefined;
+  return (await habitAvailable(habit, day)) ? habit : undefined;
 }
 
 /** The app's clock saved `seconds`. Inside the record's transaction. */
-export async function creditHabitTime(plugin: PluginRow, seconds: number, day: string, today: string): Promise<HabitCredit | undefined> {
+export async function creditHabitTime(plugin: PluginRow, seconds: number, day: string): Promise<HabitCredit | undefined> {
   // A habit that can't be written never costs the app its own data.
   try {
     if (seconds <= 0 || !plugin.manifest.habit?.time) return undefined;
-    const habit = await linkedHabit(plugin, day, today);
+    const habit = await linkedHabit(plugin, day);
     if (!habit?.timeUnit) return undefined;
     await addHabitCount(habit.id, habit.goal, day, seconds);
     return { habitId: habit.id, day };
@@ -58,7 +58,7 @@ export async function creditHabitTime(plugin: PluginRow, seconds: number, day: s
 export async function creditHabitDone(plugin: PluginRow, recordId: string, timezone: string): Promise<HabitCredit | undefined> {
   try {
     const today = localDate(timezone);
-    const habit = await linkedHabit(plugin, today, today);
+    const habit = await linkedHabit(plugin, today);
     if (!habit || habit.timeUnit) return undefined;
     const counted = countedRecords((await db.settings.get(APP_HABIT_COUNTED_KEY))?.value, today);
     if (counted.includes(recordId)) return undefined;

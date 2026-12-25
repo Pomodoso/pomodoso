@@ -1,4 +1,5 @@
 import { SYNC_EPOCH_KEY, SYNCED_SETTING_KEYS } from '@pomodoso/types';
+import { APP_TIMER_SAVED_KEY } from '@pomodoso/types/plugins/timer-state';
 import { APP_HABIT_COUNTED_KEY, HABIT_LINK_KEY, habitLinkId, withoutHabitLink } from '@pomodoso/types/plugins/habit-link';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
 import { dropAppTimer } from './appTimer';
@@ -32,6 +33,8 @@ const EXCLUDED_SETTINGS = new Set([
   SYNC_EPOCH_KEY,
   // Which app entries already counted toward a habit today, on this device.
   APP_HABIT_COUNTED_KEY,
+  // The app clock run already saved (appTimerBackground.ts).
+  APP_TIMER_SAVED_KEY,
 ]);
 const isExcludedSetting = (key: string) =>
   EXCLUDED_SETTINGS.has(key) || key.endsWith('_synced_at');

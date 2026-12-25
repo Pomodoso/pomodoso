@@ -22,7 +22,7 @@ import { addHabitCount, markHabitDone, parseSkippedDays, recordCompletionIfFinis
 import { triggerSync } from '@/utils/sync';
 
 /** The connected habit, when it's compatible and can take progress credited to `day`. */
-function linkedHabit(plugin: PluginRow, day: string, today: string): typeof habits.$inferSelect | undefined {
+function linkedHabit(plugin: PluginRow, day: string): typeof habits.$inferSelect | undefined {
   const id = habitLinkId(plugin.settings);
   const habit = id ? db.select().from(habits).where(eq(habits.id, id)).all()[0] : undefined;
   if (!habit || !habitFits(plugin.manifest, habit)) return undefined;
@@ -31,7 +31,7 @@ function linkedHabit(plugin: PluginRow, day: string, today: string): typeof habi
     : [];
   const byDate = new Map(rows.map(r => [r.date, r]));
   const rules: LinkHabit = { ...habit, days: parseDays(habit.days), challengeSkippedDays: parseSkippedDays(habit.challengeSkippedDays) };
-  return habitTakesProgress(rules, d => byDate.get(d), day, today) ? habit : undefined;
+  return habitTakesProgress(rules, d => byDate.get(d), day) ? habit : undefined;
 }
 
 /**
@@ -52,9 +52,9 @@ export function atomically<T>(write: () => T): T {
 }
 
 /** The app's clock saved `seconds`. Returns the habit credited, for finishHabitCredit. */
-export function creditHabitTime(plugin: PluginRow, seconds: number, day: string, today: string): string | undefined {
+export function creditHabitTime(plugin: PluginRow, seconds: number, day: string): string | undefined {
   if (seconds <= 0 || !plugin.manifest.habit?.time) return undefined;
-  const habit = linkedHabit(plugin, day, today);
+  const habit = linkedHabit(plugin, day);
   if (!habit?.timeUnit) return undefined;
   addHabitCount(habit.id, day, seconds);
   return habit.id;
@@ -62,7 +62,7 @@ export function creditHabitTime(plugin: PluginRow, seconds: number, day: string,
 
 /** A record started matching `habit.done`. Returns the habit credited. */
 export function creditHabitDone(plugin: PluginRow, recordId: string, today: string): string | undefined {
-  const habit = linkedHabit(plugin, today, today);
+  const habit = linkedHabit(plugin, today);
   if (!habit || habit.timeUnit) return undefined;
   const raw = db.select().from(settings).where(eq(settings.key, APP_HABIT_COUNTED_KEY)).all()[0]?.value;
   let stored: unknown;

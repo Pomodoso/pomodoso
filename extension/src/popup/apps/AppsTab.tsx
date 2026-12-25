@@ -11,6 +11,7 @@ import {
   SHOW_ON_TODAY_KEY,
   HABIT_LINK_KEY,
   habitLinkId,
+  habitDeclarationChanged,
   validatePluginData,
   type PluginExport,
   type PluginIssue,
@@ -560,6 +561,7 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
             <div style={{ color: 'var(--color-text-muted)' }}>Only the version changes.</div>
           )}
           <div style={{ color: 'var(--color-text-faint)' }}>Your entries and settings stay.</div>
+          <HabitUnlinkNotice plugin={installed} next={next} />
         </div>
       )}
       {error ? <div style={{ fontSize: 11, color: 'var(--color-accent)' }}>{error}</div> : null}
@@ -922,7 +924,7 @@ function HabitLink({ plugin, readOnly, timezone, onChange }: { plugin: PluginRow
   const data = useLiveQuery(async () => {
     const habits = (await db.habits.toArray()).sort((a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.createdAt.localeCompare(b.createdAt));
     const linked = habits.find((h) => h.id === link);
-    const available = linked ? linkableHabit(m, linked, today) && (await habitAvailable(linked, today, today)) : false;
+    const available = linked ? linkableHabit(m, linked, today) && (await habitAvailable(linked, today)) : false;
     return { options: habits.filter((h) => linkableHabit(m, h, today)), linked, available };
   }, [m, link, today]);
   if (!data) return null;
@@ -991,7 +993,7 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
           <div>
             <b>Version {update.next.version}</b> is available (you have {plugin.manifest.version}).
           </div>
-          <UpdateDetails update={update} />
+          <UpdateDetails plugin={plugin} update={update} />
           {error ? <div style={{ color: 'var(--color-accent)' }}>{error}</div> : null}
           {!blocked ? (
             <button
@@ -1024,8 +1026,14 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
   );
 }
 
+/** Said before an update that changes what counts toward the connected habit. */
+function HabitUnlinkNotice({ plugin, next }: { plugin: PluginRow; next: PluginManifest }) {
+  if (!habitLinkId(plugin.settings) || !habitDeclarationChanged(plugin.manifest, next)) return null;
+  return <div style={{ color: 'var(--color-accent)' }}>This version changes what counts toward a habit, so the app is disconnected from yours. You can connect it again in its settings.</div>;
+}
+
 /** What an update does: why it's skipped, how it converts entries, or what changes. */
-function UpdateDetails({ update }: { update: AvailableUpdate }) {
+function UpdateDetails({ plugin, update }: { plugin: PluginRow; update: AvailableUpdate }) {
   if (update.report.issues.length > 0) return <div style={{ color: 'var(--color-accent)' }}>This version can't be applied to your data, so it's skipped.</div>;
   if (update.report.kind === 'breaking') {
     const steps = update.report.migrates ? update.next.migrate?.steps ?? [] : [];
@@ -1033,10 +1041,16 @@ function UpdateDetails({ update }: { update: AvailableUpdate }) {
       <>
         <div>It changes how your entries are stored:</div>
         {steps.map((s, i) => <div key={i}>• {describeStep(s)}</div>)}
+        <HabitUnlinkNotice plugin={plugin} next={update.next} />
       </>
     );
   }
-  return <>{update.report.changes.slice(0, 5).map((c, i) => <div key={i} style={{ color: 'var(--color-text-muted)' }}>• {c.message}</div>)}</>;
+  return (
+    <>
+      {update.report.changes.slice(0, 5).map((c, i) => <div key={i} style={{ color: 'var(--color-text-muted)' }}>• {c.message}</div>)}
+      <HabitUnlinkNotice plugin={plugin} next={update.next} />
+    </>
+  );
 }
 
 // ─── Updates ─────────────────────────────────────────────────────────────────
@@ -1109,7 +1123,7 @@ function UpdatesScreen({ plugins, updates, readOnly, onBack, onOpen }: {
                     </button>
                   ) : null}
                 </div>
-                <UpdateDetails update={update} />
+                <UpdateDetails plugin={plugin} update={update} />
                 {error ? <div style={{ color: 'var(--color-accent)' }}>{error}</div> : null}
               </div>
             );

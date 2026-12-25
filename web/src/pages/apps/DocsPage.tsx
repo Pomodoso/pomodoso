@@ -340,7 +340,7 @@ export default function DocsPage() {
 
         <Section id="habit" title="Habits">
           <p style={muted}>
-            In Apps 0.6+, an app can count toward one of your habits. The file only says what can count, under a <code>label</code> the app's settings show. You pick the habit there, under <b>Connect to a habit</b>: it is off until you do, you can turn it off at any time, and installing or updating an app never changes your choice. The app never learns your habits' names or progress.
+            In Apps 0.6+, an app can count toward one of your habits. The file only says what can count, under a <code>label</code> the app's settings show. You pick the habit there, under <b>Connect to a habit</b>: it is off until you do, you can turn it off at any time, and installing an app never turns it on. An update that changes what counts (<code>time</code> or <code>done</code>, not the <code>label</code>) disconnects it, and you choose again. The app never learns your habits' names or progress.
           </p>
           <pre style={code}>{GUIDE_HABIT_EXAMPLE}</pre>
           <ul style={{ ...muted, paddingLeft: 20, lineHeight: 1.7, listStyle: 'disc' }}>
@@ -348,7 +348,7 @@ export default function DocsPage() {
               <b><code>time</code></b> names a <code>timer: true</code> field, for time habits. When the clock stops, the seconds it ran are also added to the habit, on the day the clock started.
             </li>
             <li>
-              <b><code>done</code></b> counts when a record starts matching <code>when</code> (as in rules), for other habits: a checkbox habit is ticked and a counter goes up by one. A record created already matching counts. It is never taken back, and the same record counts once a day.
+              <b><code>done</code></b> counts when a record starts matching <code>when</code> (as in rules), for other habits: a checkbox habit is ticked and a counter goes up by one. A record created already matching counts. Only today's records count: filling in a past day doesn't mark today's habit. It is never taken back, and the same record counts once a day.
             </li>
           </ul>
           <p style={muted}>

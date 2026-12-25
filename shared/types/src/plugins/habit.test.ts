@@ -6,6 +6,7 @@ import { createEvaluator, type EvalContext, type PluginRecord } from './compute.
 import { checkUpdate } from './diff.ts';
 import { parsePluginExport, serializePluginExport } from './export.ts';
 import { HABIT_LINK_KEY, countedRecords, habitDoneTransition, habitFits, habitTakesProgress, type LinkHabit } from './habit.ts';
+import { settingsAfterManifestChange } from './habit-link.ts';
 import { pluginJsonSchema } from './json-schema.ts';
 import { validatePluginData } from './parse.ts';
 
@@ -122,7 +123,7 @@ test('time goes to time habits, done to the others', () => {
 test('a deleted, archived, ended or paused habit takes nothing', () => {
   const habit: LinkHabit = { kind: 'boolean', days: [] };
   const none = () => undefined;
-  const takes = (h: LinkHabit, logOf: (d: string) => { done: boolean } | undefined = none) => habitTakesProgress(h, logOf, '2026-03-15', '2026-03-15');
+  const takes = (h: LinkHabit, logOf: (d: string) => { done: boolean } | undefined = none) => habitTakesProgress(h, logOf, '2026-03-15');
   assert.equal(takes(habit), true);
   assert.equal(takes({ ...habit, deletedAt: 'x' }), false);
   assert.equal(takes({ ...habit, archivedAt: 'x' }), false);
@@ -139,4 +140,37 @@ test('counted records are per day', () => {
   assert.deepEqual(countedRecords(stored, '2026-03-15'), ['r']);
   assert.deepEqual(countedRecords(stored, '2026-03-16'), []);
   assert.deepEqual(countedRecords(undefined, '2026-03-16'), []);
+});
+
+test('a challenge is read as of the day credited, so a clock that crossed midnight counts', () => {
+  const run: LinkHabit = { kind: 'counter', timeUnit: true, goal: 60, days: [], challengeLengthDays: 21, challengeStartedAt: '2026-03-13' };
+  const log = (days: string[]) => (d: string) => (days.includes(d) ? { count: 60 } : undefined);
+  // Done on the 13th, clock started on the 14th and stopped on the 15th.
+  assert.equal(habitTakesProgress(run, log(['2026-03-13']), '2026-03-14'), true);
+  assert.equal(habitTakesProgress(run, log([]), '2026-03-14'), false, 'an earlier missed day still pauses it');
+});
+
+test('done only counts a record of today', () => {
+  const m = manifest();
+  assert.equal(habitDoneTransition(m, undefined, { ...rec('read'), day: '2026-03-14' }, ctx()), false);
+  assert.equal(habitDoneTransition(m, undefined, { ...rec('read'), day: '2026-03-15' }, ctx()), true);
+  assert.equal(habitDoneTransition(m, undefined, { ...rec('read'), occurred_at: '2026-03-14T23:00:00Z' }, ctx()), false);
+  // The local day, not the UTC one.
+  assert.equal(habitDoneTransition(m, undefined, { ...rec('read'), occurred_at: '2026-03-14T23:00:00Z' }, { ...ctx(), timeZone: 'Europe/Madrid' }), true);
+});
+
+test('a change in what counts drops the connection; wording and key order do not', () => {
+  const settings = { 'today:on': true, [HABIT_LINK_KEY]: 'h' };
+  const prev = manifest();
+  const reordered = manifest({ done: { when: { status: 'read' }, collection: 'book' }, time: { field: 'time_spent', collection: 'book' }, label: 'Other words' });
+  assert.equal(settingsAfterManifestChange(settings, prev, reordered), settings);
+  for (const next of [
+    manifest({ label: 'x', time: FULL.time }),
+    manifest({ label: 'x', done: FULL.done }),
+    manifest({ ...FULL, done: { collection: 'book', when: { status: 'reading' } } }),
+    { ...prev, habit: undefined },
+  ]) {
+    assert.deepEqual(settingsAfterManifestChange(settings, prev, next), { 'today:on': true });
+    assert.deepEqual(settingsAfterManifestChange(settings, next, prev), { 'today:on': true });
+  }
 });

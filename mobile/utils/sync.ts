@@ -925,6 +925,9 @@ function applyEntity(entity: SyncEntity, clockStops?: Set<string>): void {
       const updatedAt = iso(updated_at, updated_at);
       const existing = db.select({ updatedAt: plugin.updatedAt }).from(plugin).where(eq(plugin.id, id)).all()[0];
       if (existing && existing.updatedAt >= updatedAt) return;
+      // An update never happens here: it arrives from the extension with the
+      // habit connection already settled (settingsAfterManifestChange), so the
+      // row is taken as it is.
       putPlugins([pluginFromSync({ id, updatedAt, deletedAt: deleted_at ? iso(deleted_at, deleted_at) : null }, data)]);
       break;
     }

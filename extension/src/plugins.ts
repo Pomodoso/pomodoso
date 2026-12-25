@@ -19,6 +19,7 @@ import {
   parsePluginExport,
   parsePluginFile,
   serializePluginExport,
+  settingsAfterManifestChange,
   SHOW_ON_TODAY_KEY,
   TODAY_ORDER_KEY,
   type PluginEvaluator,
@@ -188,9 +189,12 @@ export async function applyPluginUpdate(pluginId: string, next: PluginManifest):
     // A version that starts suggesting its Today widget (it had none, or it
     // was off by default) turns it on once; after that it's the user's call.
     const suggestsToday = next.today?.default_on === true && plugin.manifest.today?.default_on !== true;
+    // A change in what counts toward a habit drops the connection.
+    const kept = settingsAfterManifestChange(plugin.settings, plugin.manifest, next);
+    const settings = suggestsToday ? { ...kept, [SHOW_ON_TODAY_KEY]: true } : kept;
     await db.plugins.update(pluginId, {
       manifest: next,
-      ...(suggestsToday ? { settings: { ...plugin.settings, [SHOW_ON_TODAY_KEY]: true } } : {}),
+      ...(settings !== plugin.settings ? { settings } : {}),
       updatedAt: ts,
       syncedAt: undefined,
     });
@@ -403,8 +407,9 @@ export async function importPlugin(text: string): Promise<PluginWriteResult> {
     const stored = await db.pluginRecords.bulkGet(records.map((r) => r.id));
     const taken = stored.findIndex((r) => r !== undefined && r.pluginId !== plugin.id);
     if (taken !== -1) return refuse(`records[${taken}].id`, 'this record id belongs to another plugin; the export was edited');
-    // The connection is the user's choice on the live install, never the file's.
-    const link = sameId && !sameId.deletedAt ? habitLinkId(sameId.settings) : undefined;
+    // The connection is the user's choice on the live install, never the file's,
+    // and only stands while the file declares the same thing to count.
+    const link = sameId && !sameId.deletedAt ? habitLinkId(settingsAfterManifestChange(sameId.settings, sameId.manifest, plugin.manifest)) : undefined;
     const restoredPlugin = link ? { ...plugin, settings: { ...plugin.settings, [HABIT_LINK_KEY]: link } } : plugin;
     await db.plugins.put(restoredPlugin);
     await db.pluginRecords.bulkPut(records);

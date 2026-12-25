@@ -52,7 +52,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test 'db/**/*.test.ts'"
+    "test": "node --experimental-strip-types --test 'db/**/*.test.ts' 'utils/**/*.test.ts'"
   },
   "private": true
 }
