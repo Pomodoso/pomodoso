@@ -210,6 +210,14 @@ export default function AppPage() {
                           {checked.manifest.collections.map((c) => c.key.replace(/_/g, ' ')).join(', ')}: only in your browser, and in your account if you sync. Apps only see their own data and can't run code.
                         </p>
                       </section>
+                      {checked.manifest.habit ? (
+                        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <h2 style={{ margin: 0, fontSize: 18 }}>Works with habits</h2>
+                          <p style={{ margin: 0, color: '#44423C' }}>
+                            {checked.manifest.habit.label}. Off until you connect one of your habits in the app's settings, in the extension or on your phone. The app never sees your habits.
+                          </p>
+                        </section>
+                      ) : null}
                     </>
                   ) : (
                     <p style={{ margin: 0, color: 'var(--color-text-muted)' }}>This app needs a newer version of Pomodoso, so it can't be previewed here.</p>

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { recordTitle, SHOW_ON_TODAY_KEY } from '@pomodoso/types/plugins';
+import { habitFits, habitLinkId, HABIT_LINK_KEY, recordTitle, SHOW_ON_TODAY_KEY } from '@pomodoso/types/plugins';
 import { toEngineRecord, type PluginRow } from '@pomodoso/types/plugins/rows';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -8,13 +8,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { BackButton } from '@/components/BackButton';
-import { Button, PluginIcon, ui } from '@/components/apps/primitives';
+import { Button, Chip, PluginIcon, ui } from '@/components/apps/primitives';
 import { PluginView, type PluginActions } from '@/components/apps/PluginView';
 import { SettingsFields } from '@/components/apps/SettingsFields';
 import { colors } from '@/constants/theme';
 import { useLargeText } from '@/hooks/useLargeText';
 import { useAppTimer } from '@/hooks/useAppTimer';
 import { useAuth } from '@/hooks/useAuth';
+import { useHabits } from '@/hooks/useHabits';
 import { isSupported, usePlugin, usePluginClock, usePluginData, usePluginTasks } from '@/hooks/usePlugins';
 import {
   addRecord,
@@ -187,6 +188,7 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <SettingsFields manifest={m} values={plugin.settings} disabled={readOnly} onChange={save} />
+        {m.habit ? <HabitLink plugin={plugin} readOnly={readOnly} onChange={id => save(HABIT_LINK_KEY, id)} /> : null}
         {m.today ? (
           <View style={styles.switchRow}>
             <Text style={{ flex: 1, fontSize: 15, color: colors.text }}>Show on Today</Text>
@@ -207,6 +209,40 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * The user's permission for an app to count toward one of their habits: off
+ * until picked here. Only habits of a type the app declares are offered.
+ */
+function HabitLink({ plugin, readOnly, onChange }: { plugin: PluginRow; readOnly: boolean; onChange: (id: string | null) => void }): React.JSX.Element {
+  const m = plugin.manifest;
+  const { habits, ready } = useHabits();
+  const link = habitLinkId(plugin.settings);
+  const options = habits.filter(h => !h.archived && !h.closed && habitFits(m, h));
+  const linked = habits.find(h => h.id === link);
+  // The connected habit stays listed when it can't take progress, so the choice shows.
+  const missing = link !== undefined && !options.some(h => h.id === link);
+  const unavailable = ready && link !== undefined && (missing || linked?.paused === true);
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={ui.label}>Connect to a habit</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        <Chip label="Not connected" on={link === undefined} disabled={readOnly} onPress={() => onChange(null)} />
+        {options.map(h => (
+          <Chip key={h.id} label={h.name} on={h.id === link} disabled={readOnly} onPress={() => onChange(h.id)} />
+        ))}
+        {ready && missing ? <Chip label={`${linked?.name ?? 'Deleted habit'} (unavailable)`} on disabled onPress={() => {}} /> : null}
+      </View>
+      <Text style={{ fontSize: 12.5, color: colors.textTertiary }}>
+        {unavailable
+          ? 'This habit is unavailable right now (deleted, archived, ended, paused or of another type). Entries are saved, but nothing is counted.'
+          : ready && options.length === 0
+            ? `${m.habit!.label}: you have no habit of a type it can count toward.`
+            : m.habit!.label}
+      </Text>
+    </View>
   );
 }
 

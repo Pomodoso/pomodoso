@@ -7,7 +7,8 @@ import { Alert } from 'react-native';
 import type { PluginTimer } from '@/components/apps/TimerButton';
 import { db } from '@/db/client';
 import { pluginRecord, settings } from '@/db/schema';
-import { deviceTimeZone, livePlugin, updateRecord, type PluginClock } from '@/utils/plugins';
+import { atomically, creditHabitTime, finishHabitCredit } from '@/utils/appHabit';
+import { deviceTimeZone, livePlugin, localToday, writeRecordUpdate, type PluginClock } from '@/utils/plugins';
 import { recordFromColumns } from '@/utils/pluginStore';
 
 // The clock on apps' `timer: true` fields (mobile's side of the extension's
@@ -37,16 +38,31 @@ export function forgetAppClock(): void {
 function stopAppClock(clock: PluginClock): void {
   const state = readState();
   if (!state) return;
+  const credits: (string | undefined)[] = [];
   db.transaction(() => {
     const stored = db.select().from(pluginRecord).where(eq(pluginRecord.id, state.recordId)).all()[0];
     const record = stored && !stored.deletedAt ? recordFromColumns(stored) : undefined;
     const plugin = record ? livePlugin(record.pluginId) : undefined;
     if (record && plugin?.enabled) {
-      const data = appTimerData(plugin.manifest, record, state, Date.now());
-      if (data && data !== record.data) updateRecord(plugin, record.id, data, clock);
+      const at = Date.now();
+      const data = appTimerData(plugin.manifest, record, state, at);
+      if (data && data !== record.data) {
+        credits.push(writeRecordUpdate(plugin, record.id, data, clock));
+        // The same seconds go to the connected habit, on the day the clock started.
+        const time = plugin.manifest.habit?.time;
+        if (time?.collection === record.collection && time.field === state.field) {
+          try {
+            const day = new Date(state.startedAt).toLocaleDateString('en-CA');
+            credits.push(atomically(() => creditHabitTime(plugin, appTimerSeconds(state, at), day, localToday(clock.timeZone))));
+          } catch (e) {
+            console.warn('Could not add the app time to the habit', e);
+          }
+        }
+      }
     }
     forgetAppClock();
   });
+  for (const credit of credits) finishHabitCredit(credit);
 }
 
 /** Signed out: nothing can be edited, so the clock is saved rather than left counting. */

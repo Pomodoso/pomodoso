@@ -12,6 +12,9 @@ import {
   checkUpdate,
   createEvaluator,
   dailyRecordId,
+  HABIT_LINK_KEY,
+  habitLinkId,
+  habitDoneTransition,
   PLUGIN_VALUES_MAX_BYTES,
   parsePluginExport,
   parsePluginFile,
@@ -22,6 +25,8 @@ import {
   type PluginManifest,
   type PluginIssue,
 } from '@pomodoso/types/plugins';
+
+import { creditHabitDone, finishHabitCredit, type HabitCredit } from './appHabit';
 
 import { db, localDate, now, type PluginRecordRow, type PluginRow } from './db';
 import { rowsFromExport, toEngineRecord } from '@pomodoso/types/plugins';
@@ -196,6 +201,19 @@ export async function applyPluginUpdate(pluginId: string, next: PluginManifest):
 // Every write goes through the file's `rules`, so a rule behaves the same
 // whether the record came from a form, a quick button or (later) a hook.
 
+/** What rules (and the habit block) read: the clock and the plugin's records. */
+async function evalContext(plugin: PluginRow, env: PluginEnv) {
+  return {
+    today: localDate(env.timezone),
+    now: now(),
+    timeZone: env.timezone,
+    weekStart: env.weekStart,
+    installedOn: plugin.installedOn,
+    settings: plugin.settings,
+    records: (await pluginRecords(plugin.id)).map(toEngineRecord),
+  };
+}
+
 /**
  * `next`'s data after the file's rules. Rules see the record's real dates and
  * the plugin's other records, so a `$count` in `set` counts the collection.
@@ -203,17 +221,32 @@ export async function applyPluginUpdate(pluginId: string, next: PluginManifest):
  */
 async function withRules(plugin: PluginRow, env: PluginEnv, prev: PluginRecordRow | undefined, next: PluginRecordRow): Promise<Record<string, unknown>> {
   if (!plugin.manifest.rules?.some((r) => r.collection === next.collection)) return next.data;
-  const records = (await pluginRecords(plugin.id)).map(toEngineRecord);
-  return applyRules(plugin.manifest, prev && toEngineRecord(prev), toEngineRecord(next), {
-    today: localDate(env.timezone),
-    now: now(),
-    timeZone: env.timezone,
-    weekStart: env.weekStart,
-    installedOn: plugin.installedOn,
-    settings: plugin.settings,
-    records,
-  });
+  return applyRules(plugin.manifest, prev && toEngineRecord(prev), toEngineRecord(next), await evalContext(plugin, env));
 }
+
+/**
+ * Counts a write that just started matching the file's `habit.done` toward the
+ * connected habit. Call it before the record is stored (the context excludes it
+ * by id either way), inside a transaction holding HABIT_TABLES.
+ */
+async function countDone(plugin: PluginRow, env: PluginEnv, prev: PluginRecordRow | undefined, next: PluginRecordRow): Promise<HabitCredit | undefined> {
+  if (plugin.manifest.habit?.done?.collection !== next.collection) return undefined;
+  // Never at the cost of the record itself.
+  try {
+    // The stored install: the connection may have changed since the screen read it.
+    const current = await db.plugins.get(plugin.id);
+    if (!current || current.deletedAt) return undefined;
+    const ctx = await evalContext(current, env);
+    if (!habitDoneTransition(current.manifest, prev && toEngineRecord(prev), toEngineRecord(next), ctx)) return undefined;
+    return await creditHabitDone(current, next.id, env.timezone);
+  } catch (err) {
+    console.warn('Could not check the entry against the habit', err);
+    return undefined;
+  }
+}
+
+/** Every table a record write can touch once it counts toward a habit. */
+const recordTables = () => [db.plugins, db.pluginRecords, db.habits, db.habitHistory, db.settings];
 
 /**
  * Adds a record to an event or item collection. Events happen now, unless
@@ -237,11 +270,13 @@ export async function addRecord(
     createdAt: ts,
     updatedAt: ts,
   };
-  return db.transaction('rw', db.pluginRecords, async () => {
+  const credit = await db.transaction('rw', recordTables(), async () => {
     row.data = withinLimit(await withRules(plugin, env, undefined, row), 'These values');
     await db.pluginRecords.add(row);
-    return row;
+    return countDone(plugin, env, undefined, row);
   });
+  await finishHabitCredit(credit);
+  return row;
 }
 
 /**
@@ -253,7 +288,7 @@ export async function addRecord(
 export async function setDaily(plugin: PluginRow, collection: string, day: string, data: Record<string, unknown>, env: PluginEnv): Promise<PluginRecordRow> {
   const ts = now();
   const id = dailyRecordId(plugin.id, collection, day);
-  return db.transaction('rw', db.pluginRecords, async () => {
+  const { row, credit } = await db.transaction('rw', recordTables(), async () => {
     const existing = await db.pluginRecords.get(id);
     const prev = existing && !existing.deletedAt ? existing : undefined;
     const row: PluginRecordRow = {
@@ -268,20 +303,30 @@ export async function setDaily(plugin: PluginRow, collection: string, day: strin
     };
     row.data = withinLimit(await withRules(plugin, env, prev, row), 'These values');
     await db.pluginRecords.put(row);
-    return row;
+    return { row, credit: await countDone(plugin, env, prev, row) };
   });
+  await finishHabitCredit(credit);
+  return row;
 }
 
 /** `occurredAt` moves an event to another moment (logged at the wrong time). */
 export async function updateRecord(plugin: PluginRow, id: string, data: Record<string, unknown>, env: PluginEnv, opts: { occurredAt?: string } = {}): Promise<void> {
-  await db.transaction('rw', db.pluginRecords, async () => {
-    const existing = await db.pluginRecords.get(id);
-    if (!existing || existing.deletedAt) return;
-    const ts = now();
-    const occurredAt = existing.occurredAt !== undefined && opts.occurredAt ? opts.occurredAt : existing.occurredAt;
-    const next = withinLimit(await withRules(plugin, env, existing, { ...existing, occurredAt, data, updatedAt: ts }), 'These values');
-    await db.pluginRecords.update(id, { data: next, ...(occurredAt !== undefined ? { occurredAt } : {}), updatedAt: ts, syncedAt: undefined });
-  });
+  const credit = await db.transaction('rw', recordTables(), () => writeRecordUpdate(plugin, id, data, env, opts));
+  await finishHabitCredit(credit);
+}
+
+/**
+ * updateRecord's writes, for a caller with its own transaction over these
+ * tables: it passes the result to finishHabitCredit once that commits.
+ */
+export async function writeRecordUpdate(plugin: PluginRow, id: string, data: Record<string, unknown>, env: PluginEnv, opts: { occurredAt?: string } = {}): Promise<HabitCredit | undefined> {
+  const existing = await db.pluginRecords.get(id);
+  if (!existing || existing.deletedAt) return undefined;
+  const ts = now();
+  const occurredAt = existing.occurredAt !== undefined && opts.occurredAt ? opts.occurredAt : existing.occurredAt;
+  const next = withinLimit(await withRules(plugin, env, existing, { ...existing, occurredAt, data, updatedAt: ts }), 'These values');
+  await db.pluginRecords.update(id, { data: next, ...(occurredAt !== undefined ? { occurredAt } : {}), updatedAt: ts, syncedAt: undefined });
+  return countDone(plugin, env, existing, { ...existing, ...(occurredAt !== undefined ? { occurredAt } : {}), data: next, updatedAt: ts });
 }
 
 /**
@@ -358,7 +403,10 @@ export async function importPlugin(text: string): Promise<PluginWriteResult> {
     const stored = await db.pluginRecords.bulkGet(records.map((r) => r.id));
     const taken = stored.findIndex((r) => r !== undefined && r.pluginId !== plugin.id);
     if (taken !== -1) return refuse(`records[${taken}].id`, 'this record id belongs to another plugin; the export was edited');
-    await db.plugins.put(plugin);
+    // The connection is the user's choice on the live install, never the file's.
+    const link = sameId && !sameId.deletedAt ? habitLinkId(sameId.settings) : undefined;
+    const restoredPlugin = link ? { ...plugin, settings: { ...plugin.settings, [HABIT_LINK_KEY]: link } } : plugin;
+    await db.plugins.put(restoredPlugin);
     await db.pluginRecords.bulkPut(records);
     // The restore is a snapshot: records of this install that the export
     // doesn't have are tombstoned, so old and new data don't mix.
@@ -373,6 +421,6 @@ export async function importPlugin(text: string): Promise<PluginWriteResult> {
         r.updatedAt = ts;
         r.syncedAt = undefined;
       });
-    return { ok: true, plugin };
+    return { ok: true, plugin: restoredPlugin };
   });
 }

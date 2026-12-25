@@ -115,7 +115,7 @@ export function diffManifests(prev: PluginManifest, next: PluginManifest): Manif
 
   // Everything else only changes how records are shown or computed, never the
   // records themselves.
-  const shown = ['name', 'icon', 'description', 'author', 'license', 'settings', 'computed', 'views', 'today', 'hooks', 'rules'] as const;
+  const shown = ['name', 'icon', 'description', 'author', 'license', 'settings', 'computed', 'views', 'today', 'hooks', 'rules', 'habit'] as const;
   for (const k of shown) {
     if (!same(prev[k], next[k])) out.push({ kind: 'additive', path: k, message: `${k} changed` });
   }

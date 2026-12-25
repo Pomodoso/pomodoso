@@ -3,6 +3,7 @@ import {
   cascadeIds,
   createEvaluator,
   dailyRecordId,
+  habitDoneTransition,
   normalizeOption,
   PLUGIN_VALUES_MAX_BYTES,
   SHOW_ON_TODAY_KEY,
@@ -16,6 +17,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import { plugin as pluginTable, pluginRecord } from '@/db/schema';
+import { atomically, creditHabitDone, finishHabitCredit } from '@/utils/appHabit';
 import { uid } from '@/utils/id';
 import { pluginFromColumns, putPlugins, putRecords, recordFromColumns } from '@/utils/pluginStore';
 import { triggerSync } from '@/utils/sync';
@@ -157,10 +159,9 @@ function withinLimit<T extends Record<string, unknown>>(values: T, what: string)
   return values;
 }
 
-/** `next`'s data after the file's rules, which see the record's real dates and the app's other records. */
-function withRules(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow | undefined, next: PluginRecordRow): Record<string, unknown> {
-  if (!plugin.manifest.rules?.some(r => r.collection === next.collection)) return next.data;
-  return applyRules(plugin.manifest, prev && toEngineRecord(prev), toEngineRecord(next), {
+/** What rules (and the habit block) read: the clock and the app's records. */
+function evalContext(plugin: PluginRow, clock: PluginClock) {
+  return {
     today: localToday(clock.timeZone),
     now: nowIso(),
     timeZone: clock.timeZone,
@@ -168,6 +169,37 @@ function withRules(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow 
     installedOn: plugin.installedOn,
     settings: plugin.settings,
     records: pluginRecords(plugin.id).map(toEngineRecord),
+  };
+}
+
+/** `next`'s data after the file's rules, which see the record's real dates and the app's other records. */
+function withRules(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow | undefined, next: PluginRecordRow): Record<string, unknown> {
+  if (!plugin.manifest.rules?.some(r => r.collection === next.collection)) return next.data;
+  return applyRules(plugin.manifest, prev && toEngineRecord(prev), toEngineRecord(next), evalContext(plugin, clock));
+}
+
+/**
+ * Stores a record and, when it just started matching the file's `habit.done`,
+ * counts it toward the connected habit: both together, though a habit that
+ * can't be written never costs the record. Returns the habit credited.
+ */
+function storeRecord(plugin: PluginRow, clock: PluginClock, prev: PluginRecordRow | undefined, row: PluginRecordRow): string | undefined {
+  return atomically(() => {
+    putRecords([row]);
+    if (plugin.manifest.habit?.done?.collection !== row.collection) return undefined;
+    try {
+      // The stored install: the connection may have changed since the screen read it.
+      const current = livePlugin(plugin.id);
+      if (!current) return undefined;
+      return atomically(() =>
+        habitDoneTransition(current.manifest, prev && toEngineRecord(prev), toEngineRecord(row), evalContext(current, clock))
+          ? creditHabitDone(current, row.id, localToday(clock.timeZone))
+          : undefined,
+      );
+    } catch (e) {
+      console.warn('Could not count the entry toward the habit', e);
+      return undefined;
+    }
   });
 }
 
@@ -185,7 +217,7 @@ export function addRecord(plugin: PluginRow, collection: string, data: Record<st
     updatedAt: ts,
   };
   row.data = withinLimit(withRules(plugin, clock, undefined, row), 'These values');
-  putRecords([row]);
+  finishHabitCredit(storeRecord(plugin, clock, undefined, row));
   triggerSync();
   return row;
 }
@@ -211,21 +243,30 @@ export function setDaily(plugin: PluginRow, collection: string, day: string, dat
     deletedAt: null,
   };
   row.data = withinLimit(withRules(plugin, clock, prev, row), 'These values');
-  putRecords([row]);
+  finishHabitCredit(storeRecord(plugin, clock, prev, row));
   triggerSync();
   return row;
 }
 
 /** `occurredAt` moves an event to another moment (logged at the wrong time). */
 export function updateRecord(plugin: PluginRow, id: string, data: Record<string, unknown>, clock: PluginClock, opts: { occurredAt?: string } = {}): void {
+  finishHabitCredit(writeRecordUpdate(plugin, id, data, clock, opts));
+}
+
+/**
+ * updateRecord's writes, for a caller with its own transaction: it passes the
+ * result to finishHabitCredit once that commits.
+ */
+export function writeRecordUpdate(plugin: PluginRow, id: string, data: Record<string, unknown>, clock: PluginClock, opts: { occurredAt?: string } = {}): string | undefined {
   const stored = db.select().from(pluginRecord).where(eq(pluginRecord.id, id)).all()[0];
-  if (!stored || stored.deletedAt) return;
+  if (!stored || stored.deletedAt) return undefined;
   const existing = recordFromColumns(stored);
   const ts = nowIso();
   const occurredAt = existing.occurredAt !== undefined && opts.occurredAt ? opts.occurredAt : existing.occurredAt;
   const next = withinLimit(withRules(plugin, clock, existing, { ...existing, occurredAt, data, updatedAt: ts }), 'These values');
-  putRecords([{ ...existing, data: next, ...(occurredAt !== undefined ? { occurredAt } : {}), updatedAt: ts, syncedAt: undefined }]);
+  const habit = storeRecord(plugin, clock, existing, { ...existing, data: next, ...(occurredAt !== undefined ? { occurredAt } : {}), updatedAt: ts, syncedAt: undefined });
   triggerSync();
+  return habit;
 }
 
 /** Soft-deletes a record and everything whose `ref` fields point at it, transitively. */

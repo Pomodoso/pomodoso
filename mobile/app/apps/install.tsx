@@ -120,6 +120,7 @@ function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToda
           <Text key={q} style={styles.item}>• Asks: “{q}”</Text>
         ))}
         {reports > 0 ? <Text style={styles.item}>• Adds a line to your reports</Text> : null}
+        {m.habit ? <Text style={styles.item}>• Can count toward a habit, if you connect one in its settings</Text> : null}
         <Text style={styles.item}>• Stores: {m.collections.map(c => c.key.replace(/_/g, ' ')).join(', ')}, on this device (and your account, with sync)</Text>
         <Text style={[styles.item, { color: colors.textTertiary, marginTop: 6 }]}>Apps only see their own data. They can&apos;t read your tasks or run code.</Text>
       </View>

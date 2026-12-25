@@ -1,13 +1,9 @@
 import { eq, isNull, sql } from 'drizzle-orm';
 import {
-  CHALLENGE_BADGE_KIND,
-  challengeAwardId,
   challengeDaysOf,
-  challengeEarnsBadge,
   challengeKeepGoing,
   challengeNeedsDecision,
   challengeProgress,
-  challengeRecordCompletion,
   challengeRestartEndDate,
   challengeStartOver,
   sameSchedule,
@@ -20,9 +16,10 @@ import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect, useMemo } from 'react';
 
 import { db } from '@/db/client';
-import { achievements, habitHistory, habits } from '@/db/schema';
+import { habitHistory, habits } from '@/db/schema';
 import { isScheduledToday, parseDays, toMondayFirstDow } from '@/constants/habitDays';
 import { habitLogId, uid } from '@/utils/id';
+import { addHabitCount, isDone, parseSkippedDays, recordCompletionIfFinished, todayStr } from '@/utils/habitProgress';
 import { HABIT_END_DATE_UNRECOVERED, HABIT_TIME_UNIT_UNRECOVERED, markFieldsChosen } from '@/utils/recovery';
 import { dropHabitClock, rebaseHabitClock, stopHabitClock } from '@/hooks/useHabitTimer';
 import { triggerSync } from '@/utils/sync';
@@ -65,17 +62,6 @@ export interface HabitWithProgress {
   weekFilled: boolean[]; // 7 entries, Monday..Sunday, current calendar week
 }
 
-/** The JSON string[] column, tolerant of anything that isn't one. */
-function parseSkippedDays(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((d): d is string => typeof d === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * The challenge run of a habit and its progress as of `day`, or null for a
  * plain habit. The fallback start date covers the moment before the effect
@@ -109,21 +95,10 @@ function localDayOfIso(iso: string | null): string | null {
   return iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString('en-CA') : null;
 }
 
-function todayStr(): string {
-  // Local calendar date, not UTC — habit_history.date is a local date, and a
-  // UTC-based key rolls the day over at the wrong local time.
-  return new Date().toLocaleDateString('en-CA');
-}
-
 function dateOffset(daysAgo: number): { date: string; dow: number } {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
   return { date: d.toLocaleDateString('en-CA'), dow: toMondayFirstDow(d) };
-}
-
-function isDone(kind: 'boolean' | 'counter', goal: number | null, row: { count: number; done: boolean } | undefined): boolean {
-  if (!row) return false;
-  return kind === 'counter' ? row.count >= (goal ?? 0) : row.done;
 }
 
 // pastStreak = consecutive scheduled days completed up to (not including)
@@ -285,15 +260,7 @@ export function useHabits() {
     // 12 still means the habit is done), only floor at 0. `done` isn't
     // written here: for counter habits it's derived from count/goal (isDone
     // above), not stored.
-    const day = todayStr();
-    const now = new Date().toISOString();
-    db.insert(habitHistory)
-      .values({ id: habitLogId(id, day), habitId: id, date: day, count: Math.max(0, delta), done: false, updatedAt: now })
-      .onConflictDoUpdate({
-        target: habitHistory.id,
-        set: { count: sql`max(0, ${habitHistory.count} + ${delta})`, updatedAt: now },
-      })
-      .run();
+    addHabitCount(id, todayStr(), delta);
     recordCompletionIfFinished(id);
     // A clock running on it worked out its goal moment from the old count.
     rebaseHabitClock(id);
@@ -489,73 +456,6 @@ export function useHabits() {
       })
       .where(eq(habits.id, id))
       .run();
-    triggerSync();
-  }
-
-  /**
-   * Records a finish, and awards the medal when the run earned one.
-   *
-   * Reads the habit back out of SQLite rather than trusting `merged`: the
-   * toggle that triggered this hasn't reached the live query yet, and that is
-   * the very day that decides completion.
-   */
-  function recordCompletionIfFinished(id: string): void {
-    const row = db.select().from(habits).where(eq(habits.id, id)).all()[0];
-    if (!row?.challengeLengthDays || row.challengeCompletedAt) return;
-    const day = todayStr();
-    const state: ChallengeState = {
-      lengthDays: row.challengeLengthDays,
-      startedAt: row.challengeStartedAt ?? day,
-      completedAt: null,
-      skippedDays: parseSkippedDays(row.challengeSkippedDays),
-    };
-    const rows = db.select().from(habitHistory).where(eq(habitHistory.habitId, id)).all();
-    const byDate = new Map(rows.map(r => [r.date, { count: r.count, done: r.done }]));
-    const days = parseDays(row.days);
-    const runDays = challengeDaysOf(
-      state.startedAt,
-      day,
-      date => days.length === 0 || days.includes(toMondayFirstDow(new Date(date + 'T12:00:00'))),
-      date => isDone(row.kind, row.goal, byDate.get(date)),
-    );
-    if (!challengeProgress(state, runDays, day).complete) return;
-
-    // One transaction: the completion marker gates re-entry, so committing it
-    // before the award means an interrupted or failed insert leaves the run
-    // permanently medal-less — every later attempt returns early because
-    // challengeCompletedAt is already set.
-    const stamp = new Date().toISOString();
-    const next = challengeRecordCompletion(state, day);
-    const earnsBadge = challengeEarnsBadge(state);
-    db.transaction(tx => {
-      tx.update(habits)
-        .set({
-          challengeStartedAt: next.startedAt,
-          challengeCompletedAt: next.completedAt,
-          challengeSkippedDays: JSON.stringify(next.skippedDays),
-          updatedAt: stamp,
-        })
-        .where(eq(habits.id, id))
-        .run();
-      // Append-only: "Go again" clears the run's completion so the habit can
-      // start another, which would quietly decrement a badge already earned.
-      if (!earnsBadge) return;
-      tx.insert(achievements)
-        // Derived from the run, not random: this is read-then-write, so two
-        // quick taps — or two devices finishing the same run — would otherwise
-        // mint two medals for one challenge. A stable id makes the second a
-        // no-op.
-        .values({
-          id: challengeAwardId(id, state.startedAt),
-          kind: CHALLENGE_BADGE_KIND,
-          earnedOn: day,
-          habitId: id,
-          createdAt: stamp,
-          updatedAt: stamp,
-        })
-        .onConflictDoNothing()
-        .run();
-    });
     triggerSync();
   }
 

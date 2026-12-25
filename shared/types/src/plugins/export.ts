@@ -6,6 +6,7 @@
 import { parse, stringify } from 'yaml';
 
 import type { PluginRecord } from './compute.ts';
+import { withoutHabitLink } from './habit-link.ts';
 import { dailyRecordId } from './ids.ts';
 import { formatPath, type PluginIssue } from './issues.ts';
 import type { PluginManifest } from './manifest.ts';
@@ -31,7 +32,9 @@ export type PluginExportResult = { ok: true; value: PluginExport } | { ok: false
 
 export function serializePluginExport(value: Omit<PluginExport, 'pomodoso_plugin_export'>): string {
   // Tombstones stay out: an export is what the user has, not its history.
-  const live = { ...value, records: value.records.filter((r) => !r.deleted_at) };
+  // The habit connection is the user's permission for this install, not part
+  // of the app's data: it never travels in the file.
+  const live = { ...value, plugin: { ...value.plugin, settings: withoutHabitLink(value.plugin.settings) }, records: value.records.filter((r) => !r.deleted_at) };
   return stringify({ pomodoso_plugin_export: PLUGIN_EXPORT_VERSION, ...live }, { lineWidth: 0 });
 }
 
@@ -111,7 +114,7 @@ export function parsePluginExport(text: string): PluginExportResult {
     value: {
       pomodoso_plugin_export: PLUGIN_EXPORT_VERSION,
       exported_at: env.data.exported_at,
-      plugin: { id: env.data.plugin.id, manifest: manifest.manifest, settings: env.data.plugin.settings, installed_on: env.data.plugin.installed_on },
+      plugin: { id: env.data.plugin.id, manifest: manifest.manifest, settings: withoutHabitLink(env.data.plugin.settings), installed_on: env.data.plugin.installed_on },
       records: env.data.records as PluginRecord[],
     },
   };

@@ -17,7 +17,8 @@ import {
 } from '@pomodoso/types';
 
 import { recordChallengeCompletionIfFinished } from './challengeCompletion';
-import { db, now } from './db';
+import { db } from './db';
+import { addHabitCount } from './habitProgress';
 
 export const HABIT_TIMER_KEY = 'habit_timer';
 export const HABIT_TIMER_ALARM = 'habit-timer-goal';
@@ -63,27 +64,11 @@ async function addHabitSeconds(habitId: string, day: string, seconds: number): P
 
 async function saveHabitSeconds(habitId: string, day: string, seconds: number): Promise<void> {
   if (seconds <= 0) return;
-  // Read and write in one transaction: the popup's +/− changes the same row
-  // (also in a transaction), and IndexedDB runs the two one after the other,
-  // so neither can overwrite the other's change.
   await db.transaction('rw', db.habits, db.habitHistory, async () => {
     const habit = await db.habits.get(habitId);
     // A deleted habit gets no more time.
     if (!habit || habit.deletedAt) return;
-    const goal = habit?.goal;
-    const existing = await db.habitHistory.get([habitId, day]);
-    const before = existing?.count ?? 0;
-    const count = before + seconds;
-    const justCompleted = goal != null && count >= goal && before < goal;
-    await db.habitHistory.put({
-      habitId,
-      date: day,
-      ...(existing ?? {}),
-      count,
-      ...(goal != null ? { goal } : {}),
-      ...(justCompleted ? { completedAt: now() } : {}),
-      updatedAt: now(),
-    });
+    await addHabitCount(habitId, habit.goal, day, seconds);
   });
 }
 

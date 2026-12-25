@@ -1,10 +1,11 @@
 // Background side of the app clock (appTimer.ts): the one place it changes.
 
-import { APP_TIMER_KEY, appTimerData } from '@pomodoso/types/plugins';
+import { APP_TIMER_KEY, appTimerData, appTimerSeconds, localDayOf } from '@pomodoso/types/plugins';
 
 import { readAppTimer, type AppTimerOp } from './appTimer';
-import { db } from './db';
-import { updateRecord } from './plugins';
+import { creditHabitTime, finishHabitCredit, type HabitCredit } from './appHabit';
+import { db, localDate } from './db';
+import { writeRecordUpdate } from './plugins';
 
 let chain: Promise<unknown> = Promise.resolve();
 
@@ -20,15 +21,26 @@ async function stopNow(): Promise<void> {
   // Read and written in one transaction, so the time goes on top of the
   // current value. A deleted record, a deleted or disabled app, or a version
   // of it without the field: the time is discarded.
-  await db.transaction('rw', db.plugins, db.pluginRecords, async () => {
+  const credits = await db.transaction('rw', [db.plugins, db.pluginRecords, db.habits, db.habitHistory, db.settings], async () => {
+    const out: (HabitCredit | undefined)[] = [];
     const record = await db.pluginRecords.get(state.recordId);
-    if (!record || record.deletedAt) return;
+    if (!record || record.deletedAt) return out;
     const plugin = await db.plugins.get(record.pluginId);
-    if (!plugin || plugin.deletedAt || !plugin.enabled) return;
-    const data = appTimerData(plugin.manifest, record, state, Date.now());
-    if (data && data !== record.data) await updateRecord(plugin, record.id, data, env);
+    if (!plugin || plugin.deletedAt || !plugin.enabled) return out;
+    const at = Date.now();
+    const data = appTimerData(plugin.manifest, record, state, at);
+    if (!data || data === record.data) return out;
+    out.push(await writeRecordUpdate(plugin, record.id, data, env));
+    // The same seconds go to the connected habit, on the day the clock started.
+    const time = plugin.manifest.habit?.time;
+    if (time?.collection === record.collection && time.field === state.field) {
+      const day = localDayOf(new Date(state.startedAt).toISOString(), env.timezone);
+      out.push(await creditHabitTime(plugin, appTimerSeconds(state, at), day, localDate(env.timezone)));
+    }
+    return out;
   });
   await chrome.storage.local.remove(APP_TIMER_KEY);
+  for (const credit of credits) await finishHabitCredit(credit);
 }
 
 async function applyOp(op: AppTimerOp): Promise<void> {

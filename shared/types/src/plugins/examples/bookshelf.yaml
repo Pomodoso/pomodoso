@@ -36,6 +36,12 @@ computed:
   time_this_year: { sum: book, field: time_spent, where: { status: read }, range: this_year, by: finished_on }
   pages_in_progress: { sum: book, field: current_page, where: { status: reading } }
 
+# The user can connect a habit in the app's settings (off until then).
+habit:
+  label: Count toward a reading habit
+  time: { collection: book, field: time_spent }
+  done: { collection: book, when: { status: read } }
+
 views:
   - id: main
     blocks:

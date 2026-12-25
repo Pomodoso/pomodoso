@@ -1,8 +1,9 @@
 import { SYNC_EPOCH_KEY, SYNCED_SETTING_KEYS } from '@pomodoso/types';
+import { APP_HABIT_COUNTED_KEY, HABIT_LINK_KEY, habitLinkId, withoutHabitLink } from '@pomodoso/types/plugins/habit-link';
 import { db, normalizeWorkspaces, now, sanitizeHabitData } from './db';
 import { dropAppTimer } from './appTimer';
 import { dropHabitTimer } from './habitTimer';
-import type { HabitRow, HabitHistoryRow, ProjectRow, TaskRow, WorkspaceRow } from './db';
+import type { HabitRow, HabitHistoryRow, PluginRow, ProjectRow, TaskRow, WorkspaceRow } from './db';
 
 // auth_session contains JWT tokens — never export.
 // device_id identifies this install — importing it would clone another device's identity.
@@ -29,6 +30,8 @@ const EXCLUDED_SETTINGS = new Set([
   'sync_last_pull',
   'sync_choice',
   SYNC_EPOCH_KEY,
+  // Which app entries already counted toward a habit today, on this device.
+  APP_HABIT_COUNTED_KEY,
 ]);
 const isExcludedSetting = (key: string) =>
   EXCLUDED_SETTINGS.has(key) || key.endsWith('_synced_at');
@@ -60,6 +63,17 @@ function refreshSyncMeta<T extends { syncedAt?: string | undefined; updatedAt?: 
     if ('updatedAt' in rest) (rest as { updatedAt?: string }).updatedAt = ts;
     return rest as T;
   });
+}
+
+// An app's habit connection follows the habit's id when the restore gave it a
+// new one, and is cleared when the backup doesn't hold that habit.
+function relinkHabit(plugin: PluginRow, habits: { remap: Map<string, string>; habits: HabitRow[] }): PluginRow {
+  const link = habitLinkId(plugin.settings);
+  if (!link) return plugin;
+  const id = habits.remap.get(link) ?? link;
+  return habits.habits.some(h => h.id === id)
+    ? { ...plugin, settings: { ...plugin.settings, [HABIT_LINK_KEY]: id } }
+    : { ...plugin, settings: withoutHabitLink(plugin.settings) };
 }
 
 function withoutTimeDeletionSync(task: TaskRow): TaskRow {
@@ -165,7 +179,7 @@ export async function importDb(json: string): Promise<void> {
       db.detectionRules.bulkPut(refreshSyncMeta(rows('detectionRules') as never[])),
       db.achievements.bulkPut(refreshSyncMeta(rows('achievements') as never[])),
       // Without the sync plan this backup is the only copy of a plugin's data.
-      db.plugins.bulkPut(refreshSyncMeta(rows('plugins') as never[])),
+      db.plugins.bulkPut(refreshSyncMeta((rows('plugins') as PluginRow[]).map(p => relinkHabit(p, sane)))),
       db.pluginRecords.bulkPut(refreshSyncMeta(rows('pluginRecords') as never[])),
       // A restored preference's edit date is bumped, like a row's updatedAt in
       // refreshSyncMeta: with the backup's older date, the server's later value

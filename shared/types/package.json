@@ -37,6 +37,10 @@
       "import": "./src/plugins/ids.ts",
       "types": "./src/plugins/ids.ts"
     },
+    "./plugins/habit-link": {
+      "import": "./src/plugins/habit-link.ts",
+      "types": "./src/plugins/habit-link.ts"
+    },
     "./plugins/timer-state": {
       "import": "./src/plugins/timer-state.ts",
       "types": "./src/plugins/timer-state.ts"

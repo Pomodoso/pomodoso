@@ -1,5 +1,5 @@
 import { commitHabitTimer, fmtHabitTime, habitTimerElapsed, habitTimerGoalAt, habitTimerGoalDue, startHabitTimerState, type HabitTimerState } from '@pomodoso/types';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import { db } from '@/db/client';
 import { habitHistory, habits, settings } from '@/db/schema';
 import { cancelScheduledNotification, scheduleSessionEndNotification } from '@/notifications';
-import { habitLogId } from '@/utils/id';
+import { addHabitCount } from '@/utils/habitProgress';
 import { playSound } from '@/utils/sounds';
 import { triggerSync } from '@/utils/sync';
 
@@ -51,14 +51,7 @@ function addSeconds(habitId: string, day: string, seconds: number): void {
   // A deleted habit gets no more time.
   const habit = db.select().from(habits).where(eq(habits.id, habitId)).all()[0];
   if (!habit || habit.deletedAt) return;
-  const now = new Date().toISOString();
-  db.insert(habitHistory)
-    .values({ id: habitLogId(habitId, day), habitId, date: day, count: seconds, done: false, updatedAt: now })
-    .onConflictDoUpdate({
-      target: habitHistory.id,
-      set: { count: sql`${habitHistory.count} + ${seconds}`, updatedAt: now },
-    })
-    .run();
+  addHabitCount(habitId, day, seconds);
 }
 
 function todayCount(habitId: string, day: string): number {
