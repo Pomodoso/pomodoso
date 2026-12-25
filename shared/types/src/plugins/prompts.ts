@@ -13,6 +13,7 @@ import type { PluginRecord } from './compute.ts';
 import { addDays } from './dates.ts';
 import type { PluginHook } from './manifest.ts';
 import type { PluginRow } from './rows.ts';
+import { fieldLabel } from './view.ts';
 
 export type PromptHook = Extract<PluginHook, { ask: string }>;
 
@@ -139,6 +140,15 @@ export function pendingDayEnd(
 /** A `YYYY-MM-DD` day as "Wed, Dec 23": a calendar date, the same in every timezone. */
 export const promptDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/**
+ * The question for a day before yesterday, which the file's `ask` can't be
+ * used for. It names the field: an app's two picks would otherwise read alike.
+ */
+export function earlierDayQuestion({ plugin, hook }: PromptCandidate, day: string): string {
+  const field = plugin.manifest.collections.find((c) => c.key === hook.pick?.collection)?.fields.find((f) => f.key === hook.pick?.field);
+  return `You haven't filled in ${field ? `${fieldLabel(field)} for ` : ''}${promptDay(day)}`;
+}
 
 /**
  * Noon of `day` in `timeZone`, as an ISO timestamp: an instant that is on

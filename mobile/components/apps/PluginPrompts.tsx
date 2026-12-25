@@ -1,6 +1,7 @@
 import {
   addDays,
   breakKey,
+  earlierDayQuestion,
   EMPTY_PROMPT_STATE,
   fieldOptions,
   hookId,
@@ -66,7 +67,8 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   const { session } = useAuth();
   const plugins = usePlugins();
   const clock = usePluginClock();
-  const { data: stateRows } = useLiveQuery(db.select().from(settings).where(eq(settings.key, STATE_KEY)));
+  // Drizzle starts at [] before the first read: updatedAt says it has happened.
+  const { data: stateRows, updatedAt: stateReadAt } = useLiveQuery(db.select().from(settings).where(eq(settings.key, STATE_KEY)));
   const state = useMemo<PromptState>(() => {
     try {
       return { ...EMPTY_PROMPT_STATE, ...(stateRows?.[0] ? (JSON.parse(stateRows[0].value) as Partial<PromptState>) : {}) };
@@ -88,7 +90,7 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   const usable = useMemo(() => plugins?.filter(isSupported), [plugins]);
   const breakCandidates = useMemo(() => (usable ? promptHooks(usable, 'pomodoro_end') : []), [usable]);
   const dayEndCandidates = useMemo(() => (usable ? promptHooks(usable, 'day_end') : []), [usable]);
-  const { data: recordRows } = useLiveQuery(db.select().from(pluginRecord).where(isNull(pluginRecord.deletedAt)));
+  const { data: recordRows, updatedAt: recordsReadAt } = useLiveQuery(db.select().from(pluginRecord).where(isNull(pluginRecord.deletedAt)));
 
   useEffect(() => {
     if (!inBreak || breakCandidates.length === 0) return;
@@ -96,7 +98,7 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   }, [inBreak, key, breakCandidates]);
 
   // Like the extension: questions are asked only when signed in.
-  if (!session || !plugins || !recordRows) return null;
+  if (!session || !plugins) return null;
 
   let shown: { candidate: PromptCandidate; day: string; moreDays?: boolean; close: () => void } | undefined;
   const pick = inBreak && state.break?.key === key && !state.break.done ? state.break.hook : null;
@@ -107,7 +109,7 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
       day: today,
       close: () => updateState(s => (s.break?.key === key ? { ...s, break: { ...s.break, done: true } } : s)),
     };
-  } else {
+  } else if (stateReadAt && recordsReadAt) {
     const pending = pendingDayEnd(dayEndCandidates, state, yesterday, id =>
       recordRows.filter(r => r.pluginId === id).map(r => toEngineRecord(recordFromColumns(r))),
     );
@@ -135,14 +137,14 @@ function PromptCard({ candidate, day, moreDays, today, clock, close }: {
   // goes away, and released only if the write failed, so one question can't
   // log its answer twice.
   const lock = useRef(false);
-  const shownAt = useRef(Date.now());
+  const shownAt = useRef(performance.now());
   if (!evaluator) return null;
   const now = new Date().toISOString();
   // The file's `ask` is written about yesterday; earlier days get their own text.
   const earlier = day < addDays(today, -1);
-  const question = earlier ? `You haven't filled in ${promptDay(day)}` : evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
+  const question = earlier ? earlierDayQuestion(candidate, day) : evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
   const settle = (work: () => void) => {
-    if (lock.current || Date.now() - shownAt.current < PROMPT_ARM_MS) return;
+    if (lock.current || performance.now() - shownAt.current < PROMPT_ARM_MS) return;
     lock.current = true;
     setBusy(true);
     try {

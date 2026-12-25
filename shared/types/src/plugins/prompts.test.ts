@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { PluginRecord } from './compute.ts';
 import { addDays, localDayOf } from './dates.ts';
 import type { PluginHook, PluginManifest } from './manifest.ts';
-import { EMPTY_PROMPT_STATE, breakKey, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptDay, promptHooks } from './prompts.ts';
+import { EMPTY_PROMPT_STATE, breakKey, earlierDayQuestion, hookId, localNoon, pendingDayEnd, pickBreakPrompt, promptDay, promptHooks } from './prompts.ts';
 import type { PluginRow } from './rows.ts';
 
 function plugin(id: string, hooks: PluginHook[], extra: Partial<PluginRow> = {}): PluginRow {
@@ -133,6 +133,18 @@ test('a prompt day reads as its calendar date in any timezone', () => {
     if (tz === undefined) delete process.env['TZ'];
     else process.env['TZ'] = tz;
   }
+});
+
+test('the question for an earlier day names the field, so two picks of one app differ', () => {
+  const manifest = {
+    collections: [{ key: 'day_state', fields: [{ key: 'mood', type: 'select', label: 'Mood' }, { key: 'sleep_quality', type: 'select' }] }],
+    hooks: ['mood', 'sleep_quality'].map((field) => ({ on: 'day_end', ask: 'How was it?', pick: { collection: 'day_state', field } })),
+  } as unknown as PluginManifest;
+  const cands = promptHooks([{ ...pixels, manifest }], 'day_end');
+  assert.deepEqual(cands.map((c) => earlierDayQuestion(c, '2026-12-23')), [
+    "You haven't filled in Mood for Wed, Dec 23",
+    "You haven't filled in Sleep quality for Wed, Dec 23",
+  ]);
 });
 
 test('turns go by app: an app with two questions alternates them in its own turns', () => {

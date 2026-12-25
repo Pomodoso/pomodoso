@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import { addDays, fieldOptions, initialRecordData, templateFormat } from '@pomodoso/types/plugins';
@@ -10,6 +10,7 @@ import {
   EMPTY_PROMPT_STATE,
   PROMPT_ARM_MS,
   breakKey,
+  earlierDayQuestion,
   hookId,
   localNoon,
   pendingDayEnd,
@@ -55,7 +56,9 @@ export function PluginPrompts({ timerStatus, sessionId, pomosCompletedToday, tim
   weekStart: number;
 }) {
   const plugins = useLiveQuery(() => db.plugins.toArray(), []);
-  const stateRow = useLiveQuery(() => db.settings.get(STATE_KEY), []);
+  // Wrapped, so "not read yet" and "no row" differ: a dismissed question must not flash.
+  const stateResult = useLiveQuery(async () => ({ row: await db.settings.get(STATE_KEY) }), []);
+  const stateRow = stateResult?.row;
   const state: PromptState = { ...EMPTY_PROMPT_STATE, ...(stateRow?.value as Partial<PromptState> | undefined) };
   const today = localDate(timezone);
   const yesterday = addDays(today, -1);
@@ -66,10 +69,23 @@ export function PluginPrompts({ timerStatus, sessionId, pomosCompletedToday, tim
   const breakCandidates = useMemo(() => (usable ? promptHooks(usable, 'pomodoro_end') : []), [usable]);
   const dayEndCandidates = useMemo(() => (usable ? promptHooks(usable, 'day_end') : []), [usable]);
   const dayEndPluginIds = dayEndCandidates.map((c) => c.plugin.id).join(',');
-  const dayEndRecords = useLiveQuery(
-    async () => (dayEndPluginIds ? (await db.pluginRecords.where('pluginId').anyOf(dayEndPluginIds.split(',')).toArray()).map((r) => ({ pluginId: r.pluginId, record: toEngineRecord(r) })) : []),
+  const recordsResult = useLiveQuery(
+    async () => ({
+      ids: dayEndPluginIds,
+      rows: dayEndPluginIds ? (await db.pluginRecords.where('pluginId').anyOf(dayEndPluginIds.split(',')).toArray()).map((r) => ({ pluginId: r.pluginId, record: toEngineRecord(r) })) : [],
+    }),
     [dayEndPluginIds],
   );
+  // useLiveQuery keeps the previous result while new deps load: with another
+  // app's records (or none) an answered day would look open.
+  const dayEndRecords = recordsResult?.ids === dayEndPluginIds ? recordsResult.rows : undefined;
+
+  // Keyboard focus follows from a card to the one that replaces it.
+  const handoff = useRef(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!wrapper.current) handoff.current = false;
+  });
 
   // A new break picks its question once; the pick is persisted so reopening
   // the popup shows the same one and the next break rotates.
@@ -89,7 +105,7 @@ export function PluginPrompts({ timerStatus, sessionId, pomosCompletedToday, tim
       day: today,
       close: () => updateState((s) => (s.break?.key === key ? { ...s, break: { ...s.break, done: true } } : s)),
     };
-  } else if (dayEndRecords) {
+  } else if (stateResult && dayEndRecords) {
     const pending = pendingDayEnd(dayEndCandidates, state, yesterday, (id) => dayEndRecords.filter((r) => r.pluginId === id).map((r) => r.record));
     if (pending) {
       const id = hookId(pending.candidate.plugin.id, pending.candidate.index);
@@ -98,13 +114,13 @@ export function PluginPrompts({ timerStatus, sessionId, pomosCompletedToday, tim
   }
   if (!shown) return null;
   return (
-    <div style={{ padding: '10px 14px 0' }}>
-      <PromptCard key={`${hookId(shown.candidate.plugin.id, shown.candidate.index)}@${shown.day}`} {...shown} today={today} timezone={timezone} weekStart={weekStart} />
+    <div ref={wrapper} style={{ padding: '10px 14px 0' }}>
+      <PromptCard key={`${hookId(shown.candidate.plugin.id, shown.candidate.index)}@${shown.day}`} {...shown} today={today} timezone={timezone} weekStart={weekStart} handoff={handoff} />
     </div>
   );
 }
 
-function PromptCard({ candidate, day, moreDays, today, timezone, weekStart, close }: {
+function PromptCard({ candidate, day, moreDays, today, timezone, weekStart, close, handoff }: {
   candidate: PromptCandidate;
   day: string;
   moreDays?: boolean;
@@ -112,6 +128,7 @@ function PromptCard({ candidate, day, moreDays, today, timezone, weekStart, clos
   timezone: string;
   weekStart: number;
   close: () => Promise<void>;
+  handoff: MutableRefObject<boolean>;
 }) {
   const { plugin, hook } = candidate;
   const { evaluator } = usePluginData(plugin, timezone, weekStart);
@@ -120,21 +137,37 @@ function PromptCard({ candidate, day, moreDays, today, timezone, weekStart, clos
   // two clicks can land before a re-render.
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const shownAt = useRef(Date.now());
+  const shownAt = useRef(performance.now());
+  const root = useRef<HTMLDivElement | null>(null);
+  const hasFocus = () => Boolean(root.current?.contains(document.activeElement));
+  // Replaced without a click (sync, a new day) while focused.
+  useLayoutEffect(() => () => { if (hasFocus()) handoff.current = true; }, []);
+  // Stable, so it runs when the card appears, not on every render: the card
+  // being replaced must not take its own handoff.
+  const attach = useCallback((el: HTMLDivElement | null) => {
+    root.current = el;
+    if (!el || !handoff.current) return;
+    handoff.current = false;
+    // Only if focus is nowhere: not if the user has moved on.
+    if (document.activeElement === null || document.activeElement === document.body) el.focus();
+  }, [handoff]);
   if (!evaluator) return null;
   const env = { timezone, weekStart };
   const now = new Date().toISOString();
   // The file's `ask` is written about yesterday; earlier days get their own text.
   const earlier = day < addDays(today, -1);
-  const question = earlier ? `You haven't filled in ${promptDay(day)}` : evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
+  const question = earlier ? earlierDayQuestion(candidate, day) : evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
   const settle = async (work: () => Promise<unknown>) => {
-    if (lock.current || Date.now() - shownAt.current < PROMPT_ARM_MS) return;
+    if (lock.current || performance.now() - shownAt.current < PROMPT_ARM_MS) return;
     lock.current = true;
+    // Read before the buttons are disabled, which drops their focus.
+    handoff.current = hasFocus();
     setBusy(true);
     try {
       await work();
     } catch (e) {
       lock.current = false;
+      handoff.current = false;
       setBusy(false);
       throw e;
     }
@@ -185,7 +218,12 @@ function PromptCard({ candidate, day, moreDays, today, timezone, weekStart, clos
   }
 
   return (
-    <div role="group" aria-label={`${plugin.manifest.name} asks`} style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div
+      ref={attach}
+      tabIndex={-1}
+      role="group"
+      aria-label={`${plugin.manifest.name} asks${day === today ? '' : ` about ${promptDay(day)}`}`}
+      style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <PluginIcon icon={plugin.manifest.icon} name={plugin.manifest.name} size={22} />
         <span style={{ flex: 1, minWidth: 0 }}>
