@@ -1,6 +1,7 @@
 import {
   addDays,
   breakKey,
+  earlierDayQuestion,
   EMPTY_PROMPT_STATE,
   fieldOptions,
   hookId,
@@ -8,6 +9,8 @@ import {
   localNoon,
   pendingDayEnd,
   pickBreakPrompt,
+  PROMPT_ARM_MS,
+  promptDay,
   promptHooks,
   templateFormat,
   type PromptCandidate,
@@ -31,7 +34,8 @@ import { Chip, PluginIcon, ui } from './primitives';
 
 // Ports the extension's PluginPrompts: an app's question as a card on Today,
 // never blocking the timer. `pomodoro_end` questions show during a break, one
-// per break, rotating between apps; `day_end` questions ask about yesterday.
+// per break, rotating between apps; `day_end` questions ask about yesterday or an
+// earlier day still empty.
 // The picking logic is shared (@pomodoso/types/plugins' prompts.ts); its
 // state is kept in settings under the same key as the extension's.
 
@@ -63,7 +67,8 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   const { session } = useAuth();
   const plugins = usePlugins();
   const clock = usePluginClock();
-  const { data: stateRows } = useLiveQuery(db.select().from(settings).where(eq(settings.key, STATE_KEY)));
+  // Drizzle starts at [] before the first read: updatedAt says it has happened.
+  const { data: stateRows, updatedAt: stateReadAt } = useLiveQuery(db.select().from(settings).where(eq(settings.key, STATE_KEY)));
   const state = useMemo<PromptState>(() => {
     try {
       return { ...EMPTY_PROMPT_STATE, ...(stateRows?.[0] ? (JSON.parse(stateRows[0].value) as Partial<PromptState>) : {}) };
@@ -85,7 +90,7 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   const usable = useMemo(() => plugins?.filter(isSupported), [plugins]);
   const breakCandidates = useMemo(() => (usable ? promptHooks(usable, 'pomodoro_end') : []), [usable]);
   const dayEndCandidates = useMemo(() => (usable ? promptHooks(usable, 'day_end') : []), [usable]);
-  const { data: recordRows } = useLiveQuery(db.select().from(pluginRecord).where(isNull(pluginRecord.deletedAt)));
+  const { data: recordRows, updatedAt: recordsReadAt } = useLiveQuery(db.select().from(pluginRecord).where(isNull(pluginRecord.deletedAt)));
 
   useEffect(() => {
     if (!inBreak || breakCandidates.length === 0) return;
@@ -93,9 +98,9 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
   }, [inBreak, key, breakCandidates]);
 
   // Like the extension: questions are asked only when signed in.
-  if (!session || !plugins || !recordRows) return null;
+  if (!session || !plugins) return null;
 
-  let shown: { candidate: PromptCandidate; day: string; close: () => void } | undefined;
+  let shown: { candidate: PromptCandidate; day: string; moreDays?: boolean; close: () => void } | undefined;
   const pick = inBreak && state.break?.key === key && !state.break.done ? state.break.hook : null;
   const breakCandidate = pick ? breakCandidates.find(c => hookId(c.plugin.id, c.index) === pick) : undefined;
   if (breakCandidate) {
@@ -104,22 +109,23 @@ export function PluginPrompts({ inBreak, sessionId, pomosToday }: {
       day: today,
       close: () => updateState(s => (s.break?.key === key ? { ...s, break: { ...s.break, done: true } } : s)),
     };
-  } else {
-    const c = pendingDayEnd(dayEndCandidates, state, yesterday, id =>
+  } else if (stateReadAt && recordsReadAt) {
+    const pending = pendingDayEnd(dayEndCandidates, state, yesterday, id =>
       recordRows.filter(r => r.pluginId === id).map(r => toEngineRecord(recordFromColumns(r))),
     );
-    if (c) {
-      const id = hookId(c.plugin.id, c.index);
-      shown = { candidate: c, day: yesterday, close: () => updateState(s => ({ ...s, dayEnd: { ...s.dayEnd, [id]: yesterday } })) };
+    if (pending) {
+      const id = hookId(pending.candidate.plugin.id, pending.candidate.index);
+      shown = { ...pending, close: () => updateState(s => ({ ...s, dayEnd: { ...s.dayEnd, [id]: yesterday } })) };
     }
   }
   if (!shown) return null;
-  return <PromptCard key={hookId(shown.candidate.plugin.id, shown.candidate.index)} {...shown} today={today} clock={clock} />;
+  return <PromptCard key={`${hookId(shown.candidate.plugin.id, shown.candidate.index)}@${shown.day}`} {...shown} today={today} clock={clock} />;
 }
 
-function PromptCard({ candidate, day, today, clock, close }: {
+function PromptCard({ candidate, day, moreDays, today, clock, close }: {
   candidate: PromptCandidate;
   day: string;
+  moreDays?: boolean;
   today: string;
   clock: PluginClock;
   close: () => void;
@@ -131,22 +137,24 @@ function PromptCard({ candidate, day, today, clock, close }: {
   // goes away, and released only if the write failed, so one question can't
   // log its answer twice.
   const lock = useRef(false);
+  const shownAt = useRef(performance.now());
   if (!evaluator) return null;
   const now = new Date().toISOString();
-  const question = evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
+  // The file's `ask` is written about yesterday; earlier days get their own text.
+  const earlier = day < addDays(today, -1);
+  const question = earlier ? earlierDayQuestion(candidate, day) : evaluator.template(hook.ask, templateFormat(plugin.manifest, now));
   const settle = (work: () => void) => {
-    if (lock.current) return;
+    if (lock.current || performance.now() - shownAt.current < PROMPT_ARM_MS) return;
     lock.current = true;
     setBusy(true);
     try {
       work();
-      close();
     } catch {
       lock.current = false;
       setBusy(false);
     }
   };
-  const dismiss = () => settle(() => {});
+  const dismiss = () => settle(close);
   const occurredAt = day === today ? undefined : localNoon(day, clock.timeZone);
 
   let actions: React.ReactNode = null;
@@ -161,7 +169,10 @@ function PromptCard({ candidate, day, today, clock, close }: {
             disabled={busy}
             style={styles.yes}
             onPress={() =>
-              settle(() => addRecord(plugin, c.key, initialRecordData(c, resolveSet(yes.set, v => evaluator.value(v))), clock, occurredAt ? { occurredAt } : {}))
+              settle(() => {
+                addRecord(plugin, c.key, initialRecordData(c, resolveSet(yes.set, v => evaluator.value(v))), clock, occurredAt ? { occurredAt } : {});
+                close();
+              })
             }
           >
             <Text style={styles.yesText}>Yes</Text>
@@ -175,7 +186,11 @@ function PromptCard({ candidate, day, today, clock, close }: {
     const field = c?.fields.find(f => f.key === p.field);
     if (c && field) {
       actions = fieldOptions(c.key, field, plugin.settings).map(o => (
-        <Chip key={o.value} label={o.label} color={o.color} on={false} disabled={busy} onPress={() => settle(() => setDaily(plugin, c.key, day, { [field.key]: o.value }, clock))} />
+        <Chip key={o.value} label={o.label} color={o.color} on={false} disabled={busy} onPress={() => settle(() => {
+          setDaily(plugin, c.key, day, { [field.key]: o.value }, clock);
+          // A day_end answer is its record: closing would also close the days before it.
+          if (day === today) close();
+        })} />
       ));
     }
   }
@@ -187,11 +202,11 @@ function PromptCard({ candidate, day, today, clock, close }: {
         <View style={{ flex: 1 }}>
           <Text style={styles.app}>
             {plugin.manifest.name}
-            {day !== today ? ' · yesterday' : ''}
+            {day === today ? '' : ` · ${earlier ? promptDay(day) : 'yesterday'}`}
           </Text>
           <Text style={styles.question}>{question}</Text>
         </View>
-        <Pressable onPress={dismiss} disabled={busy} hitSlop={8} accessibilityLabel="Dismiss">
+        <Pressable onPress={dismiss} disabled={busy} hitSlop={8} accessibilityLabel={moreDays ? 'Dismiss all pending days' : 'Dismiss'}>
           <Text style={{ fontSize: 18, color: colors.textTertiary }}>×</Text>
         </Pressable>
       </View>
