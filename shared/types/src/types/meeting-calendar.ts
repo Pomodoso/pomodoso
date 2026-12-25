@@ -397,17 +397,22 @@ export function planMeetingImport(input: {
 interface MergeableWorkspace {
   id: string;
   name: string;
+  createdAt: string;
   deletedAt?: string | null | undefined;
 }
 
 /** The living workspace that took over `wsId` when same-named ones were merged
  *  (the smallest id, as in the merge itself). Null when `wsId` is alive, or
- *  nothing took its place. */
+ *  nothing took its place: a merge needs both, so one created after `wsId` was
+ *  deleted is a new workspace, not its successor. */
 export function workspaceSuccessor(workspaces: readonly MergeableWorkspace[], wsId: string): string | null {
   const gone = workspaces.find(w => w.id === wsId);
   if (!gone?.deletedAt) return null;
   const key = gone.name.trim().toLowerCase();
-  const living = workspaces.filter(w => !w.deletedAt && w.name.trim().toLowerCase() === key).map(w => w.id);
+  const deletedAt = Date.parse(gone.deletedAt);
+  const living = workspaces
+    .filter(w => !w.deletedAt && w.name.trim().toLowerCase() === key && Date.parse(w.createdAt) <= deletedAt)
+    .map(w => w.id);
   return living.sort((a, b) => a.localeCompare(b))[0] ?? null;
 }
 

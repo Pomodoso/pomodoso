@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { db } from '@/db/client';
 import { meeting, settings } from '@/db/schema';
 import type { MeetingRow, MeetingTrackMode } from '@/db/schema';
-import { getAllCalendarConnections } from '@/utils/googleCalendar';
+import { getAllCalendarConnections, onCalendarsMoved } from '@/utils/googleCalendar';
 import { parseMeetingTime } from '@/utils/meetingTime';
 import { triggerSync } from '@/utils/sync';
 
@@ -37,13 +37,15 @@ let lastSelections: CalendarSelections = {};
  *  no live query: read again each time the screen comes into focus. */
 function useCalendarSelections(): CalendarSelections {
   const [selections, setSelections] = useState(lastSelections);
-  useFocusEffect(useCallback(() => {
+  const read = useCallback(() => {
     void getAllCalendarConnections().then(next => {
       if (JSON.stringify(next) === JSON.stringify(lastSelections)) return setSelections(lastSelections);
       lastSelections = next;
       setSelections(next);
     });
-  }, []));
+  }, []);
+  useFocusEffect(read);
+  useEffect(() => onCalendarsMoved(read), [read]);
   return selections;
 }
 

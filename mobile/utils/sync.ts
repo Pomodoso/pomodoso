@@ -1252,8 +1252,10 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   // Same-named workspaces from other installs/devices converge into one
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).
-  if (normalizeWorkspaces()) {
-    workspacesMerged?.();
+  const merged = normalizeWorkspaces();
+  // Also when this device merged nothing: another one's merge arrives by pull.
+  workspacesMerged?.();
+  if (merged) {
     await push(client, scope, epoch, deviceId);
   }
 }

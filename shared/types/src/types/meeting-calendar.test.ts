@@ -257,16 +257,29 @@ test('over the bound the oldest days go, never what was just heard', () => {
   assert.equal(after['k0'], undefined);
 });
 
+const ws = (id: string, name: string, over: { createdAt?: string; deletedAt?: string } = {}) =>
+  ({ id, name, createdAt: '2026-01-01T00:00:00Z', ...over });
+const gone = { deletedAt: '2026-02-01T00:00:00Z' };
+
 test('a merged workspace is succeeded by the living one of the same name with the smallest id', () => {
-  const workspaces = [
-    { id: 'c', name: 'Personal' }, { id: 'b', name: ' personal ' }, { id: 'd', name: 'Personal', deletedAt: 'x' },
-    { id: 'a', name: 'Work', deletedAt: 'x' },
-  ];
+  const workspaces = [ws('c', 'Personal'), ws('b', ' personal '), ws('d', 'Personal', gone), ws('a', 'Work', gone)];
   assert.equal(workspaceSuccessor(workspaces, 'd'), 'b');
   assert.equal(workspaceSuccessor(workspaces, 'c'), null);
   // Deleted with no namesake, or unknown: nothing takes its records.
   assert.equal(workspaceSuccessor(workspaces, 'a'), null);
   assert.equal(workspaceSuccessor(workspaces, 'z'), null);
+});
+
+test('a workspace created again after the deletion is not a successor', () => {
+  // Same instant in another offset counts as existing then.
+  const recreated = ws('a', 'Work', { createdAt: '2026-02-01T00:00:01Z' });
+  assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated], 'd'), null);
+  const then = ws('e', 'Work', { createdAt: '2026-01-31T21:00:00-03:00' });
+  assert.equal(workspaceSuccessor([ws('d', 'Work', gone), recreated, then], 'd'), 'e');
+});
+
+test('a survivor renamed since the merge no longer matches', () => {
+  assert.equal(workspaceSuccessor([ws('a', 'Home'), ws('d', 'Personal', gone)], 'd'), null);
 });
 
 test('calendar records follow a merged workspace, unless the destination has its own', () => {
