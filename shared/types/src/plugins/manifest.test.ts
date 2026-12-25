@@ -8,7 +8,7 @@ import type { PluginManifest } from './manifest.ts';
 import { parsePluginFile, validatePluginData } from './parse.ts';
 import { z } from './zod.ts';
 
-const EXAMPLES = ['quit-smoking', 'year-in-pixels', 'reading-list', 'bookshelf', 'movieshelf'] as const;
+const EXAMPLES = ['quit-smoking', 'year-in-pixels', 'reading-list', 'bookshelf', 'movieshelf', 'bookmarks'] as const;
 
 const example = (name: string) => readFileSync(new URL(`./examples/${name}.yaml`, import.meta.url), 'utf8');
 
