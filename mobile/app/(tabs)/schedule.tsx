@@ -75,13 +75,13 @@ export default function ScheduleScreen(): React.JSX.Element {
         />
 
         {startingSoon && (
-          <View style={styles.soon}>
+          <View style={[styles.soon, largeText && { flexWrap: 'wrap' }]}>
             <Text style={styles.soonIcon}>🔔</Text>
-            <View style={styles.soonBody}>
+            <View style={[styles.soonBody, largeText && { flexBasis: '100%' }]}>
               <Text style={styles.soonLabel}>
                 Starting in {startingSoon.minutesUntil} minute{startingSoon.minutesUntil === 1 ? '' : 's'}
               </Text>
-              <Text style={styles.soonTitle} numberOfLines={1}>{startingSoon.title || 'Meeting'}</Text>
+              <Text style={styles.soonTitle} numberOfLines={largeText ? 3 : 1}>{startingSoon.title || 'Meeting'}</Text>
             </View>
             <Pressable accessibilityRole="button" style={styles.soonBtn} onPress={() => start(startingSoon)} accessibilityLabel={`Track ${startingSoon.title || 'Meeting'}`}>
               <Text style={styles.soonBtnText}>▶ Track</Text>

@@ -545,11 +545,11 @@ function ListBlock({ block: b, ctx }: { block: Extract<PluginBlock, { type: 'lis
                 accessibilityActions={canMove ? [{ name: 'move', label: 'Move' }] : undefined}
                 onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'move') setMoving(r.id); }}
               >
-                <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={1}>
+                <Text style={[s.listTitle, typeof url === 'string' && url ? { color: colors.info } : null]} numberOfLines={largeText ? 4 : 1}>
                   {primary}
                   {b.opens && ctx.openRecord && !(typeof url === 'string' && url) ? <Text style={{ color: colors.textTertiary }}> ›</Text> : null}
                 </Text>
-                {secondary ? <Text style={s.listMeta} numberOfLines={1}>{secondary}</Text> : null}
+                {secondary ? <Text style={s.listMeta} numberOfLines={largeText ? 4 : 1}>{secondary}</Text> : null}
               </Pressable>
               {isMoving ? null : <RecordClocks name={primary} collection={c} record={r} timer={ctx.timer} readOnly={ctx.readOnly} />}
               {picked ? (

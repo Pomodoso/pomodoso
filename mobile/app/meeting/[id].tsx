@@ -10,6 +10,7 @@ import { DescriptionEditor } from '@/components/DescriptionEditor';
 import { FormattedText } from '@/components/FormattedText';
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { colors, fontMono } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 import type { MeetingTrackMode } from '@/db/schema';
 import {
   durationLabel,
@@ -36,6 +37,7 @@ const TRACK_MODES: { value: MeetingTrackMode; label: string }[] = [
 ];
 
 export default function MeetingDetailScreen(): React.JSX.Element {
+  const largeText = useLargeText();
   const { id } = useLocalSearchParams<{ id: string }>();
   const meeting = useMeeting(id);
   const history = useMeetingHistory(meeting);
@@ -123,6 +125,8 @@ export default function MeetingDetailScreen(): React.JSX.Element {
           <Text style={styles.titleInput}>{m.title || 'Meeting'}</Text>
         ) : (
           <TextInput
+            // One line that scrolls: capped so more of the title stays in view.
+            maxFontSizeMultiplier={2}
             style={styles.titleInput}
             accessibilityLabel="Meeting title"
             value={title}
@@ -157,12 +161,12 @@ export default function MeetingDetailScreen(): React.JSX.Element {
         {fromCalendar && <Text style={styles.fromCalendar}>Title and description come from {m.calendarName ?? 'Google Calendar'}.</Text>}
 
         <Text style={styles.label}>Show in Today</Text>
-        <View style={styles.modes}>
+        <View style={[styles.modes, largeText && { flexDirection: 'column' }]}>
           {TRACK_MODES.map(o => (
             <Pressable
               accessibilityRole="button"
               key={o.value}
-              style={[styles.mode, m.trackMode === o.value && styles.modeOn]}
+              style={[styles.mode, largeText && { flex: 0 }, m.trackMode === o.value && styles.modeOn]}
               onPress={() => updateMeeting(m.id, { trackMode: o.value })}
               accessibilityLabel={`Show in Today: ${o.value === 'once' && day !== today ? 'This day only' : o.label}`}
               accessibilityState={{ selected: m.trackMode === o.value }}
@@ -238,7 +242,7 @@ function Header({ onBack, meta }: { onBack: () => void; meta: string }): React.J
   return (
     <View style={styles.header}>
       <BackButton onPress={onBack} />
-      <Text style={styles.headerTitle}>Meeting</Text>
+      <Text style={styles.headerTitle} maxFontSizeMultiplier={2}>Meeting</Text>
       <Text style={styles.headerMeta}>{meta}</Text>
     </View>
   );
@@ -246,8 +250,8 @@ function Header({ onBack, meta }: { onBack: () => void; meta: string }): React.J
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 10 },
-  headerTitle: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.text },
+  header: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 10 },
+  headerTitle: { flexGrow: 1, fontSize: 16, fontWeight: '700', color: colors.text },
   headerMeta: { fontSize: 12, color: colors.textTertiary, fontFamily: fontMono },
   notFound: { textAlign: 'center', marginTop: 40, fontSize: 14, color: colors.textTertiary },
   scroll: { paddingHorizontal: 20, paddingBottom: 60 },

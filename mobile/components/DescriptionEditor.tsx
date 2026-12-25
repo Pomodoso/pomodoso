@@ -67,7 +67,7 @@ export function DescriptionEditor({ value, onChange, onCommit, label = 'Descript
           <View style={styles.toolbar}>
             {BUTTONS.map(b => (
               <Pressable accessibilityRole="button" key={b.kind} onPress={() => format(b.kind)} style={styles.fmtBtn} hitSlop={4} accessibilityLabel={b.name}>
-                <Text style={[styles.fmtText, b.style]}>{b.label}</Text>
+                <Text style={[styles.fmtText, b.style]} maxFontSizeMultiplier={1.4}>{b.label}</Text>
               </Pressable>
             ))}
           </View>

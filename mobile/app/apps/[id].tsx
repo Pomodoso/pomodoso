@@ -12,6 +12,7 @@ import { Button, PluginIcon, ui } from '@/components/apps/primitives';
 import { PluginView, type PluginActions } from '@/components/apps/PluginView';
 import { SettingsFields } from '@/components/apps/SettingsFields';
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 import { useAppTimer } from '@/hooks/useAppTimer';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugin, usePluginClock, usePluginData, usePluginTasks } from '@/hooks/usePlugins';
@@ -210,11 +211,12 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
 }
 
 function Header({ title, icon, onBack, right }: { title: string; icon?: React.ReactNode; onBack: () => void; right?: React.ReactNode }): React.JSX.Element {
+  const largeText = useLargeText();
   return (
     <View style={styles.header}>
       <BackButton onPress={onBack} />
       {icon}
-      <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
+      <Text style={styles.headerTitle} numberOfLines={largeText ? 3 : 1} maxFontSizeMultiplier={2}>{title}</Text>
       {right ?? <View style={{ width: 21 }} />}
     </View>
   );

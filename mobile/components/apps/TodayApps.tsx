@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { colors } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePluginClock, usePluginData, usePlugins } from '@/hooks/usePlugins';
 import { addRecord, deleteRecord, localToday, setDaily, setTodayOrder, updateRecord, type PluginClock } from '@/utils/plugins';
@@ -96,10 +97,11 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
   /** Move mode: the card's own controls are off, and the picked one shows ‹ ›. */
   mover: Mover | undefined;
 }): React.JSX.Element | null {
+  const largeText = useLargeText();
   const { evaluator } = usePluginData(plugin, clock);
   if (!evaluator) return null;
   const today = localToday(clock.timeZone);
-  const wide = widgetIsWide(plugin.manifest, evaluator, today);
+  const wide = largeText || widgetIsWide(plugin.manifest, evaluator, today);
   const width = wide ? row : (row - GAP) / 2;
   const guard = (f: () => void) => {
     try {
