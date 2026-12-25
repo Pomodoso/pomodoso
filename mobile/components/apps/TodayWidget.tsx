@@ -82,6 +82,7 @@ export function TodayWidget(props: TodayWidgetProps): React.JSX.Element | null {
             </Text>
             {c && w.subtract ? (
               <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={`Remove the last one from ${label}`}
                 disabled={props.readOnly || !last}
                 onPress={() => last && void props.remove(last)}
@@ -93,6 +94,7 @@ export function TodayWidget(props: TodayWidgetProps): React.JSX.Element | null {
             ) : null}
             {c ? (
               <Pressable
+                accessibilityRole="button"
                 accessibilityLabel={`Add to ${label}`}
                 disabled={props.readOnly}
                 onPress={() => void props.add(c.key, initialRecordData(c))}
@@ -125,7 +127,7 @@ export function TodayWidget(props: TodayWidgetProps): React.JSX.Element | null {
       const shown = rows.slice(0, LIST_ROWS);
       const fmt = (v: PluginValue) => (v === null || v === undefined || v === '' ? '' : formatStat(v, 'number', now));
       const row = (key: string, title: string, badge: string, onPress: () => void) => (
-        <Pressable key={key} disabled={!props.open} onPress={onPress} style={s.listRow}>
+        <Pressable accessibilityRole="button" key={key} disabled={!props.open} onPress={onPress} style={s.listRow} accessibilityLabel={[title, badge].filter(Boolean).join(', ')}>
           <Text style={{ flex: 1, fontSize: 14, color: colors.text }} numberOfLines={1}>{title}</Text>
           {badge ? <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary }}>{badge}</Text> : null}
           <Text style={{ color: colors.textTertiary, fontSize: 14 }}>›</Text>
@@ -236,7 +238,7 @@ function RecordCard(props: TodayWidgetProps & { widget: RecordSpec; label: strin
           </Text>
           <View style={[s.row, { gap: 6 }]}>
             <Text style={s.caption}>{field?.label ?? w.field}</Text>
-            <NumberBox key={`${rec.id}:${value ?? ''}`} value={value} disabled={props.readOnly} onSave={v => void props.update(rec, { ...rec.data, [w.field]: v })} />
+            <NumberBox label={field?.label ?? w.field} key={`${rec.id}:${value ?? ''}`} value={value} disabled={props.readOnly} onSave={v => void props.update(rec, { ...rec.data, [w.field]: v })} />
             {max !== undefined ? <Text style={s.caption}>/ {formatStat(max, 'number', now)}</Text> : null}
           </View>
           {max !== undefined && max > 0 ? (
@@ -253,7 +255,7 @@ function RecordCard(props: TodayWidgetProps & { widget: RecordSpec; label: strin
   );
 }
 
-function NumberBox({ value, disabled, onSave }: { value: number | undefined; disabled: boolean; onSave: (v: number | null) => void }): React.JSX.Element {
+function NumberBox({ label, value, disabled, onSave }: { label: string; value: number | undefined; disabled: boolean; onSave: (v: number | null) => void }): React.JSX.Element {
   const [text, setText] = useState(value === undefined ? '' : String(value));
   const save = () => {
     const v = text.trim() === '' ? null : Number(text.replace(',', '.'));
@@ -267,7 +269,7 @@ function NumberBox({ value, disabled, onSave }: { value: number | undefined; dis
       editable={!disabled}
       keyboardType="decimal-pad"
       returnKeyType="done"
-      accessibilityLabel="Value"
+      accessibilityLabel={label}
       onChangeText={setText}
       onBlur={save}
       onSubmitEditing={save}
@@ -297,7 +299,7 @@ function SelectToday(props: TodayWidgetProps & { widget: SelectTodaySpec; label:
         <View style={[s.row, { gap: 6 }]}>
           {chosen.color ? <View style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: chosen.color }} /> : null}
           <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>{chosen.label}</Text>
-          <Pressable disabled={props.readOnly} onPress={() => setChanging(true)} style={{ marginLeft: 'auto' }} hitSlop={6}>
+          <Pressable accessibilityRole="button" disabled={props.readOnly} onPress={() => setChanging(true)} style={{ marginLeft: 'auto' }} hitSlop={6} accessibilityLabel={`Change ${label}`}>
             <Text style={{ fontSize: 12, color: colors.textSecondary, textDecorationLine: 'underline' }}>Change</Text>
           </Pressable>
         </View>
@@ -342,8 +344,17 @@ function num(v: PluginValue): number | undefined {
 
 function Card({ manifest, label, onOpen, onLongPress, children }: TodayWidgetProps & { label: string; children: ReactNode }): React.JSX.Element {
   return (
-    <Pressable onPress={onOpen} onLongPress={onLongPress} style={[ui.card, { paddingHorizontal: 12, paddingVertical: 10, gap: 8 }]}>
-      <View style={[s.row, { gap: 6 }]}>
+    // The card holds controls of its own, so for VoiceOver its header stands for it.
+    <Pressable accessible={false} onPress={onOpen} onLongPress={onLongPress} style={[ui.card, { paddingHorizontal: 12, paddingVertical: 10, gap: 8 }]}>
+      <View
+        style={[s.row, { gap: 6 }]}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${label}`}
+        onAccessibilityTap={onOpen}
+        accessibilityActions={onLongPress ? [{ name: 'move', label: 'Move' }] : undefined}
+        onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'move') onLongPress?.(); }}
+      >
         <PluginIcon icon={manifest.icon} name={manifest.name} size={20} />
         <Text style={[ui.label, { flex: 1, fontSize: 12 }]} numberOfLines={1}>{label}</Text>
       </View>

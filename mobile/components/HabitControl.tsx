@@ -7,7 +7,7 @@ import { colors, fontMono } from '@/constants/theme';
 
 interface HabitControlProps {
   /** The habit's name, for what the controls are called. */
-  name?: string;
+  name: string;
   kind: 'boolean' | 'counter';
   done: boolean;
   count: number;
@@ -26,7 +26,7 @@ interface HabitControlProps {
 // Shared between the Habits tab and Home's Today strip — both need the exact
 // same boolean-check / counter-stepper interaction, matching how the
 // extension's Today view and Habits tab both reuse the same habit row shape.
-export function HabitControl({ name = 'habit', kind, done, count, goal, timeUnit = false, unitAmount, onToggle, onIncrement, disabled = false, clock }: HabitControlProps) {
+export function HabitControl({ name, kind, done, count, goal, timeUnit = false, unitAmount, onToggle, onIncrement, disabled = false, clock }: HabitControlProps) {
   if (kind === 'counter') {
     const step = timeUnit ? habitTimeStep(unitAmount) : 1;
     return (

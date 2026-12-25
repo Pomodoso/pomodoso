@@ -54,7 +54,7 @@ export function TodayApps(): React.JSX.Element | null {
       <View style={styles.header}>
         <Text style={styles.title}>Apps</Text>
         {moving && (
-          <Pressable style={styles.done} onPress={() => setMoving(null)} hitSlop={6}>
+          <Pressable accessibilityRole="button" style={styles.done} onPress={() => setMoving(null)} hitSlop={6} accessibilityLabel="Done moving apps">
             <Ionicons name="checkmark" size={12} color={colors.accent} />
             <Text style={styles.doneText}>Done</Text>
           </Pressable>
@@ -110,7 +110,7 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
   };
   return (
     <View style={[{ width }, mover?.picked && styles.picked]}>
-      <View pointerEvents={mover ? 'none' : 'auto'} style={mover && !mover.picked ? styles.dimmed : undefined}>
+      <View pointerEvents={mover ? 'none' : 'auto'} accessibilityElementsHidden={mover !== undefined} style={mover && !mover.picked ? styles.dimmed : undefined}>
       <TodayWidget
         manifest={plugin.manifest}
         settings={plugin.settings}
@@ -136,13 +136,20 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
       {mover && (
         // Over the card: in move mode a tap picks it, and the picked one
         // carries the arrows.
-        <Pressable style={StyleSheet.absoluteFill} onPress={mover.pick}>
+        <Pressable
+          accessibilityRole="button"
+          // Once picked it holds the arrows, so it must not be one element over them.
+          accessible={!mover.picked}
+          accessibilityLabel={`Move ${plugin.manifest.name}`}
+          style={StyleSheet.absoluteFill}
+          onPress={mover.pick}
+        >
           {mover.picked && (
             <View style={styles.arrows}>
-              <Pressable style={[styles.arrow, !mover.earlier && styles.arrowOff]} onPress={mover.earlier} disabled={!mover.earlier} hitSlop={4} accessibilityLabel="Move earlier">
+              <Pressable accessibilityRole="button" style={[styles.arrow, !mover.earlier && styles.arrowOff]} onPress={mover.earlier} disabled={!mover.earlier} hitSlop={4} accessibilityLabel={`Move ${plugin.manifest.name} earlier`}>
                 <Ionicons name="chevron-back" size={16} color={colors.textSecondary} />
               </Pressable>
-              <Pressable style={[styles.arrow, !mover.later && styles.arrowOff]} onPress={mover.later} disabled={!mover.later} hitSlop={4} accessibilityLabel="Move later">
+              <Pressable accessibilityRole="button" style={[styles.arrow, !mover.later && styles.arrowOff]} onPress={mover.later} disabled={!mover.later} hitSlop={4} accessibilityLabel={`Move ${plugin.manifest.name} later`}>
                 <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
               </Pressable>
             </View>
