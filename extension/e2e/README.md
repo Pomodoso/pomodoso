@@ -107,3 +107,4 @@ Standalone timer smokes (run after `pnpm --filter extension build:dev`; not part
 - `node extension/e2e/timer-queue.mjs` — concurrent timer messages are serialized
 - `node extension/e2e/timer-completion.mjs` — completion with the popup closed logs time exactly once
 - `node extension/e2e/timer-stale-alarm.mjs` — a superseded alarm is ignored after a reset
+- `node extension/e2e/apps-habit.mjs` — an app connected to a habit (build with the stub Supabase URL in the file's header)
