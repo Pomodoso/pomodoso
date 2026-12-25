@@ -354,7 +354,8 @@ export function HomeState({
 
   const achievements = useLiveQuery(() => db.achievements.filter(a => !a.deletedAt).toArray()) ?? [];
 
-  const meetings = useLiveQuery(() => db.meetings.filter(m => !m.deletedAt).toArray()) ?? [];
+  const meetingRows = useLiveQuery(() => db.meetings.filter(m => !m.deletedAt).toArray());
+  const meetings = meetingRows ?? [];
   // Today's Apps section loads the plugin engine only when there are apps to show.
   const hasPlugins = (useLiveQuery(() => db.plugins.filter(p => !p.deletedAt).count()) ?? 0) > 0;
   // App updates waiting for the user, for the badge on the Apps tab (UpdatesWatcher).
@@ -578,14 +579,22 @@ export function HomeState({
     (h.days.length === 0 || h.days.includes(todayDow)) &&
     (!h.endDate || today <= h.endDate),
   );
-  // One row per Google event, whatever day it is on.
-  const shownMeetings = dedupeMeetings(meetings.filter(m =>
-    activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null,
-  ));
-  const meetingsOn = (day: string) => shownMeetings
-    .filter(m => meetingDay(m.time, timezone) === day)
-    .map(m => timedMeeting(m, timezone))
-    .sort((a, b) => meetingMs(a.time) - meetingMs(b.time));
+  // One row per Google event, grouped by its day. Only redone when the rows
+  // change: finding each one's day isn't free.
+  const meetingsByDay = useMemo(() => {
+    const shown = dedupeMeetings((meetingRows ?? []).filter(m =>
+      activeWsId === 'all' || m.workspaceId === activeWsId || m.workspaceId == null,
+    )).sort((a, b) => meetingMs(a.time) - meetingMs(b.time));
+    const byDay = new Map<string, CalendarMeeting[]>();
+    for (const m of shown) {
+      const day = meetingDay(m.time, timezone);
+      const list = byDay.get(day);
+      if (list) list.push(m);
+      else byDay.set(day, [m]);
+    }
+    return byDay;
+  }, [meetingRows, activeWsId, timezone]);
+  const meetingsOn = (day: string) => (meetingsByDay.get(day) ?? []).map(m => timedMeeting(m, timezone));
   // Today's: Home, the counts and "starting soon", whatever day Schedule shows.
   const visibleMeetings = meetingsOn(today);
   // A day picked by hand stays; otherwise Schedule follows today.
@@ -1976,7 +1985,7 @@ export function HomeState({
             <ScheduleContent
               meetings={meetingsOn(scheduleDay)}
               todayMeetings={visibleMeetings}
-              markedDays={new Set(shownMeetings.map(m => meetingDay(m.time, timezone)))}
+              markedDays={new Set(meetingsByDay.keys())}
               day={scheduleDay}
               today={today}
               weekStart={weekStart}
@@ -3182,7 +3191,7 @@ function ScheduleContent({
   const { loading, failed, retry } = useWeekImport(weekOf(day, weekStart)[0]!, wsIds, timezone);
   const dayName = isToday ? 'today' : `on ${dayLabel(day)}`;
 
-  const nextSoon = todayMeetings.find(m => !m.past && m.minutesUntil !== undefined && m.minutesUntil <= 30);
+  const nextSoon = todayMeetings.find(m => !m.past && !m.logged && m.minutesUntil !== undefined && m.minutesUntil <= 30);
   const trackedMinutes = meetings.reduce((sum, m) => sum + (m.loggedMinutes ?? 0), 0);
 
   return (
@@ -3484,7 +3493,7 @@ function MeetingCard({
             </span>
           </div>
 
-          {day > today ? null : ended && meeting.logged ? (
+          {day > today ? null : meeting.logged ? (
             <button style={{
               padding: '3px 8px', fontSize: 10, fontWeight: 700, cursor: 'default',
               background: 'var(--color-success)', color: '#fff', border: 'none', borderRadius: 4,
@@ -3953,7 +3962,7 @@ function MeetingDetailState({
           </div>
           <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden' }}>
             {meetingHistory.map((entry, idx) => {
-              const date = new Date(entry.time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: timezone });
+              const date = dayLabel(meetingDay(entry.time, timezone), { weekday: 'short', month: 'short', day: 'numeric' });
               const mins = entry.loggedMinutes ?? entry.durationMinutes;
               const minsLabel = mins >= 60 ? `${Math.round(mins / 6) / 10}h` : `${mins}m`;
               return (
@@ -4308,7 +4317,7 @@ function TaskHistoryView({ activeWsId, projects, timezone, weekStart, workDays, 
     [activeWsId],
   ) ?? [];
 
-  const allLoggedMeetings = useLiveQuery(
+  const loggedRows = useLiveQuery(
     () => db.meetings
       .filter(m => {
         if (m.deletedAt) return false;
@@ -4318,7 +4327,8 @@ function TaskHistoryView({ activeWsId, projects, timezone, weekStart, workDays, 
       })
       .toArray(),
     [activeWsId],
-  ) ?? [];
+  );
+  const allLoggedMeetings = loggedRows ?? [];
 
   const q = search.toLowerCase();
 
@@ -4339,8 +4349,13 @@ function TaskHistoryView({ activeWsId, projects, timezone, weekStart, workDays, 
     return true;
   });
 
+  const meetingDays = useMemo(
+    () => new Map((loggedRows ?? []).map(m => [m.id, meetingDay(m.time, timezone)])),
+    [loggedRows, timezone],
+  );
+
   const filteredMeetings = allLoggedMeetings.filter(m => {
-    const d = m.time.slice(0, 10);
+    const d = meetingDays.get(m.id)!;
     if (!inDateRange(d)) return false;
     if (q && !m.title.toLowerCase().includes(q)) return false;
     if (filterProjectId && m.projectId !== filterProjectId) return false;
@@ -4354,7 +4369,7 @@ function TaskHistoryView({ activeWsId, projects, timezone, weekStart, workDays, 
     return groups.get(day)!;
   };
   for (const t of filteredTasks) getOrCreate(getEffectiveDate(t)).tasks.push(t);
-  for (const m of filteredMeetings) getOrCreate(m.time.slice(0, 10)).meetings.push(m);
+  for (const m of filteredMeetings) getOrCreate(meetingDays.get(m.id)!).meetings.push(m);
   const sortedDays = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a));
 
   const projectById = (id: string | null) => id ? projects.find(p => p.id === id) : undefined;

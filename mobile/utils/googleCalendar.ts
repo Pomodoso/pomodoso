@@ -1,7 +1,7 @@
 import * as AuthSession from 'expo-auth-session';
 import {
   calendarRange, createImportCache, planMeetingImport, shiftDay,
-  type FetchedCalendar, type GoogleCalendarEvent,
+  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult,
 } from '@pomodoso/types';
 import { eq } from 'drizzle-orm';
 
@@ -128,12 +128,15 @@ async function getValidToken(wsId: string): Promise<string | null> {
 
   try {
     const refreshed = await AuthSession.refreshAsync({ clientId: CLIENT_ID, refreshToken: conn.refreshToken }, discovery);
-    const updated: CalendarConnection = {
-      ...conn,
+    // Only the token fields, onto the connection as it is now: a disconnect or
+    // a new selection made meanwhile must survive this write.
+    const current = await getCalendarConnection(wsId);
+    if (!current || current.connectedAt !== conn.connectedAt) return null;
+    await writeRecord('calendar_connections', wsId, {
+      ...current,
       accessToken: refreshed.accessToken,
       tokenExpiry: Date.now() + (refreshed.expiresIn ?? 3600) * 1000,
-    };
-    await writeRecord('calendar_connections', wsId, updated);
+    });
     return refreshed.accessToken;
   } catch {
     return null;
@@ -271,14 +274,15 @@ async function fetchEvents(
 // Imports the days [from, to) of one workspace's calendars into the local
 // `meeting` table, by the rules the extension shares (planMeetingImport).
 // The device's time zone decides where a day starts: mobile has no timezone
-// setting. False when the answer was incomplete, or dropped because
-// `isCurrent` said so.
-async function importRange(wsId: string, from: string, to: string, isCurrent: () => boolean): Promise<boolean> {
+// setting. `dropped` when nobody wants the answer any more, or the connection
+// or its selection changed while asking.
+async function importRange(wsId: string, from: string, to: string, isWanted: () => boolean): Promise<ImportResult> {
   const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return true;
+  if (!conn || conn.selectedCalendarIds.length === 0) return 'done';
   const token = await getValidToken(wsId);
-  if (!token) return false;
+  if (!token) return 'failed';
 
+  const asked = await connectionKey(wsId);
   const calList = await getCalendarList(wsId);
   const calInfo = new Map(calList.map(c => [c.id, c]));
   const range = calendarRange(from, to);
@@ -293,7 +297,8 @@ async function importRange(wsId: string, from: string, to: string, isCurrent: ()
       ...(await fetchEvents(calendarId, token, range)),
     });
   }
-  if (!isCurrent()) return false;
+  // Disconnected or reselected meanwhile: this answer is for something else.
+  if (await connectionKey(wsId) !== asked || !isWanted()) return 'dropped';
 
   // Read and writes with no await between them, so two imports can't both
   // insert the same event. Scoped by workspace: the same calendar selected in
@@ -324,7 +329,7 @@ async function importRange(wsId: string, from: string, to: string, isCurrent: ()
   }
   if (plan.updates.length || plan.inserts.length || plan.deletes.length) triggerSync();
 
-  return calendars.every(c => !c.failed);
+  return calendars.every(c => !c.failed) ? 'done' : 'failed';
 }
 
 const WEEK_TTL_MS = 5 * 60_000;
@@ -338,17 +343,23 @@ async function connectionKey(wsId: string): Promise<string> {
   return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
 }
 
+async function markSynced(wsId: string): Promise<void> {
+  const conn = await getCalendarConnection(wsId);
+  if (!conn || conn.selectedCalendarIds.length === 0) return;
+  await writeRecord('calendar_last_synced', wsId, new Date().toISOString());
+}
+
 // Callers include useSyncLifecycle's cold-start/foreground triggers,
 // useGoogleCalendar's connect() and syncNow(): overlapping calls for the same
 // workspace and day share one request.
 export async function syncTodayMeetings(wsId: string): Promise<void> {
   const today = new Date().toLocaleDateString('en-CA');
-  const complete = await loadDay(`${await connectionKey(wsId)}|${today}`, async () => {
-    const done = await importRange(wsId, today, shiftDay(today, 1), () => true);
-    if (await getCalendarConnection(wsId)) await writeRecord('calendar_last_synced', wsId, new Date().toISOString());
-    return done;
+  const result = await loadDay(`${await connectionKey(wsId)}|${today}`, async isWanted => {
+    const imported = await importRange(wsId, today, shiftDay(today, 1), isWanted);
+    if (imported === 'done') await markSynced(wsId);
+    return imported;
   });
-  if (!complete) throw new Error("Couldn't update from Google Calendar.");
+  if (result === 'failed') throw new Error("Couldn't update from Google Calendar.");
 }
 
 /**
@@ -365,11 +376,11 @@ export async function syncWeekMeetings(
   const results = await Promise.all(wsIds.map(async wsId =>
     loadWeek(
       `${await connectionKey(wsId)}|${weekFrom}`,
-      () => importRange(wsId, weekFrom, shiftDay(weekFrom, 7), isCurrent),
-      force,
-    ).catch(() => false),
+      isWanted => importRange(wsId, weekFrom, shiftDay(weekFrom, 7), isWanted),
+      { force, isCurrent },
+    ).catch((): ImportResult => 'failed'),
   ));
-  return results.every(Boolean);
+  return results.every(result => result !== 'failed');
 }
 
 // Syncs every workspace that has a calendar connection — call on app

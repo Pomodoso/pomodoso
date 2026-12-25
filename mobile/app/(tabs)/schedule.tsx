@@ -39,7 +39,7 @@ export default function ScheduleScreen(): React.JSX.Element {
   const day = pickedDay ?? today;
   const isToday = day === today;
   const { scopeId } = useWorkspace();
-  const { meetings, days } = useMeetings({ tracked: false, day });
+  const { meetings, days } = useMeetings({ tracked: false, day, withDays: true });
   // "Starting soon" is about today, whatever day is on screen.
   const { meetings: todayMeetings } = useMeetings({ tracked: false });
   const { projects } = useProjects();
@@ -52,7 +52,7 @@ export default function ScheduleScreen(): React.JSX.Element {
 
   const { loading: importing, failed, retry } = useWeekImport(weekOf(day, settings.weekStart)[0]!, scopeId);
   const dayName = isToday ? 'today' : `on ${dayLabel(day)}`;
-  const startingSoon = todayMeetings.find(m => m.minutesUntil !== null && m.minutesUntil <= 30);
+  const startingSoon = todayMeetings.find(m => !m.logged && m.minutesUntil !== null && m.minutesUntil <= 30);
 
   function start(m: TodayMeeting): void {
     void startMeeting(m, startSession).then(started => {
@@ -168,7 +168,7 @@ export default function ScheduleScreen(): React.JSX.Element {
                           ? ` · ${m.recurringLabel}`
                           : ''}
                   </Text>
-                  {meetingDate > today ? null : ended && m.logged ? (
+                  {meetingDate > today ? null : m.logged ? (
                     <Text style={styles.logged}>✓ Logged</Text>
                   ) : ended ? (
                     <Pressable style={styles.action} onPress={() => router.push(`/meeting/${m.id}`)}>

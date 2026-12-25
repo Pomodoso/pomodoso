@@ -91,9 +91,26 @@ test('only missing, untouched rows of the range are deleted', () => {
   assert.deepEqual(plan(rows, [cal([])]).deletes, ['gone']);
 });
 
-test('nothing of a calendar that failed is deleted', () => {
-  const rows = [row({ id: 'a' }), row({ id: 'b', googleEventId: 'e2', calendarId: 'd' }), row({ id: 'c', googleEventId: 'e3', calendarId: undefined })];
-  assert.deepEqual(plan(rows, [cal([], { failed: true }), cal([], { id: 'd' })]).deletes, ['b']);
+test('only a calendar asked for and answered can delete its rows', () => {
+  const rows = [
+    row({ id: 'failed' }),
+    row({ id: 'ok', googleEventId: 'e2', calendarId: 'd' }),
+    row({ id: 'unknown', googleEventId: 'e3', calendarId: undefined }),
+    // Selected on another device, or deselected on this one.
+    row({ id: 'elsewhere', googleEventId: 'e4', calendarId: 'z' }),
+  ];
+  assert.deepEqual(plan(rows, [cal([], { failed: true }), cal([], { id: 'd' })]).deletes, ['ok']);
+});
+
+test('a copy from another calendar may move a row, not rename or take it over', () => {
+  const other = (time = '2026-03-10T10:00:00-03:00') => cal([{ ...event('e1', time), summary: 'busy' }], { id: 'd', name: 'Other' });
+  assert.deepEqual(plan([row()], [other()]).updates, []);
+  const moved = plan([row()], [other('2026-03-10T09:00:00-03:00')]).updates[0]!.fields;
+  assert.deepEqual([moved.title, moved.calendarId, moved.calendarName], ['Standup', 'c', undefined]);
+  // With its own calendar heard from and no longer holding it, it did move.
+  assert.equal(plan([row()], [cal([]), other()]).updates[0]!.fields.calendarId, 'd');
+  // With both holding it, the row's own copy wins whatever the order.
+  assert.deepEqual(plan([row()], [other(), cal([event()])]).updates, []);
 });
 
 test('a new occurrence inherits from the latest earlier one, not a later one', () => {
@@ -106,6 +123,8 @@ test('a new occurrence inherits from the latest earlier one, not a later one', (
   const week = [event('s_2', '2026-03-12T10:00:00Z', '2026-03-12T11:00:00Z'), event('s_1', '2026-03-10T10:00:00Z', '2026-03-10T11:00:00Z')]
     .map(e => ({ ...e, recurringEventId: 's' }));
   assert.deepEqual(plan(rows, [cal(week)]).inserts.map(i => i.trackMode), ['always', 'always']);
+  const once = row({ id: 'o', recurringEventId: 's', time: '2026-03-05T10:00:00Z', trackMode: 'once' });
+  assert.equal(inheritedTrackMode([...rows, once], { recurringEventId: 's', time: '2026-03-10T10:00:00Z' }), 'always');
 });
 
 test('setting and removing "always" reaches later occurrences except "once"', () => {
@@ -128,14 +147,37 @@ test('a range is asked for once while fresh, again after a failure or a retry', 
   let clock = 0;
   let calls = 0;
   const load = createImportCache(100, () => clock);
-  const run = (complete: boolean) => async () => { calls++; return complete; };
-  await Promise.all([load('k', run(false)), load('k', run(false))]);
+  const run = (result: 'done' | 'failed') => async () => { calls++; return result; };
+  await Promise.all([load('k', run('failed')), load('k', run('failed'))]);
   assert.equal(calls, 1);
-  await load('k', run(true));
-  await load('k', run(true));
+  await load('k', run('done'));
+  await load('k', run('done'));
   assert.equal(calls, 2);
-  await load('k', run(true), true);
+  await load('k', run('done'), { force: true });
   clock = 100;
-  await load('k', run(true));
+  await load('k', run('done'));
   assert.equal(calls, 4);
+});
+
+test('a shared request is wanted while any of its callers is', async () => {
+  const load = createImportCache(100);
+  let calls = 0;
+  const run = async (isWanted: () => boolean) => {
+    calls++;
+    await new Promise(r => setTimeout(r, 5));
+    return isWanted() ? 'done' as const : 'dropped' as const;
+  };
+  // The first caller (say "All") moved on; the second (one workspace) hasn't.
+  const results = await Promise.all([load('k', run, { isCurrent: () => false }), load('k', run, { isCurrent: () => true })]);
+  assert.deepEqual(results, ['done', 'done']);
+  assert.equal(calls, 1);
+  assert.equal(await load('other', run, { isCurrent: () => false }), 'dropped');
+});
+
+test('a caller still waiting asks again when the answer was dropped', async () => {
+  const load = createImportCache(100);
+  let calls = 0;
+  const run = async () => (++calls === 1 ? 'dropped' as const : 'done' as const);
+  assert.equal(await load('k', run), 'done');
+  assert.equal(calls, 2);
 });

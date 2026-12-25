@@ -118,7 +118,8 @@ export function dedupeMeetings<T extends StoredMeeting>(rows: readonly T[]): T[]
 
 // ─── Recurring series ─────────────────────────────────────────────────────────
 
-/** A new occurrence is tracked when the latest one before it is "always". */
+/** A new occurrence is tracked when the latest one before it is "always".
+ *  "Once" speaks for that occurrence only, so it doesn't interrupt the series. */
 export function inheritedTrackMode(
   rows: readonly StoredMeeting[],
   occurrence: { recurringEventId?: string | undefined; time: string },
@@ -127,7 +128,7 @@ export function inheritedTrackMode(
   const start = meetingMs(occurrence.time);
   let latest: StoredMeeting | undefined;
   for (const m of rows) {
-    if (m.deletedAt || m.recurringEventId !== occurrence.recurringEventId || !(meetingMs(m.time) < start)) continue;
+    if (m.deletedAt || m.trackMode === 'once' || m.recurringEventId !== occurrence.recurringEventId || !(meetingMs(m.time) < start)) continue;
     if (!latest || meetingMs(m.time) > meetingMs(latest.time)) latest = m;
   }
   return latest?.trackMode === 'always' ? 'always' : 'off';
@@ -232,14 +233,14 @@ export function planMeetingImport(input: {
   const { rows, calendars, from, to, timeZone } = input;
   const plan: MeetingImportPlan = { inserts: [], updates: [], deletes: [] };
 
-  const incoming = new Map<string, ImportedMeetingFields>();
+  // The same event shows up in every calendar it was shared to: one copy each.
+  const incoming = new Map<string, ImportedMeetingFields[]>();
   for (const calendar of calendars) {
     for (const item of calendar.events) {
       const time = item.start?.dateTime ?? item.start?.date;
-      // The same event shows up in every calendar it was shared to.
-      if (item.status === 'cancelled' || !time || incoming.has(item.id)) continue;
+      if (item.status === 'cancelled' || !time) continue;
       const end = item.end?.dateTime ?? item.end?.date ?? time;
-      incoming.set(item.id, {
+      const copy: ImportedMeetingFields = {
         title: item.summary ?? '(no title)',
         time,
         durationMinutes: Math.round((meetingMs(end) - meetingMs(time)) / 60_000),
@@ -249,9 +250,14 @@ export function planMeetingImport(input: {
         // Left out when unresolved, so a good cached name isn't overwritten.
         ...(calendar.name !== undefined ? { calendarName: calendar.name } : {}),
         ...(calendar.color ? { calendarColor: calendar.color } : {}),
-      });
+      };
+      const copies = incoming.get(item.id);
+      if (copies) copies.push(copy);
+      else incoming.set(item.id, [copy]);
     }
   }
+  // Only these can speak for their rows: another device may select others.
+  const answered = new Set(calendars.filter(c => !c.failed).map(c => c.id));
 
   const byEvent = new Map<string, StoredMeeting[]>();
   for (const row of rows) {
@@ -261,29 +267,49 @@ export function planMeetingImport(input: {
     else byEvent.set(row.googleEventId, [row]);
   }
 
+  /** What this import says about a stored row. */
+  const fieldsFor = (row: StoredMeeting, copies: ImportedMeetingFields[]): ImportedMeetingFields => {
+    const own = copies.find(c => c.calendarId === row.calendarId);
+    if (own) return own;
+    const first = copies[0]!;
+    if (row.deletedAt || !row.calendarId || answered.has(row.calendarId)) return first;
+    // Its calendar wasn't heard from: another copy (maybe one with fewer
+    // details) may move it, but not rename it or take it over.
+    return {
+      title: row.title,
+      description: row.description ?? '',
+      calendarId: row.calendarId,
+      time: first.time,
+      durationMinutes: first.durationMinutes,
+      ...(first.recurringEventId ? { recurringEventId: first.recurringEventId } : {}),
+    };
+  };
+
   // Oldest first, so an occurrence can inherit from one inserted just before.
   const series: StoredMeeting[] = [...rows];
-  const ordered = [...incoming].sort((a, b) => meetingMs(a[1].time) - meetingMs(b[1].time));
-  for (const [googleEventId, fields] of ordered) {
+  const ordered = [...incoming].sort((a, b) => meetingMs(a[1][0]!.time) - meetingMs(b[1][0]!.time));
+  for (const [googleEventId, copies] of ordered) {
     const matches = byEvent.get(googleEventId) ?? [];
     const live = matches.filter(m => !m.deletedAt);
     const targets = live.length ? live : matches.slice(0, 1);
     if (targets.length) {
       for (const row of targets) {
+        const fields = fieldsFor(row, copies);
         if (differs(row, fields)) plan.updates.push({ id: row.id, fields });
       }
       continue;
     }
+    const fields = copies[0]!;
     const trackMode = inheritedTrackMode(series, fields);
     plan.inserts.push({ ...fields, googleEventId, trackMode });
     series.push({ ...fields, id: googleEventId, trackMode, logged: false, notes: '', projectId: null });
   }
 
-  const failed = new Set(calendars.filter(c => c.failed).map(c => c.id));
   for (const m of rows) {
     if (m.deletedAt || !m.googleEventId || incoming.has(m.googleEventId) || meetingHasUserData(m)) continue;
-    // Which calendar an old row came from is unknown: any failure spares it.
-    if (m.calendarId ? failed.has(m.calendarId) : failed.size > 0) continue;
+    // A deletion syncs, so only the calendar it came from can remove it: a
+    // calendar not asked for, failed or unknown leaves the row alone.
+    if (!m.calendarId || !answered.has(m.calendarId)) continue;
     const day = meetingDay(m.time, timeZone);
     if (day >= from && day < to) plan.deletes.push(m.id);
   }
@@ -293,26 +319,41 @@ export function planMeetingImport(input: {
 
 // ─── Request cache ────────────────────────────────────────────────────────────
 
+/** `dropped`: nobody wanted the answer any more, or the connection changed. */
+export type ImportResult = 'done' | 'failed' | 'dropped';
+
 /**
  * Keeps one range from being asked for on every tap: a request in flight is
- * shared, and a complete answer is good for `ttlMs`. `run` answers false when
- * it was partial or dropped, so the next call asks again.
+ * shared, and a complete answer is good for `ttlMs`. The request is wanted
+ * while any of its callers still is (`isCurrent`), and a caller who is gets one
+ * more go if the answer was dropped before it joined.
  */
 export function createImportCache(ttlMs: number, now: () => number = Date.now) {
-  const inFlight = new Map<string, Promise<boolean>>();
+  const inFlight = new Map<string, { request: Promise<ImportResult>; waiters: (() => boolean)[] }>();
   const fresh = new Map<string, number>();
-  return function load(key: string, run: () => Promise<boolean>, force = false): Promise<boolean> {
-    const pending = inFlight.get(key);
-    if (pending) return pending;
-    if (!force && now() - (fresh.get(key) ?? -Infinity) < ttlMs) return Promise.resolve(true);
-    const request = run()
-      .then(complete => {
-        if (complete) fresh.set(key, now());
-        return complete;
-      })
-      .finally(() => inFlight.delete(key));
-    inFlight.set(key, request);
-    return request;
+  return function load(
+    key: string,
+    run: (isWanted: () => boolean) => Promise<ImportResult>,
+    { force = false, isCurrent = () => true, retry = true }: { force?: boolean; isCurrent?: () => boolean; retry?: boolean } = {},
+  ): Promise<ImportResult> {
+    let pending = inFlight.get(key);
+    if (!pending) {
+      if (!force && now() - (fresh.get(key) ?? -Infinity) < ttlMs) return Promise.resolve('done');
+      const waiters: (() => boolean)[] = [];
+      const request = Promise.resolve()
+        .then(() => run(() => waiters.some(wanted => wanted())))
+        .then(result => {
+          if (result === 'done') fresh.set(key, now());
+          return result;
+        })
+        .finally(() => inFlight.delete(key));
+      pending = { request, waiters };
+      inFlight.set(key, pending);
+    }
+    pending.waiters.push(isCurrent);
+    return pending.request.then(result =>
+      result === 'dropped' && retry && isCurrent() ? load(key, run, { isCurrent, retry: false }) : result,
+    );
   };
 }
 

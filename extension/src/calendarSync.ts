@@ -1,6 +1,6 @@
 import {
   calendarRange, createImportCache, meetingEnded, planMeetingImport, shiftDay, trackModeChanges,
-  type FetchedCalendar, type GoogleCalendarEvent,
+  type FetchedCalendar, type GoogleCalendarEvent, type ImportResult,
 } from '@pomodoso/types';
 import { db, now, type MeetingTrackMode } from './db';
 import { localDate } from './dates';
@@ -126,15 +126,20 @@ async function getValidToken(wsId: string): Promise<string | null> {
 
   try {
     const { access_token, expires_in, refresh_token } = await refreshAccessToken(conn.refreshToken);
-    const updated: CalendarConnection = {
-      ...conn,
-      accessToken: access_token,
-      // Google rarely rotates it; when it does, the new one replaces the old.
-      refreshToken: refresh_token ?? conn.refreshToken,
-      tokenExpiry: Date.now() + expires_in * 1000,
-    };
-    await writeRecord('calendar_connections', wsId, updated);
-    return access_token;
+    // Only the token fields, onto the connection as it is now: a disconnect or
+    // a new selection made meanwhile must survive this write.
+    return await db.transaction('rw', db.settings, async () => {
+      const current = await getCalendarConnection(wsId);
+      if (!current || current.connectedAt !== conn.connectedAt) return null;
+      await writeRecord('calendar_connections', wsId, {
+        ...current,
+        accessToken: access_token,
+        // Google rarely rotates it; when it does, the new one replaces the old.
+        refreshToken: refresh_token ?? current.refreshToken,
+        tokenExpiry: Date.now() + expires_in * 1000,
+      });
+      return access_token;
+    });
   } catch {
     return null;
   }
@@ -287,19 +292,21 @@ async function fetchEvents(
 }
 
 /**
- * Imports the days [from, to) of one workspace's calendars. False when the
- * answer was incomplete, or dropped because `isCurrent` said so.
+ * Imports the days [from, to) of one workspace's calendars. `dropped` when
+ * nobody wants the answer any more, or the connection or its selection changed
+ * while asking.
  */
 async function importRange(
-  wsId: string, timezone: string, from: string, to: string, isCurrent: () => boolean,
-): Promise<boolean> {
+  wsId: string, timezone: string, from: string, to: string, isWanted: () => boolean,
+): Promise<ImportResult> {
   const conn = await getCalendarConnection(wsId);
-  if (!conn || conn.selectedCalendarIds.length === 0) return true;
+  if (!conn || conn.selectedCalendarIds.length === 0) return 'done';
   const token = await getValidToken(wsId);
-  if (!token) return false;
+  if (!token) return 'failed';
 
   // Map calendar id → { name, color } so each meeting can carry its source
   // calendar for the badge. Falls back to the raw id if the list is missing.
+  const asked = await connectionKey(wsId);
   const calList = await getCalendarList(wsId);
   const calInfo = new Map(calList.map(c => [c.id, c]));
   const range = calendarRange(from, to, timezone);
@@ -314,11 +321,13 @@ async function importRange(
       ...await fetchEvents(calendarId, token, range),
     });
   }
-  if (!isCurrent()) return false;
+  if (!isWanted()) return 'dropped';
 
   // One transaction for the read and the writes: the popup and the background
   // may be importing at once, and neither must insert what the other just did.
-  await db.transaction('rw', db.meetings, async () => {
+  const current = await db.transaction('rw', db.meetings, db.settings, async () => {
+    // Disconnected or reselected meanwhile: this answer is for something else.
+    if (await connectionKey(wsId) !== asked) return false;
     const rows = await db.meetings.where('workspaceId').equals(wsId).toArray();
     const plan = planMeetingImport({ rows, calendars, from, to, timeZone: timezone });
     const at = new Date();
@@ -342,9 +351,11 @@ async function importRange(
     for (const id of plan.deletes) {
       await db.meetings.update(id, { deletedAt: ts, updatedAt: ts });
     }
+    return true;
   });
 
-  return calendars.every(c => !c.failed);
+  if (!current) return 'dropped';
+  return calendars.every(c => !c.failed) ? 'done' : 'failed';
 }
 
 const WEEK_TTL_MS = 5 * 60_000;
@@ -358,14 +369,20 @@ async function connectionKey(wsId: string): Promise<string> {
   return `${wsId}|${conn?.connectedAt}|${conn?.selectedCalendarIds.join(',')}`;
 }
 
+async function markSynced(wsId: string): Promise<void> {
+  const conn = await getCalendarConnection(wsId);
+  if (!conn || conn.selectedCalendarIds.length === 0) return;
+  await writeRecord('calendar_last_synced', wsId, new Date().toISOString());
+}
+
 export async function syncTodayMeetings(wsId: string, timezone: string): Promise<void> {
   const today = localDate(timezone);
-  const complete = await loadDay(`${await connectionKey(wsId)}|${today}|${timezone}`, async () => {
-    const done = await importRange(wsId, timezone, today, shiftDay(today, 1), () => true);
-    if (await getCalendarConnection(wsId)) await writeRecord('calendar_last_synced', wsId, now());
-    return done;
+  const result = await loadDay(`${await connectionKey(wsId)}|${today}|${timezone}`, async isWanted => {
+    const imported = await importRange(wsId, timezone, today, shiftDay(today, 1), isWanted);
+    if (imported === 'done') await markSynced(wsId);
+    return imported;
   });
-  if (!complete) throw new Error("Couldn't update from Google Calendar.");
+  if (result === 'failed') throw new Error("Couldn't update from Google Calendar.");
 }
 
 /**
@@ -379,11 +396,11 @@ export async function syncWeekMeetings(
   const results = await Promise.all(wsIds.map(async wsId =>
     loadWeek(
       `${await connectionKey(wsId)}|${weekFrom}|${timezone}`,
-      () => importRange(wsId, timezone, weekFrom, shiftDay(weekFrom, 7), isCurrent),
-      force,
-    ).catch(() => false),
+      isWanted => importRange(wsId, timezone, weekFrom, shiftDay(weekFrom, 7), isWanted),
+      { force, isCurrent },
+    ).catch((): ImportResult => 'failed'),
   ));
-  return results.every(Boolean);
+  return results.every(result => result !== 'failed');
 }
 
 // Syncs all workspaces that have a calendar connection. Called on popup open.

@@ -53,7 +53,7 @@ export function ReportPage(): React.JSX.Element {
     // workspaces (null) belong to whatever is active rather than vanishing.
     const inWs = <T extends { workspaceId?: string | null }>(rows: T[]) =>
       rows.filter(r => activeWsId === 'all' || r.workspaceId === activeWsId || r.workspaceId == null);
-    return buildReport({ tasks: inWs(tasks), projects, meetings: inWs(meetings), range, from, to });
+    return buildReport({ tasks: inWs(tasks), projects, meetings: inWs(meetings), range, from, to, timeZone: timezone });
   }, [tasks, projects, meetings, range, timezone, weekStart, activeWsId]);
 
   // Lines from the user's apps: daily_report hooks on Today, weekly_report on

@@ -131,7 +131,7 @@ export default function MeetingDetailScreen(): React.JSX.Element {
           />
         )}
 
-        {day === today && !m.past && (
+        {day === today && !m.past && !m.logged && (
           <Pressable style={styles.startBtn} onPress={start}>
             <Text style={styles.startText}>▶ Start meeting</Text>
           </Pressable>

@@ -1,7 +1,7 @@
 import { dedupeMeetings, meetingDay, trackModeChanges } from '@pomodoso/types';
 import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { db } from '@/db/client';
 import { meeting } from '@/db/schema';
@@ -29,13 +29,13 @@ function withTiming(m: MeetingRow, now: number): TodayMeeting {
 }
 
 /** One day's meetings (today's by default) in the active workspace scope,
- *  earliest first, one per Google event. `days` are those with any meeting.
+ *  earliest first, one per Google event. `days` (with `withDays`) are those with any meeting.
  *
  *  `tracked` (the default) keeps only the ones the user chose to track,
  *  which is what Home shows; the Schedule tab passes false to list them all,
  *  untracked ones included, so they can be tracked from there. `past` and
  *  `minutesUntil` are computed, not stored: they're functions of time. */
-export function useMeetings({ tracked = true, day }: { tracked?: boolean; day?: string } = {}): { meetings: TodayMeeting[]; days: ReadonlySet<string> } {
+export function useMeetings({ tracked = true, day, withDays = false }: { tracked?: boolean; day?: string; withDays?: boolean } = {}): { meetings: TodayMeeting[]; days: ReadonlySet<string> } {
   const { scopeId } = useWorkspace();
   // Re-rendered every 30s so countdowns, the starting-soon banner and
   // Start → Log move on with the clock even with no timer running.
@@ -49,15 +49,18 @@ export function useMeetings({ tracked = true, day }: { tracked?: boolean; day?: 
     [scopeId],
   );
 
+  // Only redone when the rows change: finding each one's day isn't free.
+  const shown = useMemo(() => dedupeMeetings(rows ?? []).map(row => ({ row, day: meetingDay(row.time) })), [rows]);
+  const days = useMemo(() => new Set(withDays ? shown.map(m => m.day) : []), [shown, withDays]);
+
   const now = Date.now();
-  const todayStr = new Date().toLocaleDateString('en-CA');
-  const shown = dedupeMeetings(rows ?? []);
+  const wanted = day ?? new Date().toLocaleDateString('en-CA');
   const meetings = shown
-    .filter(m => (!tracked || m.trackMode !== 'off') && meetingDay(m.time) === (day ?? todayStr))
-    .map(m => withTiming(m, now))
+    .filter(m => m.day === wanted && (!tracked || m.row.trackMode !== 'off'))
+    .map(m => withTiming(m.row, now))
     .sort((a, b) => parseMeetingTime(a.time).getTime() - parseMeetingTime(b.time).getTime());
 
-  return { meetings, days: new Set(shown.map(m => meetingDay(m.time))) };
+  return { meetings, days };
 }
 
 export function useMeeting(id: string | undefined): TodayMeeting | undefined {
