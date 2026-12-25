@@ -1,5 +1,4 @@
-import { habitTimerElapsed } from '@pomodoso/types';
-import { APP_TIMER_KEY, appTimerData, type AppTimerState } from '@pomodoso/types/plugins';
+import { APP_TIMER_KEY, appTimerData, appTimerSeconds, type AppTimerState } from '@pomodoso/types/plugins';
 import { eq } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useEffect, useMemo, useState } from 'react';
@@ -50,6 +49,16 @@ function stopAppClock(clock: PluginClock): void {
   });
 }
 
+/** Signed out: nothing can be edited, so the clock is saved rather than left counting. */
+export function stopAppClockOnSignOut(): void {
+  const raw = db.select().from(settings).where(eq(settings.key, 'week_start')).all()[0]?.value;
+  try {
+    stopAppClock({ timeZone: deviceTimeZone(), weekStart: raw ? Number(JSON.parse(raw)) : 0 });
+  } catch (e) {
+    console.warn('Could not stop the app clock', e);
+  }
+}
+
 function startAppClock(recordId: string, field: string, clock: PluginClock): void {
   stopAppClock(clock);
   const value = JSON.stringify({ recordId, field, startedAt: Date.now() } satisfies AppTimerState);
@@ -73,7 +82,7 @@ export function useAppTimer(weekStart: number): PluginTimer {
     const clock = { timeZone: deviceTimeZone(), weekStart };
     return {
       running: state,
-      seconds: state ? habitTimerElapsed(state, now) : 0,
+      seconds: state ? appTimerSeconds(state, now) : 0,
       toggle: (recordId, field) => {
         try {
           if (state?.recordId === recordId && state.field === field) stopAppClock(clock);

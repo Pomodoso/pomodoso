@@ -22,15 +22,18 @@ interface Props {
  * ▶/⏸ with the time on a record's `timer` field. A span, not a button: it
  * sits inside board cards, which are buttons themselves.
  */
-export function TimerButton({ collection, field, record, timer, readOnly }: Props & { field: PluginField }) {
+export function TimerButton({ collection, field, record, timer, readOnly, onPress }: Props & { field: PluginField; onPress?: (() => void) | undefined }) {
   const on = timer?.running?.recordId === record.id && timer.running.field === field.key;
-  const off = !timer || readOnly;
+  // Read only nothing starts, but a clock left running can still be stopped.
+  const off = !timer || (readOnly && !on);
   const label = appClockLabel(recordSortValue(collection, record, field.key), on ? timer!.seconds : null);
   const name = `${on ? 'Stop' : 'Start'} the clock: ${fieldLabel(field)}`;
   const press = (e: MouseEvent | KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!off) timer.toggle(record.id, field.key);
+    if (off) return;
+    onPress?.();
+    timer.toggle(record.id, field.key);
   };
   return (
     <span

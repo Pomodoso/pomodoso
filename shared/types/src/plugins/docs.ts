@@ -33,7 +33,7 @@ export const FIELD_DOCS: Record<FieldType, string> = {
   multiselect: 'Several options from `options`.',
   tags: 'Free-form tags, typed comma-separated. No `options`.',
   rating: 'Stars (default 1–5).',
-  duration: 'Minutes. In an item collection, `timer: true` (Apps 0.6) adds a ▶/⏸ clock on the record that adds what it ran to the field; the value can still be typed. One app clock runs at a time, on the device.',
+  duration: 'Minutes. In an item collection, `timer: true` (Apps 0.6) adds a ▶/⏸ clock on the record that adds what it ran to the field; the value can still be typed. One app clock runs at a time, on the device, and a run adds 12 hours at most.',
   image_url: 'An image link (https), shown as a cover in boards.',
   ref: 'A record of another item collection (`collection`) this one belongs to: a card of an issue, a note of a book. Picked from a list; shows its title. Optional `where` (Apps 0.5) filters picker choices on the target collection, not existing links. Deleting that record deletes the ones that point to it.',
   task: "A task from the user's Pomodoso task list, picked from them. The app stores only its id and shows its title; the task shows the record back, to open it. Apps can't read or change tasks.",

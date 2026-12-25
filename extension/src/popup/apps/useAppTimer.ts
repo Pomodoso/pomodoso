@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { APP_TIMER_KEY, type AppTimerState } from '@pomodoso/types/plugins';
-import { habitTimerElapsed } from '@pomodoso/types';
+import { APP_TIMER_KEY, appTimerSeconds, type AppTimerState } from '@pomodoso/types/plugins';
 import type { PluginTimer } from '@pomodoso/ui/plugins';
 
 import { readAppTimer, startAppTimer, stopAppTimer } from '../../appTimer';
@@ -31,7 +30,7 @@ export function useAppTimer(): PluginTimer {
 
   return useMemo(() => ({
     running: state,
-    seconds: state ? habitTimerElapsed(state, now) : 0,
+    seconds: state ? appTimerSeconds(state, now) : 0,
     toggle: (recordId, field) => {
       const on = state?.recordId === recordId && state.field === field;
       void (on ? stopAppTimer() : startAppTimer(recordId, field)).catch((e: unknown) => {

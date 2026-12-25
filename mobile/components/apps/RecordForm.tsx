@@ -25,8 +25,8 @@ interface RecordFormProps {
   collection: PluginCollection;
   choices?: FieldChoices | undefined;
   saved?: Record<string, unknown> | undefined;
-  /** The ▶/⏸ of a saved record's `timer` field. */
-  clock?: ((field: PluginField) => ReactNode) | undefined;
+  /** The ▶/⏸ of a saved record's `timer` field; it calls `onPress` when pressed. */
+  clock?: ((field: PluginField, onPress: () => void) => ReactNode) | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -58,6 +58,13 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   const live = { ...draft };
   for (const f of collection.fields) if (f.timer && saved && !typed.has(f.key)) live[f.key] = saved[f.key];
   const { data, options } = recordFormState(collection, live, saved, choices);
+  // Pressing a field's clock drops what was typed: it shows the saved value
+  // again. The count remounts the input, which keeps its own text.
+  const [presses, setPresses] = useState(0);
+  const follow = (key: string) => {
+    setTyped(t => new Set([...t].filter(k => k !== key)));
+    setPresses(n => n + 1);
+  };
   const badDates = collection.fields.filter(f => f.type === 'date' && typeof data[f.key] === 'string' && data[f.key] !== '' && !isRealDate(data[f.key] as string));
   // A number outside its field's range can't be saved (the extension's input
   // enforces the same bounds).
@@ -115,11 +122,8 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
             {f.optional ? <Text style={{ color: colors.textTertiary, fontWeight: '400' }}> · optional</Text> : null}
           </Text>
           {f.description ? <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{f.description}</Text> : null}
-          <FieldInput key={f.timer ? String(saved?.[f.key]) : f.key} field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
-          {f.timer && clock ? (
-            // Pressing the clock drops what was typed: the field shows the saved value again.
-            <View onTouchStart={() => setTyped(t => new Set([...t].filter(k => k !== f.key)))}>{clock(f)}</View>
-          ) : null}
+          <FieldInput key={f.timer ? `${String(saved?.[f.key])}:${presses}` : f.key} field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
+          {f.timer && clock ? clock(f, () => follow(f.key)) : null}
           {badDates.includes(f) ? <Text style={styles.hint}>Use a real date, YYYY-MM-DD.</Text> : null}
           {outOfRange.includes(f) ? <Text style={styles.hint}>{rangeHint(f)}</Text> : null}
         </View>

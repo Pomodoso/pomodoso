@@ -20,13 +20,17 @@ interface Props {
   readOnly: boolean;
 }
 
-export function TimerButton({ collection, field, record, timer, readOnly }: Props & { field: PluginField }): React.JSX.Element {
+export function TimerButton({ collection, field, record, timer, readOnly, onPress }: Props & { field: PluginField; onPress?: (() => void) | undefined }): React.JSX.Element {
   const on = timer?.running?.recordId === record.id && timer.running.field === field.key;
-  const off = !timer || readOnly;
+  // Read only nothing starts, but a clock left running can still be stopped.
+  const off = !timer || (readOnly && !on);
   return (
     <Pressable
       disabled={off}
-      onPress={() => timer?.toggle(record.id, field.key)}
+      onPress={() => {
+        onPress?.();
+        timer?.toggle(record.id, field.key);
+      }}
       hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={`${on ? 'Stop' : 'Start'} the clock: ${fieldLabel(field)}`}

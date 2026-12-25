@@ -722,7 +722,7 @@ function SheetBody({ editing, ctx, onClose }: { editing: Editing; ctx: BlockCtx;
           choices={ctx.choices}
           initial={initial}
           saved={current?.data}
-          clock={editing.mode === 'edit' && current ? f => <TimerButton collection={c} field={f} record={current} timer={ctx.timer} readOnly={ctx.readOnly} /> : undefined}
+          clock={editing.mode === 'edit' && current ? (f, onPress) => <TimerButton onPress={onPress} collection={c} field={f} record={current} timer={ctx.timer} readOnly={ctx.readOnly} /> : undefined}
           occurredAt={editing.mode === 'edit' ? editing.record.occurred_at ?? undefined : undefined}
           submitLabel={editing.mode === 'new' ? 'Add' : 'Save'}
           disabled={ctx.readOnly}

@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
+import { stopAppClockOnSignOut } from '@/hooks/useAppTimer';
 import { API_URL, getMobileSupabase, isAuthConfigured } from '@/lib/supabase';
 import { syncNow } from '@/utils/sync';
 import { recordSyncEntitlement, resolveSyncChoice } from '@/utils/syncChoice';
@@ -231,8 +232,10 @@ export function useAuth(): AuthState {
       if (mounted) setLoading(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
       setSession(newSession);
+      // Sign-out, or a session that expired for good.
+      if (event === 'SIGNED_OUT') stopAppClockOnSignOut();
       if (newSession) {
         void fetchEntitlements(newSession.access_token);
       } else {

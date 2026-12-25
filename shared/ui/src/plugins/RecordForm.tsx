@@ -23,8 +23,8 @@ interface RecordFormProps {
   choices?: FieldChoices | undefined;
   /** Persisted links can be retained; defaults and prefills are new choices. */
   saved?: Record<string, unknown> | undefined;
-  /** The ▶/⏸ of a saved record's `timer` field. */
-  clock?: ((field: PluginField) => ReactNode) | undefined;
+  /** The ▶/⏸ of a saved record's `timer` field; it calls `onPress` when pressed. */
+  clock?: ((field: PluginField, onPress: () => void) => ReactNode) | undefined;
   settings: Record<string, unknown>;
   initial: Record<string, unknown>;
   submitLabel: string;
@@ -61,6 +61,8 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   const live = { ...draft };
   for (const f of collection.fields) if (f.timer && saved && !typed.has(f.key)) live[f.key] = saved[f.key];
   const { data, options } = recordFormState(collection, live, saved, choices);
+  // Pressing a field's clock drops what was typed: it shows the saved value again.
+  const follow = (key: string) => setTyped((t) => new Set([...t].filter((k) => k !== key)));
   const missing = missingFields(collection, data);
   const set = (key: string, v: unknown) => {
     setData((d) => ({ ...d, [key]: v }));
@@ -106,10 +108,7 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
           </span>
           {f.description ? <span style={{ color: 'var(--color-text-muted)', fontSize: 12 }}>{f.description}</span> : null}
           <FieldInput field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={(v) => set(f.key, v)} />
-          {f.timer && clock ? (
-            // Pressing the clock drops what was typed: the field shows the saved value again.
-            <span onClickCapture={() => setTyped((t) => new Set([...t].filter((k) => k !== f.key)))}>{clock(f)}</span>
-          ) : null}
+          {f.timer && clock ? clock(f, () => follow(f.key)) : null}
         </label>
       ))}
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>

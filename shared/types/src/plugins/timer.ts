@@ -7,6 +7,14 @@ import type { PluginCollection, PluginField, PluginManifest } from './manifest.t
 import type { AppTimerState } from './timer-state.ts';
 import { formatMinutes } from './view.ts';
 
+/** The most one run adds: a clock left running was forgotten, not used. */
+export const APP_TIMER_MAX_SECONDS = 12 * 60 * 60;
+
+/** Seconds the running clock stands for so far. */
+export function appTimerSeconds(state: AppTimerState, now: number): number {
+  return Math.min(habitTimerElapsed(state, now), APP_TIMER_MAX_SECONDS);
+}
+
 /** A collection's fields that have a clock. */
 export function timerFields(c: PluginCollection | undefined): PluginField[] {
   return c?.kind === 'item' ? c.fields.filter((f) => f.timer) : [];
@@ -32,7 +40,7 @@ export function appTimerData(
 ): Record<string, unknown> | null {
   const field = timerFields(manifest.collections.find((c) => c.key === record.collection)).find((f) => f.key === state.field);
   if (!field) return null;
-  const seconds = habitTimerElapsed(state, now);
+  const seconds = appTimerSeconds(state, now);
   if (seconds === 0) return record.data;
   const stored = record.data[field.key] ?? field.default;
   const current = typeof stored === 'number' && Number.isFinite(stored) ? stored : 0;

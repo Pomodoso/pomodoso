@@ -17,7 +17,7 @@ Fetch https://pomodoso.com/llms-full.txt before writing anything. It lists every
 - Keep the first version small: one view, the fields the user mentioned, one or two stats. On Apps 0.4+, an optional one-line `description` on a collection or field can explain meaning or units to humans and agents. Describe the data, not what the agent should do; don't include secrets or commands. Offer extras after it validates.
 - The plugin `id` is lower-kebab-case and never changes. Every other key is lower_snake_case.
 - On Apps 0.5+, a `ref` field can use `where: { state: open }` to filter picker choices by fields of the target collection. Existing links remain valid.
-- On Apps 0.6+, a `duration` field of an item collection can use `timer: true`: a ▶/⏸ clock on each record that adds minutes to it. Make it `optional`; only add it where timing the thing makes sense (reading, practising).
+- On Apps 0.6+, a `duration` field of an item collection can use `timer: true`: a ▶/⏸ clock on each record that adds minutes to it (12 hours at most per run). Make it `optional`; only add it where timing the thing makes sense (reading, practising).
 - A one-tap action (counter-button, mini-counter, a hook's `yes`, a day pick) has no form: every required field of its collection must be optional, have a `default`, or be set by the action.
 - Read values with `$name`; put them in text with `{$name}`.
 

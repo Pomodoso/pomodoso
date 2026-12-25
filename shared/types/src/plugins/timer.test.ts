@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { requiredAppsVersion } from './apps-version.ts';
 import { validatePluginData } from './parse.ts';
-import { appClockLabel, appTimerData, timerFields } from './timer.ts';
+import { APP_TIMER_MAX_SECONDS, appClockLabel, appTimerData, appTimerSeconds, timerFields } from './timer.ts';
 
 const app = (field: Record<string, unknown>, kind = 'item') => ({
   schema_version: 1, id: 'clocked', name: 'Clocked', version: '1.0.0',
@@ -46,6 +46,12 @@ test('a clock set back never subtracts, and max is respected', () => {
   const capped = manifest({ ...spent, max: 60 });
   assert.equal(appTimerData(capped, record({ spent: 59 }), state, T0 + 600_000)!.spent, 60);
   assert.equal(appTimerData(capped, record({ spent: 90 }), state, T0 + 600_000)!.spent, 90);
+});
+
+test('a forgotten clock adds 12 hours at most', () => {
+  const twoDays = T0 + 48 * 3_600_000;
+  assert.equal(appTimerSeconds(state, twoDays), APP_TIMER_MAX_SECONDS);
+  assert.equal(appTimerData(manifest(), record({ spent: 30 }), state, twoDays)!.spent, 750);
 });
 
 test('a field that lost its clock discards the time', () => {
