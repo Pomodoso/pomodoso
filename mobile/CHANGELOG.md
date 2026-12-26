@@ -1,6 +1,37 @@
 # Changelog
 
-## v1.0.1 (In progress)
+## v1.0.2 (In progress)
+
+### Today
+
+- **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.
+- **Today's velocity** — A bar above your tasks shows how much of today's list is done.
+- **Choose where a new task goes** — The new task sheet has **Add to**: Backlog, This week, Today or Priority.
+
+### Schedule
+
+- **See any day** — A week strip shows past and future days, not just today. Your meetings load as you move between weeks.
+- **Your notes are safe** — Refreshing the calendar never removes a meeting that has logged time, notes or a project.
+
+### Apps
+
+- **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf. It runs on its own, apart from the Pomodoro. Needs an app that offers it, like the updated Bookshelf.
+- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on. Needs an app that offers it; if you already have Bookshelf, update it in the extension with sync on.
+- **Questions about earlier days** — Apps that track your days also ask about days you missed, up to a week back.
+
+### Accessibility
+
+- **VoiceOver and Voice Control** — Buttons, tasks, habits and timers have clear names and states.
+- **Larger text** — Screens adapt to the largest text sizes.
+- **Easier to read** — Stronger text contrast, and the opening animation respects Reduce Motion.
+
+### Fixes
+
+- **Settings reach your other devices** — Changing a setting on one device no longer gets lost or overwritten by another.
+- **Restored settings stay** — Settings from a backup are kept after the next sync.
+- **Calendar after merging workspaces** — When two workspaces with the same name merge, the calendar connection moves along, so meetings aren't imported twice.
+
+## v1.0.1 (2026-12-24)
 
 ### Agents
 
