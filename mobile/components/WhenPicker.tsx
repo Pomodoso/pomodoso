@@ -36,7 +36,7 @@ export function WhenPicker({ placement, scheduledFor, today, blocked = {}, onPla
     else onPlacement('today');
   }
 
-  const chip = (key: string, label: string, selected: boolean, reason: string | null | undefined, onPress: () => void, a11y = label) => {
+  const chip = (key: string, label: string, selected: boolean, reason: string | null | undefined, onPress: () => void, a11y = label, expanded?: boolean) => {
     // The current choice stays enabled: it's where the task already is.
     const disabled = !!reason && !selected;
     return (
@@ -47,7 +47,7 @@ export function WhenPicker({ placement, scheduledFor, today, blocked = {}, onPla
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={disabled ? `${a11y}: ${reason}` : a11y}
-        accessibilityState={{ selected, disabled }}
+        accessibilityState={{ selected, disabled, ...(expanded !== undefined && { expanded }) }}
       >
         <Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}</Text>
       </Pressable>
@@ -69,7 +69,7 @@ export function WhenPicker({ placement, scheduledFor, today, blocked = {}, onPla
         {chip('date', scheduledFor ? whenDateLabel(scheduledFor, today) : 'Pick a date', !!scheduledFor, blocked.date, () => {
           Keyboard.dismiss();
           setCalendarOpen(o => !o);
-        }, scheduledFor ? `Scheduled for ${whenDateLabel(scheduledFor, today)}` : 'Pick a date')}
+        }, scheduledFor ? `Scheduled for ${whenDateLabel(scheduledFor, today)}` : 'Pick a date', calendarOpen && !blocked.date)}
         {place('backlog', 'Backlog')}
       </View>
       {reasons.map(r => <Text key={r} style={styles.reason}>{r}</Text>)}

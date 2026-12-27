@@ -26,9 +26,10 @@ export function TaskActionBar({ taskId, title, workspaceId, resolved, onDone, on
   const running = display.status === 'active' && display.kind === 'focus';
   const onThis = activeTaskId === taskId && display.status !== 'idle';
   const blocked = onThis || resolved || (display.status !== 'idle' && !running);
-  const label = onThis ? 'In focus'
-    : display.status === 'idle' || running ? 'Start focus'
-      : display.status === 'paused' ? 'Timer paused' : 'On a break';
+  // A paused timer or a break says so even when it's on this task.
+  const label = display.status === 'paused' ? 'Timer paused'
+    : display.status === 'active' && !running ? 'On a break'
+      : onThis ? 'In focus' : 'Start focus';
   const action = onReopen ?? onDone;
 
   return (

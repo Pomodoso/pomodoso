@@ -19,6 +19,7 @@ import { colors, fontMono } from '@/constants/theme';
 import { useLargeText } from '@/hooks/useLargeText';
 import { useProjectPicker } from '@/hooks/useProjectPicker';
 import { useProjects } from '@/hooks/useProjects';
+import { useSaveOnLeave } from '@/hooks/useSaveOnLeave';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useSettings } from '@/hooks/useSettings';
 import { useStatusPicker } from '@/hooks/useStatusPicker';
@@ -27,9 +28,18 @@ import { useTodayDate } from '@/hooks/useTodayDate';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
 import { creditedStart, formatMinutes, secondsBetween } from '@/utils/time';
 
-function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: string | null) => void }) {
+function TaskTicketIdEditor({ saved, onSave, onLeave }: {
+  saved: string;
+  onSave: (value: string | null) => void;
+  onLeave: (draft: TaskTicketIdDraft) => void;
+}) {
   const [draft, setDraft] = useState<TaskTicketIdDraft | null>(null);
   const [adding, setAdding] = useState(false);
+  useSaveOnLeave(() => {
+    if (!draft) return;
+    onLeave(draft);
+    setDraft(null);
+  });
 
   if (!saved && !draft && !adding) {
     return (
@@ -94,7 +104,7 @@ function FieldRow({ label, a11y, value, dot, first, expanded, onPress }: {
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
   const { id, occurrence: routeOccurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
-  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, priorityCount, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
+  const { tasks, sessions, setTaskStatus, updateTask, saveTextEdit, togglePriority, priorityCount, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
   const insets = useSafeAreaInsets();
   const [whenVisible, setWhenVisible] = useState(false);
@@ -111,10 +121,16 @@ export default function TaskDetailScreen() {
     if (task) updateTask(task.id, { projectId });
   });
 
-  const [title, setTitle] = useState(task?.title ?? '');
-  useEffect(() => {
-    if (task) setTitle(task.title);
-  }, [task?.id, task?.title]);
+  // What's being typed, and the title it started from: if the stored one has
+  // changed since (sync), that one is shown and kept.
+  const [titleDraft, setTitleDraft] = useState<{ original: string; text: string } | null>(null);
+  const title = titleDraft && titleDraft.original === task?.title ? titleDraft.text : (task?.title ?? '');
+  useSaveOnLeave(() => {
+    // An emptied title stays in the field: there's nothing to save yet.
+    if (!task || !titleDraft?.text.trim()) return;
+    saveTextEdit(task.id, 'title', titleDraft.original, titleDraft.text);
+    setTitleDraft(null);
+  });
 
   const [description, setDescription] = useState(task?.description ?? '');
   const [showDescription, setShowDescription] = useState(!!task?.description);
@@ -194,13 +210,8 @@ export default function TaskDetailScreen() {
   }
 
   function handleTitleBlur(): void {
-    if (!task) return;
-    const trimmed = title.trim();
-    if (trimmed && trimmed !== task.title) {
-      updateTask(task.id, { title: trimmed });
-    } else {
-      setTitle(task.title);
-    }
+    if (task && titleDraft) saveTextEdit(task.id, 'title', titleDraft.original, titleDraft.text);
+    setTitleDraft(null);
   }
 
   // Saved as typed, not trimmed: a format applied mid-edit commits too, and
@@ -268,13 +279,14 @@ export default function TaskDetailScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <TextInput accessibilityLabel="Title" style={styles.titleInput} value={title} onChangeText={setTitle} onBlur={handleTitleBlur} multiline />
+        <TextInput accessibilityLabel="Title" style={styles.titleInput} value={title} onChangeText={text => setTitleDraft(d => ({ original: d?.original === task.title ? d.original : task.title, text }))} onBlur={handleTitleBlur} multiline />
 
         <View style={styles.metaRow}>
           <TaskTicketIdEditor
             key={task.id}
             saved={task.ticketRef ?? ''}
             onSave={ticketRef => updateTask(task.id, { ticketRef })}
+            onLeave={draft => saveTextEdit(task.id, 'ticketRef', draft.original, draft.text)}
           />
           <Text style={styles.metaText}>{timeLine}</Text>
         </View>
@@ -284,7 +296,7 @@ export default function TaskDetailScreen() {
             <FieldRow
               first
               label={pending ? `Status · ${occurrence}` : 'Status'}
-              a11y={`Change status, ${statusLabel}`}
+              a11y={`Change status${pending ? ` for ${occurrence}` : ''}, ${statusLabel}`}
               value={statusLabel}
               dot={STATUS_DOT_COLOR[task.status]}
               onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, occurrence)}
@@ -431,7 +443,7 @@ export default function TaskDetailScreen() {
         taskId={task.id}
         title={task.title}
         workspaceId={task.workspaceId}
-        resolved={!task.recurrenceRule && taskResolved}
+        resolved={task.recurrenceRule ? !!occurrence && !pending : taskResolved}
         onDone={(task.recurrenceRule ? pending : !taskResolved) ? () => setTaskStatus(task.id, 'done', undefined, occurrence) : undefined}
         onReopen={!task.recurrenceRule && taskResolved ? () => setTaskStatus(task.id, 'todo') : undefined}
       />

@@ -422,6 +422,16 @@ export function useTasks() {
     triggerSync();
   }
 
+  // For a title or ticket still being typed when the screen goes away. Read
+  // from the database: a change that arrived meanwhile (or a delete) wins.
+  function saveTextEdit(id: string, field: 'title' | 'ticketRef', original: string, text: string): void {
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (!current || current.deletedAt || (current[field] ?? '') !== original) return;
+    const next = text.trim();
+    if (next === original.trim() || (field === 'title' && !next)) return;
+    updateTask(id, field === 'title' ? { title: next } : { ticketRef: next || null });
+  }
+
   function setLinks(id: string, links: TaskLink[]): void {
     db.update(task)
       .set({ links: JSON.stringify(links), updatedAt: new Date().toISOString() })
@@ -670,6 +680,7 @@ export function useTasks() {
     reorderTasks,
     setTaskStatus,
     updateTask,
+    saveTextEdit,
     togglePriority,
     toggleToday,
     thisWeek,
