@@ -4,7 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import type { TaskStatusOption } from '@pomodoso/types';
 
 import { STATUS_DOT_COLOR } from '@/constants/taskStatus';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 interface StatusPickerProps {
   visible: boolean;
@@ -61,14 +61,7 @@ const styles = StyleSheet.create({
   },
   list: { maxHeight: 420 },
   title: { fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 4 },
-  prompt: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 14,
-  },
+  prompt: { ...type.sectionHeader, color: colors.textTertiary, marginBottom: 14 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',

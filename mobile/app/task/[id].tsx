@@ -15,7 +15,7 @@ import { TaskActionBar } from '@/components/TaskActionBar';
 import { WhenPicker, whenDateLabel } from '@/components/WhenPicker';
 import { isResolvedStatus, isUpdatedToday, STATUS_DOT_COLOR } from '@/constants/taskStatus';
 import { DescriptionEditor } from '@/components/DescriptionEditor';
-import { colors, fontMono } from '@/constants/theme';
+import { colors, fontMono, type } from '@/constants/theme';
 import { useLargeText } from '@/hooks/useLargeText';
 import { useProjectPicker } from '@/hooks/useProjectPicker';
 import { useProjects } from '@/hooks/useProjects';
@@ -106,7 +106,7 @@ function FieldRow({ label, a11y, value, dot, first, expanded, onPress }: {
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
   const { id, occurrence: routeOccurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
-  const { tasks, sessions, setTaskStatus, updateTask, saveTextEdit, togglePriority, priorityCount, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
+  const { tasks, sessions, setTaskStatus, reopenTask, updateTask, saveTextEdit, togglePriority, priorityCount, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
   const insets = useSafeAreaInsets();
   const [whenVisible, setWhenVisible] = useState(false);
@@ -448,7 +448,7 @@ export default function TaskDetailScreen() {
         workspaceId={task.workspaceId}
         resolved={task.recurrenceRule ? !!occurrence && !pending : taskResolved}
         onDone={(task.recurrenceRule ? pending : !taskResolved) ? () => setTaskStatus(task.id, 'done', undefined, occurrence) : undefined}
-        onReopen={!task.recurrenceRule && taskResolved ? () => setTaskStatus(task.id, 'todo') : undefined}
+        onReopen={!task.recurrenceRule && taskResolved ? () => reopenTask(task.id) : undefined}
       />
 
       <Modal visible={whenVisible} transparent animationType="fade" onRequestClose={() => setWhenVisible(false)}>
@@ -516,8 +516,7 @@ const styles = StyleSheet.create({
   notFound: { textAlign: 'center', marginTop: 40, fontSize: 14, color: colors.textTertiary },
   scroll: { paddingHorizontal: 20, paddingBottom: 32 },
   titleInput: {
-    fontSize: 23,
-    fontWeight: '700',
+    ...type.detailTitle,
     color: colors.text,
     marginTop: 4,
     marginBottom: 8,
@@ -540,7 +539,7 @@ const styles = StyleSheet.create({
   group: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, marginBottom: 16 },
   field: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 14, paddingVertical: 12 },
   fieldDivider: { borderTopWidth: 1, borderTopColor: colors.border },
-  fieldLabel: { fontSize: 16, fontWeight: '500', color: colors.text },
+  fieldLabel: { ...type.rowTitle, color: colors.text },
   fieldValue: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
   fieldValueText: { flexShrink: 1, fontSize: 15, color: colors.textSecondary },
   dot: { width: 10, height: 10, borderRadius: 5 },
@@ -555,13 +554,13 @@ const styles = StyleSheet.create({
   wsChipTextActive: { color: colors.accent, fontWeight: '700' },
   descriptionAdd: { minHeight: 48, justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 18 },
   descriptionAddText: { fontSize: 15, color: colors.textTertiary },
-  sectionLabel: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 4, marginBottom: 8 },
+  sectionLabel: { ...type.sectionHeader, color: colors.textSecondary, marginTop: 4, marginBottom: 8 },
   backdrop: { flex: 1, backgroundColor: 'rgba(26,26,23,0.4)', justifyContent: 'flex-end' },
   sheet: { maxHeight: '100%', flexShrink: 1, backgroundColor: colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
-  sheetTitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: 12 },
+  sheetTitle: { ...type.sectionHeader, color: colors.textSecondary, marginBottom: 12 },
   sheetBody: { flexGrow: 0, flexShrink: 1 },
   sheetDone: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accent, marginTop: 12, paddingVertical: 12 },
-  sheetDoneText: { fontSize: 15, fontWeight: '700', color: colors.surface },
+  sheetDoneText: { ...type.button, color: colors.surface },
   addFieldBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, marginBottom: 18 },
   addFieldBtnText: { fontSize: 13, color: colors.textTertiary },
   addTimeForm: {
