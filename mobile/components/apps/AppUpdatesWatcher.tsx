@@ -1,11 +1,11 @@
-import { isAutomaticUpdate, type AvailableUpdate } from '@pomodoso/types/plugins';
+import { disconnectsHabit, isAutomaticUpdate, type AvailableUpdate } from '@pomodoso/types/plugins';
 import type { PluginRow } from '@pomodoso/types/plugins/rows';
 import { useEffect, useRef } from 'react';
 
 import { useAppUpdates, useUserId } from '@/hooks/useAppUpdates';
 import { usePlugins } from '@/hooks/usePlugins';
 import { catchUp } from '@/utils/pluginCatchUp';
-import { disconnectsHabit, updateAfterSync } from '@/utils/plugins';
+import { updateAfterSync } from '@/utils/plugins';
 
 // Applies the small updates of apps that allow it, from any screen, while
 // signed in (mobile's side of the extension's UpdatesWatcher). With sync on,

@@ -1,22 +1,21 @@
 import {
+  applyOnceSynced,
   applyRules,
   cascadeIds,
   compareVersions,
   createEvaluator,
   dailyRecordId,
-  habitDeclarationChanged,
   habitDoneTransition,
-  habitLinkId,
   normalizeOption,
   planPluginUpdate,
   PLUGIN_VALUES_MAX_BYTES,
   SHOW_ON_TODAY_KEY,
   TODAY_ORDER_KEY,
-  updateFor,
   type AvailableUpdate,
   type PluginEvaluator,
   type PluginManifest,
   type PluginIssue,
+  type SyncedUpdateOutcome,
 } from '@pomodoso/types/plugins';
 import { toEngineRecord, type PluginRecordRow, type PluginRow } from '@pomodoso/types/plugins/rows';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -190,28 +189,15 @@ export function applyPluginUpdate(pluginId: string, next: PluginManifest): void 
   if (changed) triggerSync();
 }
 
-/**
- * An update that must not be written over newer changes from another device:
- * `catchUp` syncs first, then the install is read again and has to be live,
- * still behind `next` and still `allowed`.
- */
-export async function updateAfterSync(
+/** applyPluginUpdate behind a sync (applyOnceSynced). */
+export function updateAfterSync(
   pluginId: string,
   next: PluginManifest,
   catchUp: () => Promise<boolean>,
   allowed: (plugin: PluginRow, update: AvailableUpdate) => boolean,
-): Promise<'applied' | 'skipped' | 'not-synced'> {
-  if (!(await catchUp())) return 'not-synced';
-  const plugin = livePlugin(pluginId);
-  const update = plugin && updateFor(plugin.manifest, next);
-  if (!plugin || !update || !allowed(plugin, update)) return 'skipped';
-  applyPluginUpdate(pluginId, next);
-  return 'applied';
-}
-
-/** Whether moving to `next` would drop the install's connection to a habit. */
-export function disconnectsHabit(plugin: PluginRow, next: PluginManifest): boolean {
-  return habitLinkId(plugin.settings) !== undefined && habitDeclarationChanged(plugin.manifest, next);
+  timeoutMs?: number,
+): Promise<SyncedUpdateOutcome> {
+  return applyOnceSynced(next, { catchUp, read: () => livePlugin(pluginId), apply: () => applyPluginUpdate(pluginId, next) }, allowed, timeoutMs);
 }
 
 /** What rules (and the habit block) read: the clock and the app's records. */

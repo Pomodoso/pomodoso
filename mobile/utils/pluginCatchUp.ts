@@ -19,16 +19,18 @@ export async function catchUp(): Promise<boolean> {
   try {
     const session = (await supabase.auth.getSession()).data.session;
     if (!session) return false;
+    const sameUser = async () => (await supabase.auth.getSession()).data.session?.user.id === session.user.id;
     // "off" is also what's stored before the plan is known (just signed in),
     // so it's asked rather than believed.
     if (getSyncMode() === 'off') {
       const mode = syncModeFor((await getMe(new TokenApiClient(API_URL, session.access_token))).entitlements.features);
+      // The answer is the previous account's if it changed while asking.
+      if (!(await sameUser())) return false;
       if (mode === 'off') return true;
       recordSyncEntitlement(mode);
     }
     const outcome = await syncNow();
-    const current = (await supabase.auth.getSession()).data.session;
-    return outcome !== 'waiting' && current?.user.id === session.user.id;
+    return outcome !== 'waiting' && (await sameUser());
   } catch (e) {
     return notThisDevice(e);
   }

@@ -1,4 +1,4 @@
-import { ApiError, TokenApiClient, admitAgentSync, hasReplaceableSyncContent, pushEntities, pullEntities as pullSyncEntities, pullFinalEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
+import { ApiError, TokenApiClient, admitAgentSync, getMe, hasReplaceableSyncContent, pushEntities, pullEntities as pullSyncEntities, pullFinalEntities, switchAgentSyncDevice, syncWithEpochRecovery, withSyncEpoch } from '@pomodoso/api';
 import type { IApiClient, PullResponse, SyncEntity } from '@pomodoso/api';
 import { db, now, setApplyingRemote, getDeviceId, normalizeWorkspaces, normalizeHabits, habitLogId } from './db';
 import { iso, planDuplicateMerge, pluginFromSync, pluginRecordFromSync, pluginRecordSyncData, pluginSyncData } from '@pomodoso/types/plugins/rows';
@@ -101,24 +101,57 @@ function runSync() {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+/** `synced`: this profile now has what the account had. `off`: it doesn't
+ *  sync. `waiting`: the merge-or-replace question is still unanswered. */
+export type SyncOutcome = 'synced' | 'off' | 'waiting';
+
+/**
+ * Whether what other devices wrote is here, or this profile doesn't sync (off,
+ * or signed out). False when a sync failed or waits for the user's answer, so
+ * an app update shouldn't write over rows that may be behind.
+ */
+export async function catchUpSync(): Promise<boolean> {
+  const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
+  if (!apiUrl) return true;
+  try {
+    const session = await ensureFreshSession();
+    if (!session) return true;
+    let features = ((await db.settings.get('entitlements'))?.value as { features?: { sync: boolean; agent_sync?: boolean } } | undefined)?.features;
+    // Nothing cached right after signing in: the plan isn't known yet.
+    features ??= (await getMe(new TokenApiClient(apiUrl, session.access_token))).entitlements.features;
+    const mode = syncModeFor(features);
+    if (mode === 'off') return true;
+    const outcome = await syncAll(session.access_token, apiUrl, session.user.id, mode);
+    const current = (await getExtensionSupabase().auth.getSession()).data.session;
+    return outcome !== 'waiting' && current?.user.id === session.user.id;
+  } catch (e) {
+    // Another device holds the account's agent mirror: this one doesn't sync.
+    return e instanceof ApiError && e.status === 403 && (e.message === 'device_limit' || e.message === 'agent_sync_draining');
+  }
+}
+
 export async function syncAll(
   accessToken: string,
   apiUrl: string,
   userId: string,
   mode: SyncMode,
-): Promise<void> {
-  if (mode === 'off') return;
+): Promise<SyncOutcome> {
+  if (mode === 'off') return 'off';
   const client = new TokenApiClient(apiUrl, accessToken);
   // Scoped so the cursor can't outlive the account or the backend it was
   // issued by — switching either invalidates it into a full pull.
   const scope = pullScope(userId, apiUrl);
   const epoch = await localSyncEpoch(scope);
+  let outcome: SyncOutcome = 'waiting';
   await syncWithEpochRecovery(client, epoch, async next => {
     const { data: { session } } = await getExtensionSupabase().auth.getSession();
     if (session?.user.id !== userId) throw new Error('The active sync account changed.');
     await resetSyncMetadata(scope, next);
     if (getPendingSyncChoice()?.scope === scope) clearPendingSyncChoice();
-  }, (current, activeEpoch) => syncCycle(current, scope, apiUrl, mode, activeEpoch));
+  }, async (current, activeEpoch) => {
+    outcome = await syncCycle(current, scope, apiUrl, mode, activeEpoch);
+  });
+  return outcome;
 }
 
 async function localSyncEpoch(scope: string): Promise<number> {
@@ -141,9 +174,9 @@ async function resetSyncMetadata(scope: string, epoch: number): Promise<void> {
   });
 }
 
-async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode: SyncMode, epoch: number): Promise<void> {
+async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode: SyncMode, epoch: number): Promise<SyncOutcome> {
   const deviceId = mode === 'agent' ? await getDeviceId() : undefined;
-  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, epoch, { deviceId, apiUrl, full: true }))) return;
+  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, epoch, { deviceId, apiUrl, full: true }))) return 'off';
 
   // A profile with local data signing into an account for the first time has
   // to say whether to combine the two or take the account's copy. Gating
@@ -151,7 +184,9 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
   // mutation sites' debounce, popup open, the background alarm) funnels
   // through this one function, and any of them merging while the dialog is
   // still open would decide the question for the user.
-  async function ask() {
+  let asked = false;
+  async function ask(): Promise<SyncOutcome> {
+    asked = true;
     // Only a sync that's still live asks: the popup's open-sync can be
     // cancelled (clearSync: signed out, or fresh entitlements without sync)
     // while this await runs, and a question opened after that has no sync to
@@ -161,6 +196,7 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
       const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
       if (await needsSyncChoice(scope) && _config === config) requestSyncChoice(scope, available);
     }
+    return 'waiting';
   }
 
   const choice = await getSyncChoice(scope);
@@ -168,8 +204,8 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
   // An empty profile has no workspace to push. Don't let a seed arriving
   // after the check above slip into either push of this unconfirmed cycle.
   if (choice) await push(client, scope, epoch, deviceId);
-  await pull(client, scope, epoch, deviceId ? { deviceId, apiUrl } : undefined, choice ? undefined : ask);
-  if (!choice) return;
+  await pull(client, scope, epoch, deviceId ? { deviceId, apiUrl } : undefined, choice ? undefined : async () => { await ask(); });
+  if (!choice) return asked ? 'waiting' : 'synced';
   // Same-named workspaces/habits from other installs / imports converge into
   // one canonical id; if either moved anything, push the result right away.
   const workspacesChanged = await normalizeWorkspaces();
@@ -177,6 +213,7 @@ async function syncCycle(client: IApiClient, scope: string, apiUrl: string, mode
   if (workspacesChanged || habitsChanged) {
     await push(client, scope, epoch, deviceId);
   }
+  return 'synced';
 }
 
 /** Records the first-sign-in choice. Replacement never starts with a wipe:

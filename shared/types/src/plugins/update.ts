@@ -4,7 +4,7 @@
 // for sync.
 
 import { checkUpdate, compareVersions, type UpdateReport } from './diff.ts';
-import { settingsAfterManifestChange } from './habit-link.ts';
+import { habitDeclarationChanged, habitLinkId, settingsAfterManifestChange } from './habit-link.ts';
 import type { MigrateStep, PluginManifest } from './manifest.ts';
 import { applyMigration } from './migrate.ts';
 import { toEngineRecord, type PluginRecordRow, type PluginRow } from './rows.ts';
@@ -74,4 +74,50 @@ export function planPluginUpdate(plugin: PluginRow, records: readonly PluginReco
   const kept = settingsAfterManifestChange(plugin.settings, plugin.manifest, next);
   const settings = suggestsToday ? { ...kept, [SHOW_ON_TODAY_KEY]: true } : kept;
   return { settings, records: migrated };
+}
+
+/** Whether moving to `next` would drop the install's connection to a habit. */
+export function disconnectsHabit(plugin: Pick<PluginRow, 'manifest' | 'settings'>, next: PluginManifest): boolean {
+  return habitLinkId(plugin.settings) !== undefined && habitDeclarationChanged(plugin.manifest, next);
+}
+
+/** How long an update waits for a sync before giving up. */
+export const CATCH_UP_TIMEOUT_MS = 60_000;
+
+export type SyncedUpdateOutcome = 'applied' | 'skipped' | 'not-synced';
+
+export interface SyncedUpdateIO<P> {
+  /** True once what other devices wrote is here, or this one doesn't sync. */
+  catchUp: () => Promise<boolean>;
+  /** The install as it is now. */
+  read: () => P | undefined | Promise<P | undefined>;
+  apply: () => void | Promise<void>;
+}
+
+/**
+ * An update that must not be written over newer changes from another device:
+ * sync first, then read the install again, which has to be live, still behind
+ * `next` and still `allowed`. A sync that fails or outlasts `timeoutMs` writes
+ * nothing, not even if it finishes later.
+ */
+export async function applyOnceSynced<P extends Pick<PluginRow, 'manifest' | 'deletedAt'>>(
+  next: PluginManifest,
+  io: SyncedUpdateIO<P>,
+  allowed: (plugin: P, update: AvailableUpdate) => boolean,
+  timeoutMs: number = CATCH_UP_TIMEOUT_MS,
+): Promise<SyncedUpdateOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const synced = await Promise.race([
+    io.catchUp().catch(() => false),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!synced) return 'not-synced';
+  const plugin = await io.read();
+  const update = plugin && !plugin.deletedAt ? updateFor(plugin.manifest, next) : null;
+  if (!plugin || !update || !allowed(plugin, update)) return 'skipped';
+  await io.apply();
+  return 'applied';
 }

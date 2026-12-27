@@ -161,3 +161,11 @@ test('an uninstall pulled before updating stays an uninstall', async () => {
   assert.ok(row.deletedAt! >= gone);
   assert.notEqual(row.manifest.version, next.version);
 });
+
+test('a sync that never ends gives up and writes nothing', async () => {
+  const stored = installPlugin(base, clock.timeZone, { source: 'directory' });
+  assert.ok(stored.ok);
+  const hung = () => new Promise<boolean>(() => {});
+  assert.equal(await updateAfterSync(stored.plugin.id, additive, hung, () => true, 5), 'not-synced');
+  assert.equal(livePlugin(stored.plugin.id)!.manifest.version, base.version);
+});

@@ -463,6 +463,10 @@ test('applying a migration again keeps the values it migrated', () => {
   ];
   assert.deepEqual(run({ feeling: 'good' }, mapped).records[0]!.data, { feeling: 'good' });
 
+  // Another type isn't the field's value; a cleared one is.
+  assert.deepEqual(run({ length: 'long' }, rename).records[0]!.data, { length: 0 });
+  assert.deepEqual(run({ length: null }, rename).records[0]!.data, { length: null });
+
   // What a dropped field left behind is not the renamed field's value.
   const reuse = [{ drop_field: { collection: 'book', field: 'spare' } }, { rename_field: { collection: 'book', from: 'pages', to: 'spare' } }];
   assert.deepEqual(run({ spare: 'old' }, reuse).records[0]!.data, { spare: 0 });

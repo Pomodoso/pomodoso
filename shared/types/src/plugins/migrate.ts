@@ -32,6 +32,13 @@ function mapValue(v: unknown, map: Record<string, string>): unknown {
  * A default only fills a gap: a record that already holds the value under the
  * name this migration leaves it in (another device migrated it, and it synced
  * before the new file did) keeps it.
+ *
+ * Two limits of replaying over records that were already migrated, which
+ * nothing in a record tells apart:
+ * - A step that renames onto the name of a field the same migration dropped:
+ *   the value there may be the old field's leftover or the migrated one, and
+ *   the default is written over it.
+ * - Chained value maps (`a → b`, `b → c`) map an already mapped value again.
  */
 export function applyMigration(records: readonly PluginRecord[], migrate: PluginMigrate, prev: PluginManifest): MigrationResult {
   // collection → field → default, kept in step with the renames.
@@ -76,7 +83,7 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
         if (Object.hasOwn(rec.data, from)) {
           const { [from]: value, ...rest } = rec.data;
           touch({ ...rec, data: { ...rest, [to]: value } });
-        } else if (fallback.has(from) && !holds(rec, migrate.steps, i, to)) {
+        } else if (fallback.has(from) && !holds(rec, migrate.steps, i, to, fallback.get(from))) {
           touch({ ...rec, data: { ...rec.data, [to]: fallback.get(from) } });
         }
       } else if ('map_values' in step) {
@@ -84,7 +91,7 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
         if (rec.collection !== collection) return;
         if (Object.hasOwn(rec.data, field)) {
           touch({ ...rec, data: { ...rec.data, [field]: mapValue(rec.data[field], map) } });
-        } else if (fallback.has(field) && !holds(rec, migrate.steps, i, field)) {
+        } else if (fallback.has(field) && !holds(rec, migrate.steps, i, field, fallback.get(field))) {
           // Stored explicitly only when the map changes the default's meaning.
           const before = fallback.get(field);
           const after = mapValue(before, map);
@@ -101,8 +108,10 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
  * Whether `rec` already has a value for what step `i` calls `field`, under
  * that name or one a later step renames it to. A name that an earlier step
  * dropped or moved away doesn't count: what's left there is another field's.
+ * Neither does a value of another type than the field's default (a cleared
+ * one, null, does).
  */
-function holds(rec: PluginRecord, steps: readonly MigrateStep[], i: number, field: string): boolean {
+function holds(rec: PluginRecord, steps: readonly MigrateStep[], i: number, field: string, fallback: unknown): boolean {
   // The names the record's collection has had up to step i.
   const before = new Set([rec.collection]);
   for (const step of steps.slice(0, i).reverse()) {
@@ -116,7 +125,8 @@ function holds(rec: PluginRecord, steps: readonly MigrateStep[], i: number, fiel
 
   let collection = rec.collection;
   let name = field;
-  const here = () => !gone.has(name) && Object.hasOwn(rec.data, name);
+  const kind = (v: unknown) => (Array.isArray(v) ? 'array' : typeof v);
+  const here = () => !gone.has(name) && Object.hasOwn(rec.data, name) && (rec.data[name] === null || kind(rec.data[name]) === kind(fallback));
   if (here()) return true;
   for (const step of steps.slice(i + 1)) {
     if ('rename_collection' in step) {

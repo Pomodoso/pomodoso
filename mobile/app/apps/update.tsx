@@ -1,4 +1,4 @@
-import { describeStep, updateFor } from '@pomodoso/types/plugins';
+import { describeStep, disconnectsHabit, updateFor } from '@pomodoso/types/plugins';
 import type { PluginRow } from '@pomodoso/types/plugins/rows';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugin } from '@/hooks/usePlugins';
 import { latestListing, type LatestListing } from '@/utils/pluginDirectory';
 import { catchUp } from '@/utils/pluginCatchUp';
-import { applyPluginUpdate, disconnectsHabit, updateAfterSync } from '@/utils/plugins';
+import { applyPluginUpdate, updateAfterSync } from '@/utils/plugins';
 
 // Ports the extension's UpdatePreview (AppsTab.tsx): what a newer version of
 // an installed app changes, then the update. Entries are kept, and converted

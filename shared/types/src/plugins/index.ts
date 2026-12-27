@@ -15,7 +15,7 @@ export { PLUGIN_DAILY_NAMESPACE, dailyRecordId, uuidV5 } from './ids.ts';
 export { didYouMean, formatPath, type PluginIssue } from './issues.ts';
 export * from './manifest.ts';
 export { applyMigration, type MigrationResult } from './migrate.ts';
-export { describeStep, isAutomaticUpdate, planPluginUpdate, updateFor, type AvailableUpdate, type PluginUpdatePlan } from './update.ts';
+export { applyOnceSynced, CATCH_UP_TIMEOUT_MS, describeStep, disconnectsHabit, isAutomaticUpdate, planPluginUpdate, updateFor, type AvailableUpdate, type PluginUpdatePlan, type SyncedUpdateIO, type SyncedUpdateOutcome } from './update.ts';
 export { parsePluginFile, validatePluginData, type PluginParseResult } from './parse.ts';
 export { prepareRecordData, resolveSelectInputs, type OptionRef, type PreparedRecordData, type RecordLink, type ResolveSelectResult, type SelectError } from './record-write.ts';
 export { addDays, localDayOf } from './dates.ts';
