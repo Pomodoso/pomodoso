@@ -4,11 +4,22 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/constants/theme';
 import { formatMinutes } from '@/utils/time';
 
-/** Today's progress in one line and a bar. With nothing on the list only the
- *  tracked time is left to say. No animation, so nothing to reduce. */
-export function TodayVelocity({ velocity, trackedMinutes }: { velocity: Velocity | null; trackedMinutes: number }) {
-  const tracked = `${formatMinutes(trackedMinutes)} today`;
-  if (!velocity) return trackedMinutes > 0 ? <Text style={[styles.detail, styles.alone]}>{tracked}</Text> : null;
+interface TodayVelocityProps {
+  velocity: Velocity | null;
+  trackedMinutes: number;
+  pomos: number;
+  dailyGoal: number;
+}
+
+/** Today's progress in one line and a bar, with the day's pomodoros (the timer
+ *  card that also shows them is gone while a session runs). With nothing on the
+ *  list only time and pomodoros are left to say. No animation, so nothing to
+ *  reduce. */
+export function TodayVelocity({ velocity, trackedMinutes, pomos, dailyGoal }: TodayVelocityProps) {
+  const tracked = `${formatMinutes(trackedMinutes)} today · ${pomos}/${dailyGoal} pomos`;
+  if (!velocity) {
+    return trackedMinutes > 0 || pomos > 0 ? <Text style={[styles.detail, styles.alone]}>{tracked}</Text> : null;
+  }
 
   const { done, total, percent } = velocity;
   const complete = done === total;
@@ -21,7 +32,7 @@ export function TodayVelocity({ velocity, trackedMinutes }: { velocity: Velocity
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel="Today's progress"
-      accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%, ${label}, ${formatMinutes(trackedMinutes)} tracked today` }}
+      accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%, ${label}, ${formatMinutes(trackedMinutes)} tracked today, ${pomos} of ${dailyGoal} pomos` }}
     >
       <View style={styles.header}>
         <Text style={[styles.count, complete && { color }]}>{complete ? '✓ ' : ''}{label}</Text>

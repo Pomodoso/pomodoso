@@ -1,8 +1,11 @@
+import { recurringToday } from '@pomodoso/types';
+import { memo } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isResolvedStatus } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
 import { useTasks } from '@/hooks/useTasks';
+import { useTodayDate } from '@/hooks/useTodayDate';
 
 interface TaskPickerSheetProps {
   visible: boolean;
@@ -13,21 +16,27 @@ interface TaskPickerSheetProps {
   onClose: () => void;
 }
 
-/** Which task to work on: priorities, then Today, This week and the rest. */
-export function TaskPickerSheet(props: TaskPickerSheetProps): React.JSX.Element {
+/** Which task to work on: priorities, then Today (its pending recurring tasks
+ *  first), This week and the rest. */
+export const TaskPickerSheet = memo(function TaskPickerSheet(props: TaskPickerSheetProps): React.JSX.Element {
   return (
     <Modal visible={props.visible} transparent animationType="fade" onRequestClose={props.onClose}>
       {props.visible && <Sheet {...props} />}
     </Modal>
   );
-}
+});
 
 function Sheet({ selectedId, allowNone, onPick, onClose }: TaskPickerSheetProps): React.JSX.Element {
   const { tasks, thisWeek } = useTasks();
+  const today = useTodayDate();
+  // A recurring task's own status says nothing: its occurrences do.
+  const recurring = tasks.filter(t => t.recurrenceRule
+    && recurringToday(t.recurrenceRule, t.completedOccurrences, today).some(o => !o.resolved));
   const open = tasks.filter(t => !isResolvedStatus(t.status) && !t.recurrenceRule);
   const week = new Set(thisWeek.map(t => t.id));
   const ordered = [
     ...open.filter(t => t.isPriority),
+    ...recurring,
     ...open.filter(t => t.isToday && !t.isPriority),
     ...open.filter(t => week.has(t.id) && !t.isPriority && !t.isToday),
     ...open.filter(t => !week.has(t.id) && !t.isPriority && !t.isToday),

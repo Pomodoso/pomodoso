@@ -11,7 +11,9 @@ export function NextMeeting({ meetings }: { meetings: TodayMeeting[] }): React.J
   const largeText = useLargeText();
   if (meetings.length === 0) return null;
   const upcoming = meetings.filter(m => !m.past);
-  const next = upcoming.find(m => !isAllDayMeetingTime(m.time)) ?? upcoming[0];
+  const timed = upcoming.filter(m => !isAllDayMeetingTime(m.time));
+  // The next one still to start; else the one under way; else an all-day one.
+  const next = timed.find(m => m.minutesUntil !== null) ?? timed[0] ?? upcoming[0];
   const more = meetings.length - (next ? 1 : 0);
   const when = !next
     ? ''

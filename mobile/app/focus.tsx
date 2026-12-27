@@ -1,7 +1,7 @@
 import { recurringToday } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -60,11 +60,24 @@ export default function FocusScreen(): React.JSX.Element {
 
   const task = display.taskId ? tasks.find(t => t.id === display.taskId) : undefined;
   const project = task?.projectId ? projects.find(p => p.id === task.projectId) : undefined;
-  // A recurring task is done one occurrence at a time.
-  const occurrence = task?.recurrenceRule
-    ? recurringToday(task.recurrenceRule, task.completedOccurrences, today).find(o => !o.resolved)?.occurrence
-    : undefined;
-  const isDone = task ? (task.recurrenceRule ? !occurrence : isResolvedStatus(task.status)) : false;
+  // A recurring task is done one occurrence at a time, and only when there is
+  // no doubt which: with none or several pending, the choice stays on Today.
+  const pending = task?.recurrenceRule
+    ? recurringToday(task.recurrenceRule, task.completedOccurrences, today).filter(o => !o.resolved)
+    : [];
+  const occurrence = pending.length === 1 ? pending[0]!.occurrence : undefined;
+  const isDone = !task?.recurrenceRule && task?.status === 'done';
+  const canMarkDone = task && (task.recurrenceRule ? Boolean(occurrence) : !isResolvedStatus(task.status));
+
+  // The picker is memoized, so the clock's re-renders don't reach its list:
+  // its callbacks must keep their identity.
+  const attach = useRef(attachTask);
+  attach.current = attachTask;
+  const pickTask = useCallback((id: string | null) => {
+    if (id) void attach.current(id);
+    setPicking(false);
+  }, []);
+  const closePicker = useCallback(() => setPicking(false), []);
   const longNext = (display.pomosToday + 1) % settings.longBreakEvery === 0;
 
   return (
@@ -138,7 +151,7 @@ export default function FocusScreen(): React.JSX.Element {
                     <Text style={styles.chipText}>Detach</Text>
                   </Pressable>
                 )}
-                {task && (
+                {task && (canMarkDone || isDone) && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ disabled: isDone }}
@@ -181,11 +194,8 @@ export default function FocusScreen(): React.JSX.Element {
       <TaskPickerSheet
         visible={picking && canAttach}
         selectedId={display.taskId}
-        onPick={id => {
-          if (id) void attachTask(id);
-          setPicking(false);
-        }}
-        onClose={() => setPicking(false)}
+        onPick={pickTask}
+        onClose={closePicker}
       />
     </SafeAreaView>
   );

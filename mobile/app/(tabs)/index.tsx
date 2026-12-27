@@ -154,7 +154,9 @@ export default function TodayScreen() {
   // Today — unless another task (or none) was chosen from the card.
   const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const [choosing, setChoosing] = useState(false);
-  const chosenTask = tasks.find(t => t.id === chosen && !isResolvedStatus(t.status));
+  const chosenTask = tasks.find(t => t.id === chosen && (t.recurrenceRule
+    ? occurrences.some(o => o.task.id === t.id && !o.resolved)
+    : !isResolvedStatus(t.status)));
   const upNext = chosen === null
     ? undefined
     : chosenTask
@@ -281,7 +283,7 @@ export default function TodayScreen() {
           />
         ))}
 
-        <TodayVelocity velocity={velocity} trackedMinutes={trackedMinutesToday} />
+        <TodayVelocity velocity={velocity} trackedMinutes={trackedMinutesToday} pomos={display.pomosToday} dailyGoal={display.dailyGoal} />
 
         {settings.showMeetingsInToday && <NextMeeting meetings={meetings} />}
 
