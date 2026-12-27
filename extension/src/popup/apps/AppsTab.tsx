@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import {
@@ -527,6 +527,14 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Left while it was syncing: the update still lands, the screen stays where the user went.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   const update = updateFor(installed.manifest, next);
   const breaking = update?.report.kind === 'breaking';
   const blocked = (update?.report.issues.length ?? 0) > 0;
@@ -573,7 +581,7 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
             setError(null);
             try {
               await confirmUpdate(installed, update);
-              onUpdated(installed.id);
+              if (onScreen.current) onUpdated(installed.id);
             } catch (e) {
               setError((e as Error).message);
             } finally {
@@ -582,7 +590,7 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
           }}
           style={{ ...btn('primary'), opacity: readOnly ? 0.5 : 1 }}
         >
-          {breaking ? 'Update and convert my entries' : 'Update'}
+          {busy ? 'Updating…' : breaking ? 'Update and convert my entries' : 'Update'}
         </button>
       ) : null}
     </>
@@ -1011,7 +1019,7 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
               }}
               style={{ ...btn('primary'), alignSelf: 'flex-start', opacity: readOnly ? 0.5 : 1 }}
             >
-              {breaking ? 'Update and convert my entries' : 'Update'}
+              {busy ? 'Updating…' : breaking ? 'Update and convert my entries' : 'Update'}
             </button>
           ) : null}
         </div>

@@ -33,12 +33,14 @@ function mapValue(v: unknown, map: Record<string, string>): unknown {
  * name this migration leaves it in (another device migrated it, and it synced
  * before the new file did) keeps it.
  *
- * Two limits of replaying over records that were already migrated, which
- * nothing in a record tells apart:
+ * Limits of what a record can tell apart:
  * - A step that renames onto the name of a field the same migration dropped:
  *   the value there may be the old field's leftover or the migrated one, and
  *   the default is written over it.
  * - Chained value maps (`a → b`, `b → c`) map an already mapped value again.
+ * - A rename onto a name an earlier version's migration dropped: the old value
+ *   is still stored (`drop_field` keeps it), and if it has the field's type it
+ *   is taken for the migrated one, so it stays instead of the default.
  */
 export function applyMigration(records: readonly PluginRecord[], migrate: PluginMigrate, prev: PluginManifest): MigrationResult {
   // collection → field → default, kept in step with the renames.

@@ -106,16 +106,17 @@ function runSync() {
 export type SyncOutcome = 'synced' | 'off' | 'waiting';
 
 /**
- * Whether what other devices wrote is here, or this profile doesn't sync (off,
- * or signed out). False when a sync failed or waits for the user's answer, so
- * an app update shouldn't write over rows that may be behind.
+ * Whether what other devices wrote is here, or this profile doesn't sync.
+ * False when a sync failed or waits for the user's answer, and without a
+ * session: a token refresh that fails for a moment also gives none. An app
+ * update shouldn't write over rows that may be behind.
  */
 export async function catchUpSync(): Promise<boolean> {
   const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
   if (!apiUrl) return true;
   try {
     const session = await ensureFreshSession();
-    if (!session) return true;
+    if (!session) return false;
     let features = ((await db.settings.get('entitlements'))?.value as { features?: { sync: boolean; agent_sync?: boolean } } | undefined)?.features;
     // Nothing cached right after signing in: the plan isn't known yet.
     features ??= (await getMe(new TokenApiClient(apiUrl, session.access_token))).entitlements.features;
