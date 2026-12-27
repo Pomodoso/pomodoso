@@ -55,5 +55,12 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test 'db/**/*.test.ts' 'utils/**/*.test.ts'"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "install": {
+      "exclude": [
+        "react-native-gesture-handler"
+      ]
+    }
+  }
 }

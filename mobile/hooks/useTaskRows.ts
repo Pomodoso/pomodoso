@@ -1,4 +1,4 @@
-import { resolveTaskStatus, type RecurrenceRule, type TaskPlacement, type TaskStatusConfig } from '@pomodoso/types';
+import { occurrenceStatus, resolveTaskStatus, type OccurrenceRow, type RecurrenceRule, type TaskPlacement, type TaskStatusConfig } from '@pomodoso/types';
 import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
@@ -26,9 +26,6 @@ interface Options {
   maxPriorities: number;
   requestStatus: (id: string, title: string, status: TaskStatus, statusId: string | null, occurrence?: string) => void;
 }
-
-// What a task was before its circle completed it, for the tap that reopens it.
-const beforeDone = new Map<string, { status: TaskStatus; statusId: string | null }>();
 
 /** What every task row shares: the extra TaskRow props, plus the undo notice
  *  and the "Move…" sheet the screen renders once. */
@@ -66,35 +63,39 @@ export function useTaskRows(api: ReturnType<typeof useTasks>, { projects, status
       api.setTaskStatus(t.id, 'done', undefined, occurrence);
       notify(() => latest.current.undoOccurrence(t.id, occurrence));
     } else if (isResolvedStatus(t.status)) {
-      const before = beforeDone.get(t.id);
-      api.setTaskStatus(t.id, before?.status ?? 'todo', before?.statusId);
+      api.reopenTask(t.id);
       setToast(null);
     } else {
-      const before = { status: t.status, statusId: t.statusId };
-      beforeDone.set(t.id, before);
+      // Completing can re-sort Today; Undo puts the list back too.
+      const order = api.sectionIds(t.id);
       api.setTaskStatus(t.id, 'done');
-      notify(() => latest.current.setTaskStatus(t.id, before.status, before.statusId));
+      notify(() => {
+        latest.current.reopenTask(t.id);
+        if (order) latest.current.restoreSection(t.id, order);
+      });
     }
   }
 
-  /** `occurrence` marks a recurring task's row in Today; `done` when resolved. */
-  function rowProps(t: RowTask, occurrence?: { date: string; done: boolean }) {
+  /** `occurrence` marks a recurring task's row in Today. */
+  function rowProps(t: RowTask, occurrence?: { date: string; resolved: OccurrenceRow['resolved'] }) {
     const project = projects.find(p => p.id === t.projectId);
-    const status: TaskStatus = occurrence?.done ? 'done' : t.status;
+    const status: TaskStatus = occurrence ? occurrenceStatus(t.status, occurrence.resolved) : t.status;
     const option = resolveTaskStatus(status, t.statusId, statusConfig);
     const statusName = option.statusId ? option.label
-      : status === 'in_progress' && !occurrence?.done ? 'In progress'
+      : status === 'in_progress' ? 'In progress'
       : status === 'cancelled' ? 'Cancelled' : undefined;
     const base = { projectColor: project?.color, projectName: project?.name, statusName };
     // A series has no status of its own: only its occurrences do.
     if (t.recurrenceRule && !occurrence) return { ...base, statusName: undefined };
-    if (occurrence?.done) return { ...base, onComplete: () => api.undoOccurrence(t.id, occurrence.date) };
-    const open = !isResolvedStatus(status);
-    const movable = !occurrence && open;
+    if (occurrence?.resolved) {
+      const undo = () => api.undoOccurrence(t.id, occurrence.date);
+      return { ...base, onComplete: undo, onUndo: undo };
+    }
+    const movable = !occurrence && !isResolvedStatus(status);
     return {
       ...base,
       onComplete: () => complete(t, occurrence?.date),
-      onStatusLongPress: () => requestStatus(t.id, t.title, t.status, t.statusId, occurrence?.date),
+      onStatusLongPress: () => requestStatus(t.id, t.title, status, t.statusId, occurrence?.date),
       onMoveToToday: movable && !t.isToday ? () => move(t, 'today') : undefined,
       onMove: movable ? () => setMoving(t) : undefined,
     };

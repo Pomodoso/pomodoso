@@ -402,7 +402,7 @@ export default function HomeScreen() {
                 onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
                 onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
                 onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
-                {...rowProps(t, { date: occurrence, done: !!resolved })}
+                {...rowProps(t, { date: occurrence, resolved })}
               />
             ))}
           </View>

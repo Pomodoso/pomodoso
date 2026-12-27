@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, type } from '@/constants/theme';
 
@@ -15,6 +15,24 @@ export function UndoToast({ toast, onDismiss }: { toast: Toast | null; onDismiss
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
   const id = toast?.id;
+  // The keyboard covers the bottom of the screen (search): sit above it.
+  const [keyboardTop, setKeyboardTop] = useState(() => Keyboard.metrics()?.screenY);
+  const [lift, setLift] = useState(0);
+  const frame = useRef<View>(null);
+  const measure = () => {
+    if (keyboardTop === undefined) setLift(0);
+    else frame.current?.measureInWindow((_, y, __, height) => setLift(Math.max(0, y + height - keyboardTop)));
+  };
+  useEffect(measure, [keyboardTop, id]);
+
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', e => setKeyboardTop(e.endCoordinates.screenY));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardTop(undefined));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -33,18 +51,20 @@ export function UndoToast({ toast, onDismiss }: { toast: Toast | null; onDismiss
 
   if (!toast) return null;
   return (
-    <View style={styles.toast}>
-      <Text style={styles.message} numberOfLines={2}>{toast.message}</Text>
-      <Pressable
-        accessibilityRole="button"
-        style={styles.undo}
-        onPress={() => {
-          toast.onUndo();
-          onDismiss();
-        }}
-      >
-        <Text style={styles.undoText}>Undo</Text>
-      </Pressable>
+    <View ref={frame} style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={measure}>
+      <View style={[styles.toast, lift > 0 && { bottom: lift + 12, right: 20 }]}>
+        <Text style={styles.message} numberOfLines={2}>{toast.message}</Text>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.undo}
+          onPress={() => {
+            toast.onUndo();
+            onDismiss();
+          }}
+        >
+          <Text style={styles.undoText}>Undo</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

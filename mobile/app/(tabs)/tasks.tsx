@@ -2,7 +2,7 @@ import { taskScheduleLabel } from '@pomodoso/types';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddTaskModal } from '@/components/AddTaskModal';
@@ -100,20 +100,23 @@ export default function TasksScreen() {
         onLongPress={startReorder}
         onPlayPress={!plain && !rule && canStart && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
         {...rowProps(t)}
+        // In History a tap asks first: reopening would drop the day it was done.
+        {...(plain && {
+          onComplete: undefined,
+          onStatusPress: rule ? undefined : () => requestStatus(t.id, t.title, t.status, t.statusId),
+        })}
       />
     );
   }
 
-  /** History rows are grouped by day; the task itself has the rest. */
-  function historyRows(ids: { id: string }[]) {
-    return ids.map(({ id }) => {
-      const t = byId.get(id);
-      return t ? row(t, { plain: true }) : null;
-    });
+  // Lists that grow without end are virtualised. History rows carry only an id.
+  function listedRow({ item, section }: { item: { id: string }; section: { plain?: boolean } }) {
+    const t = byId.get(item.id);
+    return t ? row(t, { plain: section.plain ?? false }) : null;
   }
 
-  function searchResults() {
-    if (!query?.trim()) return <Text style={styles.emptyText}>Search by title, ticket or project.</Text>;
+  function searchSections() {
+    if (!query?.trim()) return [];
     const open = tasks.filter(t => !t.recurrenceRule && !isResolvedStatus(t.status) && matches(t));
     const series = recurringTemplates.filter(matches);
     const shown = new Set([...open, ...series].map(t => t.id));
@@ -121,17 +124,11 @@ export default function TasksScreen() {
       const t = byId.get(h.id);
       return t && !shown.has(t.id) && matches(t);
     });
-    if (open.length + series.length + past.length === 0) return <Text style={styles.emptyText}>No tasks match.</Text>;
-    return (
-      <>
-        {open.length > 0 && <Text style={styles.groupTitle}>Open</Text>}
-        {open.map(t => row(t))}
-        {series.length > 0 && <Text style={styles.groupTitle}>Recurring</Text>}
-        {series.map(t => row(t))}
-        {past.length > 0 && <Text style={styles.groupTitle}>History</Text>}
-        {historyRows(past)}
-      </>
-    );
+    return [
+      { title: 'Open', data: open as { id: string }[] },
+      { title: 'Recurring', data: series as { id: string }[] },
+      { title: 'History', data: past as { id: string }[], plain: true },
+    ].filter(section => section.data.length > 0);
   }
 
   return (
@@ -176,9 +173,18 @@ export default function TasksScreen() {
       )}
 
       {query !== null ? (
-        <ScrollView key="search" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {searchResults()}
-        </ScrollView>
+        <SectionList
+          key="search"
+          sections={searchSections()}
+          keyExtractor={item => item.id}
+          renderItem={listedRow}
+          renderSectionHeader={({ section }) => <Text style={styles.groupTitle}>{section.title}</Text>}
+          ListEmptyComponent={<Text style={styles.emptyText}>{query.trim() ? 'No tasks match.' : 'Search by title, ticket or project.'}</Text>}
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        />
       ) : segment === 'open' ? (
         <ScrollView key="open" contentContainerStyle={styles.scroll}>
           {inToday > 0 && (
@@ -223,46 +229,47 @@ export default function TasksScreen() {
           {recurringTemplates.map(t => row(t))}
         </ScrollView>
       ) : (
-        <ScrollView key="history" contentContainerStyle={styles.scroll}>
-          <View style={styles.rangeRow}>
-            {RANGE_OPTIONS.map(opt => (
-              <Pressable
-                accessibilityRole="button"
-                key={opt.value}
-                style={[styles.filterChip, history.range === opt.value && styles.filterChipActive]}
-                onPress={() => history.setRange(opt.value)}
-                accessibilityState={{ selected: history.range === opt.value }}
-              >
-                <Text style={[styles.filterChipText, history.range === opt.value && styles.filterChipTextActive]}>{opt.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {!history.hasAny ? (
-            <Text style={styles.emptyText}>No completed tasks yet.</Text>
-          ) : !history.hasFiltered ? (
-            <Text style={styles.emptyText}>No items match your filters.</Text>
-          ) : (
+        <SectionList
+          key="history"
+          sections={history.days.map(day => ({ title: day.label, minutes: day.totalMinutes, data: day.tasks, plain: true }))}
+          keyExtractor={item => item.id}
+          renderItem={listedRow}
+          stickySectionHeadersEnabled={false}
+          contentContainerStyle={styles.scroll}
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionRow}>
+              <Text style={styles.sectionTitle}>{section.title}</Text>
+              {section.minutes > 0 && <Text style={styles.sectionTitle}>{formatMinutes(section.minutes)}</Text>}
+            </View>
+          )}
+          ListHeaderComponent={
             <>
-              {history.grandTotalMinutes > 0 && (
+              <View style={styles.rangeRow}>
+                {RANGE_OPTIONS.map(opt => (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={opt.value}
+                    style={[styles.filterChip, history.range === opt.value && styles.filterChipActive]}
+                    onPress={() => history.setRange(opt.value)}
+                    accessibilityState={{ selected: history.range === opt.value }}
+                  >
+                    <Text style={[styles.filterChipText, history.range === opt.value && styles.filterChipTextActive]}>{opt.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {!history.hasAny ? (
+                <Text style={styles.emptyText}>No completed tasks yet.</Text>
+              ) : !history.hasFiltered ? (
+                <Text style={styles.emptyText}>No items match your filters.</Text>
+              ) : history.grandTotalMinutes > 0 && (
                 <View style={styles.totalRow}>
                   <Text style={styles.sectionTitle}>Total</Text>
                   <Text style={styles.totalValue}>{formatMinutes(history.grandTotalMinutes)}</Text>
                 </View>
               )}
-
-              {history.days.map(day => (
-                <View key={day.date}>
-                  <View style={styles.sectionRow}>
-                    <Text style={styles.sectionTitle}>{day.label}</Text>
-                    {day.totalMinutes > 0 && <Text style={styles.sectionTitle}>{formatMinutes(day.totalMinutes)}</Text>}
-                  </View>
-                  {historyRows(day.tasks)}
-                </View>
-              ))}
             </>
-          )}
-        </ScrollView>
+          }
+        />
       )}
 
       <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
