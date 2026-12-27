@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { db } from '@/db/client';
 import { settings, THIS_WEEK_OPEN_KEY } from '@/db/schema';
 
@@ -30,9 +30,10 @@ export function ThisWeekSection<T>({ items, renderItem }: { items: T[]; renderIt
 
   return (
     <>
-      <Pressable style={styles.header} onPress={toggle} hitSlop={6} accessibilityRole="button" accessibilityLabel={`This week, ${items.length}`} accessibilityState={{ expanded: open }}>
+      <Pressable style={styles.header} onPress={toggle} accessibilityRole="button" accessibilityLabel={`This week, ${items.length}`} accessibilityState={{ expanded: open }}>
+        <Text style={styles.title}>This week</Text>
         <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={12} color={colors.textTertiary} />
-        <Text style={styles.title}>This week · {items.length}</Text>
+        <Text style={[styles.title, styles.count]}>{items.length}</Text>
       </Pressable>
       {open && items.map(renderItem)}
     </>
@@ -40,7 +41,8 @@ export function ThisWeekSection<T>({ items, renderItem }: { items: T[]; renderIt
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 18, marginBottom: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, minHeight: 44 },
   // Matches ReorderableSection's title.
-  title: { fontSize: 12, fontWeight: '700', color: colors.textTertiary, textTransform: 'uppercase', letterSpacing: 0.6 },
+  title: { ...type.sectionHeader, color: colors.textSecondary },
+  count: { marginLeft: 'auto' },
 });

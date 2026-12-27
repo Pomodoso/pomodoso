@@ -11,12 +11,20 @@ import type { NoteEntry, TaskLink, TaskStatus } from '@/db/schema';
 import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { playSound } from '@/utils/sounds';
+import { restorePosition } from '@/utils/restoreOrder';
 import { markTaskOrderDirty, triggerSync } from '@/utils/sync';
 import { creditedStart, secondsBetween } from '@/utils/time';
 
 import { useSettings } from './useSettings';
 import { useTodayDate } from './useTodayDate';
 import { useWorkspace } from './useWorkspace';
+
+// What a task was before it was resolved, so reopening it can give that back.
+// `completedAt` tells a later completion (here or synced in) from the one kept.
+const beforeResolved = new Map<string, { status: TaskStatus; statusId: string | null; completedAt: string }>();
+// The same for a recurring occurrence, whose completion resets the series to
+// Todo: `left` is that reset status id, so a later change isn't overwritten.
+const beforeOccurrence = new Map<string, { status: TaskStatus; statusId: string | null; left: string | null }>();
 
 // Read inside the write transaction: consecutive adds can precede the next live query.
 function addToToday(wsId: string, id: string, write: (sortOrder: number) => void): void {
@@ -153,8 +161,7 @@ export function useTasks() {
   }, [tasks, today]);
 
   // Real time-per-task, computed from completed sessions — falls back to the
-  // task's stored `meta` placeholder ("Not started") for tasks with no
-  // session history yet.
+  // task's stored `meta` for tasks with no session history yet.
   const statsByTask = new Map<string, { pomos: number; seconds: number }>();
   for (const s of sessions ?? []) {
     // Breaks are carried-over from a task's focus session (see
@@ -198,6 +205,8 @@ export function useTasks() {
     const completedOccurrences = parseCompletedDates(t.completedDates);
     const links = parseLinks(t.links);
     const noteEntries = parseNoteEntries(t.noteEntries);
+    // Older rows stored this placeholder; it says nothing, so it isn't shown.
+    if (t.meta === 'Not started') t = { ...t, meta: null };
     if (!stats) return { ...t, recurrenceRule, completedOccurrences, links, noteEntries };
     const time = formatDuration(stats.seconds);
     const meta = stats.pomos > 0 ? `${stats.pomos} pomo${stats.pomos === 1 ? '' : 's'} · ${time}` : time;
@@ -249,7 +258,6 @@ export function useTasks() {
         workspaceId: wsId,
         title: trimmed,
         ticketRef: null,
-        meta: 'Not started',
         status: 'todo',
         // Stands in for Todo when the user has hidden it.
         statusId: statusIdForSystemChange('todo', null, settingsValue.taskStatuses),
@@ -285,6 +293,13 @@ export function useTasks() {
       : statusIdForSystemChange(status, current?.statusId, settingsValue.taskStatuses);
     if ((status === 'done' || status === 'cancelled') && rule) {
       if (!occurrence || !changeRecurring(id, status, occurrence)) return;
+      if (!isResolvedStatus(current.status)) {
+        beforeOccurrence.set(`${id}:${occurrence}`, {
+          status: current.status,
+          statusId: current.statusId,
+          left: statusIdForSystemChange('todo', current.statusId, settingsValue.taskStatuses),
+        });
+      }
     } else {
       if (rule) {
         const { today, minutes } = recurrenceClock();
@@ -296,6 +311,12 @@ export function useTasks() {
       // leaves one, mirroring extension's HomeState.tsx. Reopening a task
       // should not leave it dated as finished.
       const resolvedNow = isResolvedStatus(status);
+      if (!rule) {
+        if (!resolvedNow) beforeResolved.delete(id);
+        else if (!isResolvedStatus(current.status)) {
+          beforeResolved.set(id, { status: current.status, statusId: current.statusId, completedAt: current.completedAt ?? nowIso });
+        }
+      }
       db.update(task)
         .set({
           status,
@@ -360,7 +381,46 @@ export function useTasks() {
   }
 
   function undoOccurrence(id: string, date: string): void {
-    if (changeRecurring(id, 'undo', date)) triggerSync();
+    if (!changeRecurring(id, 'undo', date)) return;
+    const key = `${id}:${date}`;
+    const before = beforeOccurrence.get(key);
+    beforeOccurrence.delete(key);
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (before && current && current.status === 'todo' && current.statusId === before.left) {
+      db.update(task).set({ status: before.status, statusId: before.statusId, updatedAt: new Date().toISOString() })
+        .where(eq(task.id, id)).run();
+    }
+    triggerSync();
+  }
+
+  // Back to what it was before being resolved, or to Todo when that isn't known.
+  function reopenTask(id: string): void {
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (!current || !isResolvedStatus(current.status)) return;
+    const before = beforeResolved.get(id);
+    if (before && before.completedAt === current.completedAt) setTaskStatus(id, before.status, before.statusId);
+    else setTaskStatus(id, 'todo');
+  }
+
+  /** The Priorities or Today list a task is in, in order; null elsewhere. */
+  function sectionIds(id: string): string[] | null {
+    const current = db.select().from(task).where(eq(task.id, id)).get();
+    if (!current || current.deletedAt || (!current.isPriority && !current.isToday)) return null;
+    return db.select().from(task)
+      .where(and(
+        eq(task.workspaceId, current.workspaceId), isNull(task.deletedAt),
+        eq(current.isPriority ? task.isPriority : task.isToday, true),
+      ))
+      .orderBy(asc(task.sortOrder))
+      .all().filter(row => !parseRecurrence(row.recurrence)).map(row => row.id);
+  }
+
+  /** Puts that one task back where `before` had it (see restorePosition). */
+  function restoreInSection(id: string, before: string[]): void {
+    const now = sectionIds(id);
+    if (!now) return;
+    const next = restorePosition(before, now, id);
+    if (next !== now) reorderTasks(next);
   }
 
   // Resets completedDates whenever the rule changes (including clearing
@@ -652,7 +712,8 @@ export function useTasks() {
   // workspaces" one drag can span workspaces, so every one it touched is
   // stamped dirty.
   function reorderTasks(orderedIds: string[]): void {
-    const byId = new Map((tasks ?? []).map(t => [t.id, t]));
+    // Read now, not from the last render: an Undo reorders right after a write.
+    const byId = new Map(db.select().from(task).where(inArray(task.id, orderedIds)).all().map(t => [t.id, t]));
     const touched = new Set<string>();
     // Each workspace's tasks get positions from 0 in the order they now
     // appear: under "All workspaces" the dragged list spans several, and a
@@ -688,6 +749,9 @@ export function useTasks() {
     scheduleTask,
     setRecurrence,
     undoOccurrence,
+    reopenTask,
+    sectionIds,
+    restoreInSection,
     setLinks,
     setNoteEntries,
     addManualTime,

@@ -4,6 +4,8 @@
 
 ### Tasks
 
+- **Faster lists** — Tap the circle to complete a task, hold it to pick a status, or swipe the row to complete or move it. Rows are cleaner and easier to read.
+- **A clearer Tasks tab** — Open, Recurring and History, with a search that works by title, ticket or project.
 - **One "When?"** — Pick Priority, Today, This week, a day or Backlog in one place, when adding a task or editing it. Dates everywhere are picked on a calendar instead of typed.
 - **A shorter task screen** — Status, When, Project and Repeat in one list, with Done and Start focus always in reach. Delete moved to the ••• menu.
 

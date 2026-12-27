@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 interface RowAction<T> {
   icon: keyof typeof Ionicons.glyphMap;
@@ -28,6 +28,8 @@ interface ReorderableSectionProps<T> {
   actions?: RowAction<T>[];
   /** Extra controls for the header row, shown when not reordering. */
   headerRight?: ReactNode;
+  /** Shows how many rows the section has, at the end of its header. */
+  showCount?: boolean;
   /** Shown between the header and the rows (Home's habit week). */
   subheader?: ReactNode;
   /** Rows only move within their group: a task's workspace, under "All
@@ -40,11 +42,9 @@ interface ReorderableSectionProps<T> {
  * renderItem's `startReorder`) enters move mode with it picked; the header's
  * Reorder toggle does the same for the whole list.
  *
- * Deliberately not drag-and-drop: that needs react-native-gesture-handler +
- * a draggable-list package, and CLAUDE.md asks for new top-level deps to be
- * justified rather than assumed. Arrow controls behind an explicit Reorder
- * toggle need no dependency, are reachable with a screen reader, and don't
- * fight the ScrollView the way an in-list pan gesture does.
+ * Deliberately not drag-and-drop: that needs a draggable-list package. Arrow
+ * controls behind an explicit Reorder toggle need none, are reachable with a
+ * screen reader, and don't fight the ScrollView or the rows' swipe.
  *
  * Rows are rendered through `renderItem` untouched; while reordering, taps on
  * them are swallowed so a nudge can't open the task detail by accident.
@@ -57,6 +57,7 @@ export function ReorderableSection<T>({
   renderItem,
   actions = [],
   headerRight,
+  showCount = false,
   subheader,
   groupOf,
 }: ReorderableSectionProps<T>) {
@@ -108,15 +109,17 @@ export function ReorderableSection<T>({
         <View style={styles.headerActions}>
           {!editing && headerRight}
           {canReorder && (
-            <Pressable accessibilityRole="button" style={[styles.toggle, editing && styles.toggleActive]} onPress={() => (editing ? stopReorder() : setEditing(true))} hitSlop={6} accessibilityLabel={editing ? `Done reordering ${title}` : `Reorder ${title}`}>
+            // An icon until it's in use: long-press on a row does the same.
+            <Pressable accessibilityRole="button" style={[styles.toggle, editing && styles.toggleActive]} onPress={() => (editing ? stopReorder() : setEditing(true))} accessibilityLabel={editing ? `Done reordering ${title}` : `Reorder ${title}`}>
               <Ionicons
                 name={editing ? 'checkmark' : 'swap-vertical'}
-                size={12}
+                size={14}
                 color={editing ? colors.accent : colors.textTertiary}
               />
-              <Text style={[styles.toggleText, editing && styles.toggleTextActive]}>{editing ? 'Done' : 'Reorder'}</Text>
+              {editing && <Text style={styles.toggleText}>Done</Text>}
             </Pressable>
           )}
+          {showCount && !editing && <Text style={styles.title}>{items.length}</Text>}
         </View>
       </View>
       {subheader}
@@ -171,36 +174,20 @@ export function ReorderableSection<T>({
 
 const styles = StyleSheet.create({
   headerRow: {
-    flexWrap: 'wrap', columnGap: 8,
+    flexWrap: 'wrap', alignContent: 'center', columnGap: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 18,
-    marginBottom: 8,
+    marginTop: 10,
+    minHeight: 44,
   },
   // Matches the sectionTitle/groupTitle the screens already use — kept local
   // rather than shared so this component can drop into either one unchanged.
-  title: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
+  title: { ...type.sectionHeader, color: colors.textSecondary },
   headerActions: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', gap: 6 },
-  toggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingVertical: 2,
-    paddingHorizontal: 7,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 6,
-  },
-  toggleActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  toggleText: { fontSize: 10, fontWeight: '600', color: colors.textTertiary },
-  toggleTextActive: { color: colors.accent },
+  toggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 44, minHeight: 44, paddingHorizontal: 8, borderRadius: 8 },
+  toggleActive: { backgroundColor: colors.accentSoft },
+  toggleText: { ...type.sectionHeader, color: colors.accent },
   editingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pickedRow: { borderRadius: 14, backgroundColor: colors.accentSoft },
   itemBody: { flex: 1, minWidth: 0 },

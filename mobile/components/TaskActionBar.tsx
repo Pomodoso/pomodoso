@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { StartModePicker } from '@/components/StartModePicker';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useStartPicker } from '@/hooks/useStartPicker';
 import { useTimer } from '@/hooks/useTimer';
 
@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
   btn: { flexGrow: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 12 },
   primary: { backgroundColor: colors.accent },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.borderStrong },
-  primaryText: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: colors.surface },
-  secondaryText: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: colors.text },
+  primaryText: { flexShrink: 1, ...type.button, color: colors.surface },
+  secondaryText: { flexShrink: 1, ...type.button, color: colors.text },
   off: { opacity: 0.5 },
 });

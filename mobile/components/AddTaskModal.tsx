@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { WhenPicker } from '@/components/WhenPicker';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import type { ProjectRow, WorkspaceRow } from '@/db/schema';
 import { useTodayDate } from '@/hooks/useTodayDate';
 
@@ -168,9 +168,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
-  heading: { fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  heading: { ...type.sectionHeader, color: colors.textSecondary },
   cancel: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
-  cancelText: { fontSize: 15, fontWeight: '700', color: colors.textSecondary },
+  cancelText: { ...type.button, color: colors.textSecondary },
   body: { flexGrow: 0, flexShrink: 1 },
   bodyContent: { gap: 8, paddingBottom: 4 },
   input: {
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.text,
   },
-  label: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 6 },
+  label: { ...type.sectionHeader, color: colors.textSecondary, marginTop: 6 },
   wsRow: { gap: 8, paddingRight: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
@@ -204,5 +204,5 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   addBtn: { backgroundColor: colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
   off: { opacity: 0.5 },
-  addBtnText: { fontSize: 15, fontWeight: '700', color: colors.surface },
+  addBtnText: { ...type.button, color: colors.surface },
 });
