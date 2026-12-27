@@ -1,5 +1,56 @@
 # Changelog
 
+## v1.4.9
+
+### Today
+
+- **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.
+- **Today's velocity** — A bar above your tasks shows how much of today's list is done.
+- **Choose where a new task goes** — The new task form has **Add to**: Backlog, This week, Today or Priority. Started from Today, it goes to Today.
+
+### Schedule
+
+- **See any day** — A week strip shows past and future days, not just today. Your meetings load as you move between weeks.
+- **Your notes are safe** — Refreshing the calendar never removes a meeting that has logged time, notes or a project, and a calendar that fails to load no longer clears its meetings.
+
+### Apps
+
+- **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf and Reading list. It keeps running with the popup closed, apart from the Pomodoro. Needs the updated apps.
+- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on, and the app never sees your habits. Needs an app that offers it, like the updated Bookshelf or Reading list.
+- **Questions about earlier days** — Apps that track your days, like Happiness and Productivity, also ask about days you missed, up to a week back.
+
+### Fixes
+
+- **Settings reach your other devices** — Changing a setting on one device, like adding a task status, no longer gets lost or overwritten by another. If a status you added is missing after updating, add it once more. Update Pomodoso on all your devices.
+- **Restored settings stay** — Settings from a backup are kept after the next sync.
+- **Deleting a workspace forgets its calendar** — Deleting a workspace also removes its Google Calendar connection from this browser, so a new one with the same name starts without it.
+- **App updates keep your entries** — With sync on, an automatic update waits for your other devices' changes first, so it no longer overwrites newer entries or settings.
+
+## v1.4.8
+
+### Apps
+
+- **Reorder an app's options** — In an app's settings, move options up or down without renaming them.
+
+## v1.4.7
+
+### Tasks
+
+- **Recurring tasks in their own list** — Tasks → **Recurring** manages your series. On Today, the day's occurrences show above your priorities, and the ones you finished or cancelled today stay listed, each with its own Undo.
+- **A form for new tasks** — The + button on Today and Tasks opens the full form. Nothing is saved until you press Save, and Escape cancels.
+- **New tasks go above finished ones** — A task added to Today lands before the first Done or Cancelled task, instead of at the bottom.
+- **Cancelled looks cancelled** — A cancelled task shows a check in the cancellation color and a **Cancelled** label, so it no longer looks done.
+- **The task header stays put** — In a task's detail, the title bar and its buttons stay visible while you scroll.
+- **The task for this page comes into view** — When the open tab matches a task on Today, the list scrolls to it once.
+
+### Apps
+
+- **Kanban offers only open boards** — When you pick a board for a card, closed boards aren't offered; a card already linked to one keeps the link. Needs the updated Kanban app.
+
+### Account
+
+- **First sign-in keeps your choice** — Signing in on a new browser and choosing your cloud data no longer adds this browser's starter workspace to your account.
+
 ## v1.4.6
 
 ### Agents
