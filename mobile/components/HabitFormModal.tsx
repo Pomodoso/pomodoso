@@ -12,6 +12,7 @@ import {
   sameSchedule,
 } from '@pomodoso/types';
 
+import { DateField } from '@/components/DateField';
 import { DAY_LABELS, DAY_NAMES } from '@/constants/habitDays';
 import { HABIT_ICON_OPTIONS } from '@/constants/habitIcons';
 import { colors } from '@/constants/theme';
@@ -316,18 +317,9 @@ export function HabitFormModal({ visible, initialHabit, onSave, onDelete, onArch
                 <Text style={[styles.resetText, { marginTop: 18 }]}>{trimmedEnd ? 'Clear' : 'End today'}</Text>
               </Pressable>
             </View>
-            <TextInput
-              style={[styles.input, !endDateValid && styles.inputError]}
-              accessibilityLabel="End date"
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textTertiary}
-              value={endDate}
-              onChangeText={setEndDate}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="numbers-and-punctuation"
-              maxLength={10}
-            />
+            <View style={{ marginBottom: 12 }}>
+              <DateField label="End date" placeholder="No end date" value={endDate} onChange={setEndDate} invalid={!endDateValid} />
+            </View>
             {trimmedEnd !== '' && endDateValid && !endDateCutsChallenge && (
               <Text style={[styles.everyDayHint, { marginTop: -8 }]}>Stops appearing in Today after this date. History is kept.</Text>
             )}
@@ -464,7 +456,6 @@ const styles = StyleSheet.create({
   counterRow: { flexDirection: 'row', gap: 8 },
   counterInput: { flex: 1 },
   fieldHint: { fontSize: 11, color: colors.textTertiary, marginBottom: 4 },
-  inputError: { borderColor: colors.accent },
   daysHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   resetText: { fontSize: 11, color: colors.textTertiary },
   daysRow: { flexDirection: 'row', gap: 4 },

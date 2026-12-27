@@ -12,7 +12,6 @@ import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
 import { BreakBanner } from '@/components/BreakBanner';
 import { AddTaskModal } from '@/components/AddTaskModal';
-import { ProjectPicker } from '@/components/ProjectPicker';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
 import { HabitClockBar } from '@/components/HabitClockBar';
 import { HabitControl } from '@/components/HabitControl';
@@ -573,7 +572,6 @@ export default function HomeScreen() {
       </Pressable>
 
       <AddTaskModal {...addTaskSheet.modalProps} />
-      <ProjectPicker {...addTaskSheet.projectPickerProps} />
     </SafeAreaView>
   );
 }

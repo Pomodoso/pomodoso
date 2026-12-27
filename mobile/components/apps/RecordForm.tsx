@@ -12,14 +12,15 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { colors } from '@/constants/theme';
+import { useTodayDate } from '@/hooks/useTodayDate';
 
 import { Button, Chip, ui } from './primitives';
 
 // The native counterpart of @pomodoso/ui's RecordForm: one input per field
-// of a collection, Save blocked until required fields are filled. Dates are
-// typed (YYYY-MM-DD, and HH:MM for an event's "When"), since mobile has no
-// date picker dependency.
+// of a collection, Save blocked until required fields are filled. An event's
+// "When" is a day from the calendar plus a typed HH:MM.
 
 interface RecordFormProps {
   collection: PluginCollection;
@@ -46,6 +47,12 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
   const isEvent = collection.kind === 'event';
   const [when, setWhen] = useState(() => toLocalInput(occurredAt ?? new Date().toISOString()));
   const [whenTouched, setWhenTouched] = useState(false);
+  const today = useTodayDate();
+  const [whenDay = '', whenTime = ''] = when.split(' ');
+  const changeWhen = (day: string, time: string) => {
+    setWhen(`${day} ${time}`);
+    setWhenTouched(true);
+  };
   const [draft, setData] = useState<Record<string, unknown>>(() => {
     const out = { ...initial };
     for (const f of collection.fields) if (f.type === 'boolean' && out[f.key] === undefined) out[f.key] = f.default ?? false;
@@ -99,20 +106,19 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
       {isEvent ? (
         <View style={{ gap: 5 }}>
           <Text style={ui.label}>When</Text>
+          <DateField label="When, date" value={whenDay} onChange={day => changeWhen(day, whenTime)} max={today} disabled={disabled} />
           <TextInput
-            accessibilityLabel="When"
+            accessibilityLabel="When, time"
             style={[ui.input, whenBad && styles.bad]}
-            value={when}
+            value={whenTime}
             editable={!disabled}
-            placeholder="YYYY-MM-DD HH:MM"
+            placeholder="HH:MM"
             placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            onChangeText={t => {
-              setWhen(t);
-              setWhenTouched(true);
-            }}
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            onChangeText={time => changeWhen(whenDay, time)}
           />
-          {whenBad ? <Text style={styles.hint}>Use YYYY-MM-DD HH:MM, not in the future.</Text> : null}
+          {whenBad ? <Text style={styles.hint}>Use a 24-hour time (HH:MM), not in the future.</Text> : null}
         </View>
       ) : null}
       {collection.description ? <Text style={{ color: colors.textSecondary }}>{collection.description}</Text> : null}
@@ -125,7 +131,7 @@ export function RecordForm({ collection, settings, initial, saved, occurredAt, c
           {f.description ? <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{f.description}</Text> : null}
           <FieldInput key={f.timer ? `${String(saved?.[f.key])}:${presses}` : f.key} field={f} collection={collection.key} settings={settings} value={data[f.key]} disabled={disabled} choices={options[index]} onChange={v => set(f.key, v)} />
           {f.timer && clock ? clock(f, () => follow(f.key)) : null}
-          {badDates.includes(f) ? <Text style={styles.hint}>Use a real date, YYYY-MM-DD.</Text> : null}
+          {badDates.includes(f) ? <Text style={styles.hint}>Pick a date.</Text> : null}
           {outOfRange.includes(f) ? <Text style={styles.hint}>{rangeHint(f)}</Text> : null}
         </View>
       ))}
@@ -216,7 +222,7 @@ function FieldInput({ field: f, collection, settings, value, disabled, choices, 
     case 'longtext':
       return <TextInput accessibilityLabel={name} style={[ui.input, { minHeight: 80, textAlignVertical: 'top' }]} value={str} maxLength={LONGTEXT_MAX} editable={!disabled} multiline onChangeText={onChange} />;
     case 'date':
-      return <TextInput accessibilityLabel={name} style={ui.input} value={str} editable={!disabled} placeholder="YYYY-MM-DD" placeholderTextColor={colors.textTertiary} autoCapitalize="none" onChangeText={onChange} />;
+      return <DateField label={name} value={str} onChange={onChange} clearable={f.optional === true} disabled={disabled} />;
     case 'number':
     case 'duration':
       return <NumberInput label={name} value={num} unit={f.unit ?? (f.type === 'duration' ? 'min' : undefined)} disabled={disabled} onChange={onChange} />;

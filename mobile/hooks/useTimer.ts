@@ -101,7 +101,7 @@ export function useTimer() {
   // Unscoped, the daily pomo count and today's focus total summed every
   // workspace at once, and `active` could resolve to a session belonging to
   // one the user isn't looking at.
-  const { data: sessions } = useLiveQuery(
+  const { data: sessions, updatedAt: sessionsReadAt } = useLiveQuery(
     db
       .select()
       .from(pomodoroSession)
@@ -162,7 +162,11 @@ export function useTimer() {
   // than one place when both happen to be mounted — harmless, since
   // syncPomodoroActivity just reconciles to the same target state either
   // way, not a toggle/mutation that could race destructively.
+  const sessionsLoaded = sessionsReadAt !== undefined;
   useEffect(() => {
+    // Before the first read there's no telling "no session" from "not read
+    // yet", and a screen opened mid-session would end the running activity.
+    if (!sessionsLoaded) return;
     if (!active) {
       endPomodoroActivity();
       endPomodoroNotification();
@@ -180,7 +184,7 @@ export function useTimer() {
     // Android's equivalent surface. Each is a no-op on the other platform, so
     // both can be driven from this one reconciliation without branching here.
     syncPomodoroNotification(active.id, presentation);
-  }, [active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle]);
+  }, [active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle, sessionsLoaded]);
 
   // Reaching the end naturally (app stayed foregrounded) transitions the
   // session to completed — the notification itself already fired via the OS
@@ -732,6 +736,8 @@ export function useTimer() {
 
   return {
     display,
+    /** The task (or meeting) the live session is on, if any. */
+    activeTaskId: active?.taskId ?? null,
     idleMode,
     setIdleMode,
     trackedMinutesToday,
