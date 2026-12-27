@@ -11,9 +11,11 @@ import { BackButton } from '@/components/BackButton';
 import { Button, Chip, PluginIcon, ui } from '@/components/apps/primitives';
 import { PluginView, type PluginActions } from '@/components/apps/PluginView';
 import { SettingsFields } from '@/components/apps/SettingsFields';
+import { openUpdate, UpdateRow } from '@/components/apps/UpdateRow';
 import { colors } from '@/constants/theme';
 import { useLargeText } from '@/hooks/useLargeText';
 import { useAppTimer } from '@/hooks/useAppTimer';
+import { useAppUpdates, type DirectoryState } from '@/hooks/useAppUpdates';
 import { useAuth } from '@/hooks/useAuth';
 import { useHabits } from '@/hooks/useHabits';
 import { isSupported, usePlugin, usePluginClock, usePluginData, usePluginTasks } from '@/hooks/usePlugins';
@@ -21,6 +23,7 @@ import {
   addRecord,
   deleteRecord,
   localToday,
+  setAutoUpdate,
   setDaily,
   uninstallPlugin,
   updatePluginSetting,
@@ -90,6 +93,8 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
   const [opened, setOpened] = useState<{ view: string; record: string } | null>(startsOnRecord ? { view: initialView!, record: initialRecord! } : null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const actions = useMemo(() => actionsFor(plugin, clock), [plugin, clock]);
+  const directory = useAppUpdates(useMemo(() => [plugin], [plugin]));
+  const update = directory.updates.get(plugin.id);
 
   const recordView = opened ? m.views.find(v => v.id === opened.view) : undefined;
   const record = opened ? records?.find(r => r.id === opened.record) : undefined;
@@ -126,6 +131,7 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
         </Pressable>
       ) : null}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {update && !onRecord ? <UpdateRow version={update.next.version} onPress={() => openUpdate(plugin.id)} /> : null}
         {evaluator ? (
           <PluginView
             key={`${view.id}:${record?.id ?? ''}`}
@@ -149,13 +155,13 @@ function Loaded({ plugin, initialView, initialRecord }: { plugin: PluginRow; ini
         ) : null}
       </ScrollView>
       <Modal visible={settingsOpen} animationType={reduceMotion ? 'fade' : 'slide'} presentationStyle="pageSheet" onRequestClose={() => setSettingsOpen(false)}>
-        <AppSettings plugin={plugin} readOnly={readOnly} onClose={() => setSettingsOpen(false)} />
+        <AppSettings plugin={plugin} directory={directory} readOnly={readOnly} onClose={() => setSettingsOpen(false)} />
       </Modal>
     </SafeAreaView>
   );
 }
 
-function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnly: boolean; onClose: () => void }): React.JSX.Element {
+function AppSettings({ plugin, directory, readOnly, onClose }: { plugin: PluginRow; directory: DirectoryState; readOnly: boolean; onClose: () => void }): React.JSX.Element {
   const m = plugin.manifest;
   const save = (key: string, value: unknown) => {
     try {
@@ -187,6 +193,17 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {plugin.source === 'directory' ? (
+          <Updates
+            plugin={plugin}
+            directory={directory}
+            readOnly={readOnly}
+            onOpen={() => {
+              onClose();
+              openUpdate(plugin.id);
+            }}
+          />
+        ) : null}
         <SettingsFields manifest={m} values={plugin.settings} disabled={readOnly} onChange={save} />
         {m.habit ? <HabitLink plugin={plugin} readOnly={readOnly} onChange={id => save(HABIT_LINK_KEY, id)} /> : null}
         {m.today ? (
@@ -209,6 +226,35 @@ function AppSettings({ plugin, readOnly, onClose }: { plugin: PluginRow; readOnl
         </Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** A directory app's updates: what's available, and whether small ones apply on their own. */
+function Updates({ plugin, directory, readOnly, onOpen }: { plugin: PluginRow; directory: DirectoryState; readOnly: boolean; onOpen: () => void }): React.JSX.Element {
+  const update = directory.updates.get(plugin.id);
+  const largeText = useLargeText();
+  if (directory.gone.has(plugin.id)) {
+    return <Text style={styles.note}>This app is no longer in the directory. It keeps working here with all your entries, but won&apos;t get updates.</Text>;
+  }
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={ui.label}>Updates</Text>
+      {update ? (
+        <UpdateRow version={update.next.version} onPress={onOpen} />
+      ) : directory.checked.has(plugin.id) ? (
+        <Text style={styles.note}>You have the latest version ({plugin.manifest.version}).</Text>
+      ) : null}
+      <View style={[styles.switchRow, largeText && { flexDirection: 'column', alignItems: 'flex-start' }]}>
+        <Text style={[{ fontSize: 15, color: colors.text }, !largeText && { flex: 1 }]}>Update automatically (small changes only)</Text>
+        <Switch
+          accessibilityLabel="Update automatically (small changes only)"
+          value={plugin.autoUpdate}
+          disabled={readOnly}
+          onValueChange={v => setAutoUpdate(plugin.id, v)}
+          trackColor={{ true: colors.accent, false: colors.border }}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -272,7 +318,8 @@ const styles = StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 60, gap: 16 },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 6 },
   sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
-  switchRow: { flexDirection: 'row', alignItems: 'center' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  note: { fontSize: 13, color: colors.textSecondary, lineHeight: 18 },
   uninstall: { borderColor: colors.accent, marginTop: 10 },
   footer: { fontSize: 12, color: colors.textTertiary, textAlign: 'center' },
 });

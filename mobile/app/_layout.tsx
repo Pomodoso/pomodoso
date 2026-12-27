@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
+import { AppUpdatesWatcher } from '@/components/apps/AppUpdatesWatcher';
 import { BrandSplash } from '@/components/BrandSplash';
 import { SyncChoiceModal } from '@/components/SyncChoiceModal';
 import { WelcomeModal } from '@/components/WelcomeModal';
@@ -81,6 +82,7 @@ export default function RootLayout() {
           the root because the cold-start sync can raise it before the user
           has navigated anywhere. */}
       <SyncChoiceModal />
+      <AppUpdatesWatcher />
       {/* After the intro, so it doesn't cover the launch animation. */}
       {introDone && <WelcomeModal />}
     </GestureHandlerRootView>

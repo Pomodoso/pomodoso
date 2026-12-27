@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
+import { isAutomaticUpdate } from '@pomodoso/types/plugins';
+
 import { db } from '../../db';
-import { applyPluginUpdate } from '../../plugins';
+import { autoApplyUpdate } from './syncedUpdate';
 import { useDirectoryUpdates } from './useDirectoryUpdates';
 
 // Runs whenever the popup is open with apps installed (signed in), on any
@@ -15,7 +17,8 @@ export function UpdatesWatcher({ onCount }: { onCount: (n: number) => void }) {
   const plugins = useLiveQuery(() => db.plugins.filter((p) => !p.deletedAt).toArray(), []);
   const { updates } = useDirectoryUpdates(plugins);
 
-  // Each version is tried once per popup, so a failing one doesn't retry in a loop.
+  // Each version is tried once per popup, so a failing one (or one that
+  // couldn't sync first) doesn't retry in a loop: opening it again does.
   const tried = useRef(new Set<string>());
   useEffect(() => {
     if (!plugins) return;
@@ -23,15 +26,14 @@ export function UpdatesWatcher({ onCount }: { onCount: (n: number) => void }) {
     for (const [id, u] of updates) {
       const p = plugins.find((x) => x.id === id);
       if (!p || u.report.issues.length > 0) continue; // can't be applied: nothing to ask
-      const automatic = p.autoUpdate && u.report.kind !== 'breaking';
-      if (!automatic) {
+      if (!isAutomaticUpdate(p.autoUpdate, u)) {
         pending++;
         continue;
       }
       const attempt = `${id}@${u.next.version}`;
       if (tried.current.has(attempt)) continue;
       tried.current.add(attempt);
-      void applyPluginUpdate(id, u.next).catch(() => {});
+      void autoApplyUpdate(id, u).catch(() => {});
     }
     onCount(pending);
   }, [updates, plugins, onCount]);

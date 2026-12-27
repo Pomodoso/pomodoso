@@ -6,10 +6,8 @@
 // every change, syncedAt cleared so sync picks it up, soft delete only.
 
 import {
-  applyMigration,
   applyRules,
   cascadeIds,
-  checkUpdate,
   createEvaluator,
   dailyRecordId,
   HABIT_LINK_KEY,
@@ -18,6 +16,7 @@ import {
   PLUGIN_VALUES_MAX_BYTES,
   parsePluginExport,
   parsePluginFile,
+  planPluginUpdate,
   serializePluginExport,
   settingsAfterManifestChange,
   SHOW_ON_TODAY_KEY,
@@ -156,10 +155,8 @@ export async function setAutoUpdate(pluginId: string, on: boolean): Promise<void
 }
 
 /**
- * Moves an install to a newer version of its file. The check runs again here
- * on the stored manifest (whoever offered the update), and a version that
- * doesn't pass it is refused. A breaking update replays the new version's
- * `migrate` steps over the plugin's records first; changed records are
+ * Moves an install to a newer version of its file (planPluginUpdate: refused
+ * unless it passes the check, migrated when it breaks). Changed records are
  * written as edits, so sync carries them. All in one transaction: the
  * manifest never moves ahead of its records, or the other way round.
  */
@@ -167,34 +164,12 @@ export async function applyPluginUpdate(pluginId: string, next: PluginManifest):
   await db.transaction('rw', db.plugins, db.pluginRecords, async () => {
     const plugin = await db.plugins.get(pluginId);
     if (!plugin || plugin.deletedAt) throw new Error('This app is no longer installed');
-    const report = checkUpdate(plugin.manifest, next);
-    if (report.issues.length > 0) {
-      throw new Error(`This update can't be applied: ${report.issues.map((i) => i.message).join('; ')}`);
-    }
+    const plan = planPluginUpdate(plugin, await pluginRecords(pluginId), next);
     const ts = now();
-    if (report.migrates && next.migrate) {
-      const rows = await pluginRecords(pluginId);
-      const { records, changedIds } = applyMigration(rows.map(toEngineRecord), next.migrate, plugin.manifest);
-      const changed = new Set(changedIds);
-      const byId = new Map(records.map((r) => [r.id, r]));
-      await db.pluginRecords.bulkPut(
-        rows
-          .filter((r) => changed.has(r.id))
-          .map((r) => {
-            const m = byId.get(r.id)!;
-            return { ...r, collection: m.collection, data: m.data, updatedAt: ts, syncedAt: undefined };
-          }),
-      );
-    }
-    // A version that starts suggesting its Today widget (it had none, or it
-    // was off by default) turns it on once; after that it's the user's call.
-    const suggestsToday = next.today?.default_on === true && plugin.manifest.today?.default_on !== true;
-    // A change in what counts toward a habit drops the connection.
-    const kept = settingsAfterManifestChange(plugin.settings, plugin.manifest, next);
-    const settings = suggestsToday ? { ...kept, [SHOW_ON_TODAY_KEY]: true } : kept;
+    await db.pluginRecords.bulkPut(plan.records.map((r) => ({ ...r, updatedAt: ts, syncedAt: undefined })));
     await db.plugins.update(pluginId, {
       manifest: next,
-      ...(settings !== plugin.settings ? { settings } : {}),
+      ...(plan.settings !== plugin.settings ? { settings: plan.settings } : {}),
       updatedAt: ts,
       syncedAt: undefined,
     });

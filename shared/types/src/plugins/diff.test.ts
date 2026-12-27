@@ -432,3 +432,42 @@ test('a daily collection cannot be renamed: its record ids derive from the name'
   if (!r2.ok) assert.fail(JSON.stringify(r2.issues));
   assert.match(messages(checkUpdate(pixels, r2.manifest).issues), /daily collection.*can't be renamed/);
 });
+
+test('applying a migration again keeps the values it migrated', () => {
+  const prev: PluginManifest = {
+    ...v1,
+    collections: [{ key: 'book', kind: 'item', fields: [
+      { key: 'pages', type: 'number', default: 0 },
+      { key: 'mood', type: 'select', options: ['ok', 'good'], default: 'ok' },
+      { key: 'spare', type: 'text', default: 'x' },
+    ] }],
+  };
+  const rec = (data: Record<string, unknown>) => ({ id: 'r', collection: 'book', occurred_at: null, day: null, created_at: '', updated_at: '', deleted_at: null, data });
+  const run = (data: Record<string, unknown>, steps: Parameters<typeof applyMigration>[1]['steps']) =>
+    applyMigration([rec(data)], { from: '1.x', steps }, prev);
+
+  const rename = [{ rename_field: { collection: 'book', from: 'pages', to: 'length' } }];
+  const once = run({ pages: 300 }, rename);
+  assert.deepEqual(applyMigration(once.records, { from: '1.x', steps: rename }, prev).changedIds, []);
+  // Migrated on another device, whose records arrived before the new file.
+  assert.deepEqual(run({ length: 120 }, rename).records[0]!.data, { length: 120 });
+  // Never written: the default carries over.
+  assert.deepEqual(run({}, rename).records[0]!.data, { length: 0 });
+
+  const chain = [...rename, { rename_field: { collection: 'book', from: 'length', to: 'size' } }];
+  assert.deepEqual(run({ size: 120 }, chain).records[0]!.data, { size: 120 });
+
+  const mapped = [
+    { map_values: { collection: 'book', field: 'mood', map: { ok: 'fine' } } },
+    { rename_field: { collection: 'book', from: 'mood', to: 'feeling' } },
+  ];
+  assert.deepEqual(run({ feeling: 'good' }, mapped).records[0]!.data, { feeling: 'good' });
+
+  // Another type isn't the field's value; a cleared one is.
+  assert.deepEqual(run({ length: 'long' }, rename).records[0]!.data, { length: 0 });
+  assert.deepEqual(run({ length: null }, rename).records[0]!.data, { length: null });
+
+  // What a dropped field left behind is not the renamed field's value.
+  const reuse = [{ drop_field: { collection: 'book', field: 'spare' } }, { rename_field: { collection: 'book', from: 'pages', to: 'spare' } }];
+  assert.deepEqual(run({ spare: 'old' }, reuse).records[0]!.data, { spare: 0 });
+});

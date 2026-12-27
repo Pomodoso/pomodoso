@@ -23,7 +23,8 @@
 ### Apps
 
 - **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf. It runs on its own, apart from the Pomodoro. Needs an app that offers it, like the updated Bookshelf.
-- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on. Needs an app that offers it; if you already have Bookshelf, update it in the extension with sync on.
+- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on. Needs an app that offers it.
+- **Update your apps** — Installed apps show when there's a new version and what it changes, and can apply small updates on their own.
 - **Questions about earlier days** — Apps that track your days also ask about days you missed, up to a week back.
 
 ### Accessibility

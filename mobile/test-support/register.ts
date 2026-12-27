@@ -11,6 +11,8 @@ const STUBS: Record<string, string> = {
   '@/db/client': stub('db'),
   '@/notifications': stub('native'),
   '@/utils/sync': stub('native'),
+  '@/lib/supabase': stub('native'),
+  '@pomodoso/api': stub('native'),
   '@/utils/sounds': stub('native'),
   '@/utils/syncedSettings': stub('native'),
   'expo-crypto': stub('native'),

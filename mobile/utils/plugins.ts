@@ -1,16 +1,21 @@
 import {
+  applyOnceSynced,
   applyRules,
   cascadeIds,
+  compareVersions,
   createEvaluator,
   dailyRecordId,
   habitDoneTransition,
   normalizeOption,
+  planPluginUpdate,
   PLUGIN_VALUES_MAX_BYTES,
   SHOW_ON_TODAY_KEY,
   TODAY_ORDER_KEY,
+  type AvailableUpdate,
   type PluginEvaluator,
   type PluginManifest,
   type PluginIssue,
+  type SyncedUpdateOutcome,
 } from '@pomodoso/types/plugins';
 import { toEngineRecord, type PluginRecordRow, type PluginRow } from '@pomodoso/types/plugins/rows';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -157,6 +162,42 @@ function withinLimit<T extends Record<string, unknown>>(values: T, what: string)
     throw new Error(`${what} are too large to save (limit ${PLUGIN_VALUES_MAX_BYTES / 1024} KB)`);
   }
   return values;
+}
+
+export function setAutoUpdate(pluginId: string, on: boolean): void {
+  db.update(pluginTable).set({ autoUpdate: on, updatedAt: nowIso(), syncedAt: null }).where(eq(pluginTable.id, pluginId)).run();
+  triggerSync();
+}
+
+/**
+ * Moves an install to a newer version of its file: manifest, settings and
+ * migrated records, or nothing. Reads inside the transaction, so it works on
+ * what sync may have brought since the screen was drawn; a version that's
+ * already there (another device updated first) is left as it is.
+ */
+export function applyPluginUpdate(pluginId: string, next: PluginManifest): void {
+  const changed = db.transaction(tx => {
+    const plugin = livePlugin(pluginId);
+    if (!plugin) throw new Error('This app is no longer installed');
+    if (compareVersions(next.version, plugin.manifest.version) <= 0) return false;
+    const plan = planPluginUpdate(plugin, pluginRecords(pluginId), next);
+    const ts = nowIso();
+    putRecords(plan.records.map(r => ({ ...r, updatedAt: ts, syncedAt: undefined })));
+    tx.update(pluginTable).set({ manifest: next, settings: plan.settings, updatedAt: ts, syncedAt: null }).where(eq(pluginTable.id, pluginId)).run();
+    return true;
+  });
+  if (changed) triggerSync();
+}
+
+/** applyPluginUpdate behind a sync (applyOnceSynced). */
+export function updateAfterSync(
+  pluginId: string,
+  next: PluginManifest,
+  catchUp: () => Promise<boolean>,
+  allowed: (plugin: PluginRow, update: AvailableUpdate) => boolean,
+  timeoutMs?: number,
+): Promise<SyncedUpdateOutcome> {
+  return applyOnceSynced(next, { catchUp, read: () => livePlugin(pluginId), apply: () => applyPluginUpdate(pluginId, next) }, allowed, timeoutMs);
 }
 
 /** What rules (and the habit block) read: the clock and the app's records. */

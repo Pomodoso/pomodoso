@@ -1172,17 +1172,21 @@ function normalizeWorkspaces(): boolean {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+/** `synced`: this device now has what the account had. `off`: it doesn't
+ *  sync. `waiting`: the user still has to answer the merge-or-replace question. */
+export type SyncOutcome = 'synced' | 'off' | 'waiting';
+
 /** One push+pull cycle. No-ops quietly if not signed in or API_URL isn't
  *  configured — callers don't need to check auth state first. Entitlement
  *  itself is enforced server-side (403 if the account isn't sync-eligible);
  *  this doesn't duplicate that check client-side. */
-export async function syncNow(): Promise<void> {
-  if (!API_URL) return;
+export async function syncNow(): Promise<SyncOutcome> {
+  if (!API_URL) return 'off';
   const supabase = getMobileSupabase();
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session?.access_token) return;
+  if (!session?.access_token) return 'off';
 
   const client = new TokenApiClient(API_URL, session.access_token);
   // Scoped so the cursor can't outlive the account or the backend it was
@@ -1198,13 +1202,17 @@ export async function syncNow(): Promise<void> {
   // Ahead of the choice prompt on purpose: the entitlement decides whether
   // the question is worth asking at all.
   const mode = getSyncMode();
-  if (mode === 'off') return;
+  if (mode === 'off') return 'off';
+  let outcome: SyncOutcome = 'waiting';
   await syncWithEpochRecovery(client, localSyncEpoch(scope), async next => {
     const current = (await supabase.auth.getSession()).data.session;
     if (current?.user.id !== session.user.id) throw new Error('The active sync account changed.');
     resetSyncMetadata(scope, next);
     if (getPendingSyncChoice()?.scope === scope) resolveSyncChoice();
-  }, (current, epoch) => syncCycle(current, scope, session.user.id, mode, epoch));
+  }, async (current, epoch) => {
+    outcome = await syncCycle(current, scope, session.user.id, mode, epoch);
+  });
+  return outcome;
 }
 
 function localSyncEpoch(scope: string): number {
@@ -1223,9 +1231,9 @@ function resetSyncMetadata(scope: string, epoch: number): void {
   });
 }
 
-async function syncCycle(client: IApiClient, scope: string, userId: string, mode: SyncMode, epoch: number): Promise<void> {
+async function syncCycle(client: IApiClient, scope: string, userId: string, mode: SyncMode, epoch: number): Promise<SyncOutcome> {
   const deviceId = mode === 'agent' ? getDeviceId() : undefined;
-  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, epoch, deviceId, true))) return;
+  if (deviceId && !await admitAgentSync(client, deviceId, () => pull(client, scope, epoch, deviceId, true))) return 'off';
 
   // A device with local data signing into an account for the first time has
   // to say whether to combine the two or take the account's copy. Gating
@@ -1233,12 +1241,15 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   // (mutation debounce, foreground, cold start, 60s poll, background fetch)
   // funnels through this one function, and any of them merging while the
   // dialog is still open would decide the question for the user.
-  async function ask() {
+  let asked = false;
+  async function ask(): Promise<SyncOutcome> {
+    asked = true;
     if (getPendingSyncChoice()?.scope !== scope) {
       const available = hasReplaceableSyncContent(await pullEntities(client, undefined, deviceId));
       const current = (await getMobileSupabase().auth.getSession()).data.session;
       if (current?.user.id === userId && needsSyncChoice(scope)) requestSyncChoice(scope, available);
     }
+    return 'waiting';
   }
 
   const choice = getSyncChoice(scope);
@@ -1250,8 +1261,8 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   // before push builds its batch synchronously (including device settings).
   if (!choice && hasLocalData()) return ask();
   await push(client, scope, epoch, deviceId);
-  await pull(client, scope, epoch, deviceId, false, choice ? undefined : ask);
-  if (!choice) return;
+  await pull(client, scope, epoch, deviceId, false, choice ? undefined : async () => void (await ask()));
+  if (!choice) return asked ? 'waiting' : 'synced';
   // Same-named workspaces from other installs/devices converge into one
   // canonical id; if that moved anything, push the result right away
   // (mirrors extension's syncAll).
@@ -1261,6 +1272,7 @@ async function syncCycle(client: IApiClient, scope: string, userId: string, mode
   if (merged) {
     await push(client, scope, epoch, deviceId);
   }
+  return 'synced';
 }
 
 /** Fetch and verify a full snapshot before offering it to the local
