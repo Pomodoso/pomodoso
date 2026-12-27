@@ -1,22 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
-import { recurringToday, resolveTaskStatus, taskTicketIdChange, type TaskTicketIdDraft } from '@pomodoso/types';
+import { recurringToday, resolveTaskStatus, taskPlacementOf, taskTicketIdChange, type TaskPlacement, type TaskTicketIdDraft } from '@pomodoso/types';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
 import { LinksEditor } from '@/components/LinksEditor';
 import { NotesEditor } from '@/components/NotesEditor';
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { RecurrenceFormModal } from '@/components/RecurrenceFormModal';
-import { ScheduleEditor } from '@/components/ScheduleEditor';
 import { StatusPicker } from '@/components/StatusPicker';
+import { TaskActionBar } from '@/components/TaskActionBar';
+import { WhenPicker, whenDateLabel } from '@/components/WhenPicker';
 import { isResolvedStatus, isUpdatedToday, STATUS_DOT_COLOR } from '@/constants/taskStatus';
 import { DescriptionEditor } from '@/components/DescriptionEditor';
 import { colors, fontMono } from '@/constants/theme';
+import { useLargeText } from '@/hooks/useLargeText';
 import { useProjectPicker } from '@/hooks/useProjectPicker';
 import { useProjects } from '@/hooks/useProjects';
+import { useSaveOnLeave } from '@/hooks/useSaveOnLeave';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useSettings } from '@/hooks/useSettings';
 import { useStatusPicker } from '@/hooks/useStatusPicker';
@@ -25,13 +28,24 @@ import { useTodayDate } from '@/hooks/useTodayDate';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
 import { creditedStart, formatMinutes, secondsBetween } from '@/utils/time';
 
-function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: string | null) => void }) {
+function TaskTicketIdEditor({ saved, onSave, onLeave }: {
+  saved: string;
+  onSave: (value: string | null) => void;
+  onLeave: (draft: TaskTicketIdDraft) => void;
+}) {
   const [draft, setDraft] = useState<TaskTicketIdDraft | null>(null);
   const [adding, setAdding] = useState(false);
+  useSaveOnLeave(() => {
+    if (!draft) return;
+    onLeave(draft);
+    setDraft(null);
+    // Coming back, the field is still there even if it was just emptied.
+    setAdding(true);
+  });
 
   if (!saved && !draft && !adding) {
     return (
-      <Pressable accessibilityRole="button" style={styles.addFieldBtn} onPress={() => setAdding(true)} accessibilityLabel="Add ticket ID">
+      <Pressable accessibilityRole="button" style={styles.ticketAdd} onPress={() => setAdding(true)} accessibilityLabel="Add ticket ID">
         <Ionicons name="add" size={14} color={colors.textTertiary} />
         <Text style={styles.addFieldBtnText}>Add ticket ID</Text>
       </Pressable>
@@ -57,14 +71,46 @@ function TaskTicketIdEditor({ saved, onSave }: { saved: string; onSave: (value: 
   );
 }
 
+/** One property of the task: its name, its value, and a tap to change it. */
+function FieldRow({ label, a11y, value, dot, first, expanded, onPress }: {
+  label: string;
+  a11y: string;
+  value: string;
+  dot?: string | undefined;
+  first?: boolean;
+  expanded?: boolean;
+  onPress: () => void;
+}): React.JSX.Element {
+  const largeText = useLargeText();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      accessibilityState={expanded === undefined ? {} : { expanded }}
+      style={[styles.field, !first && styles.fieldDivider]}
+      onPress={onPress}
+    >
+      <Text style={[styles.fieldLabel, largeText && { flexBasis: '100%' }]}>{label}</Text>
+      <View style={[styles.fieldValue, largeText && { justifyContent: 'flex-start' }]}>
+        {dot && <View style={[styles.dot, { backgroundColor: dot }]} />}
+        <Text style={styles.fieldValueText}>{value}</Text>
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={15} color={colors.textTertiary} />
+      </View>
+    </Pressable>
+  );
+}
+
 // The extension's entry point for editing project/priority is its task
 // detail screen — mobile didn't have one (see #31's known gap), which also
 // meant isPriority had no UI at all, write-only from seed data. This closes
 // both: reassigning a project after creation, and toggling priority.
 export default function TaskDetailScreen() {
   const { id, occurrence: routeOccurrence } = useLocalSearchParams<{ id: string; occurrence?: string }>();
-  const { tasks, sessions, setTaskStatus, updateTask, togglePriority, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
+  const { tasks, sessions, setTaskStatus, updateTask, saveTextEdit, togglePriority, priorityCount, toggleToday, thisWeek, toggleThisWeek, scheduleTask, setRecurrence, setLinks, setNoteEntries, addManualTime, removeTimeEntry, removeTask } =
     useTasks();
+  const insets = useSafeAreaInsets();
+  const [whenVisible, setWhenVisible] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [recurrenceModalVisible, setRecurrenceModalVisible] = useState(false);
   const { projects, addProject, updateProject, removeProject } = useProjects();
   const { workspaces } = useWorkspace();
@@ -77,10 +123,17 @@ export default function TaskDetailScreen() {
     if (task) updateTask(task.id, { projectId });
   });
 
-  const [title, setTitle] = useState(task?.title ?? '');
-  useEffect(() => {
-    if (task) setTitle(task.title);
-  }, [task?.id, task?.title]);
+  // What's being typed, and the title it started from: if the stored one has
+  // changed since (sync), that one is shown and kept.
+  const [titleDraft, setTitleDraft] = useState<{ original: string; text: string } | null>(null);
+  const title = titleDraft && titleDraft.original === task?.title ? titleDraft.text : (task?.title ?? '');
+  useSaveOnLeave(() => {
+    // An emptied title stays in the field: there's nothing to save yet.
+    // By the route's id: the task may have left the visible workspace.
+    if (!titleDraft?.text.trim()) return;
+    saveTextEdit(id, 'title', titleDraft.original, titleDraft.text);
+    setTitleDraft(null);
+  });
 
   const [description, setDescription] = useState(task?.description ?? '');
   const [showDescription, setShowDescription] = useState(!!task?.description);
@@ -107,10 +160,6 @@ export default function TaskDetailScreen() {
   }
 
   const project = task.projectId ? projects.find(p => p.id === task.projectId) : undefined;
-  // Same "stays visible today" rule as Home/Tasks (constants/taskStatus.ts) —
-  // a priority task resolved on an earlier day is no longer shown as a
-  // priority anywhere, so it shouldn't still occupy one of its slots here.
-  const priorityCount = tasks.filter(t => t.isPriority && (!isResolvedStatus(t.status) || isUpdatedToday(t.updatedAt, today))).length;
   const priorityLimitReached = !task.isPriority && priorityCount >= settings.maxPriorities;
   // A resolved task can't be ADDED to Priority/Today (matches extension —
   // that action only exists on backlog rows, never on done/cancelled tasks;
@@ -120,43 +169,52 @@ export default function TaskDetailScreen() {
   const occurrence = task.recurrenceRule ? routeOccurrence : undefined;
   const pending = occurrence && task.recurrenceRule && recurringToday(task.recurrenceRule, task.completedOccurrences, today)
     .some(row => row.occurrence === occurrence && !row.resolved);
-  const priorityRowDisabled = !task.isPriority && taskResolved;
-  const todayRowDisabled = !task.isToday && taskResolved;
   const inThisWeek = thisWeek.some(t => t.id === task.id);
-  const weekRowDisabled = !inThisWeek && taskResolved;
+  const placement: TaskPlacement = inThisWeek ? 'week' : taskPlacementOf({
+    recurring: !!task.recurrenceRule, inPriorities: task.isPriority, inToday: task.isToday,
+  });
+  const whenText = task.scheduledFor && placement === 'backlog'
+    ? whenDateLabel(task.scheduledFor, today)
+    : { priority: '★ Priority today', today: 'Today', week: 'This week', backlog: 'Backlog' }[placement];
+  const resolvedReason = taskResolved ? 'Completed tasks can’t be added' : null;
+  const statusLabel = resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label;
+  const workspace = workspaces.find(w => w.id === task.workspaceId);
   // Same inclusion rule as useTasks.ts's stats/useTaskHistory's loggedFor —
   // only completed/interrupted focus sessions represent real logged time.
   const taskSessions = sessions
     .filter(s => s.taskId === task.id && s.kind === 'focus' && (s.status === 'completed' || s.status === 'interrupted') && s.endedAt)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  const timeLine = taskSessions.length > 0 ? `${task.meta} tracked` : task.meta;
 
-  // togglePriority enforces the maxPriorities cap itself (mirrors extension's
-  // addToPriorities, App.tsx) and returns false when it refused; this just
-  // decides how to surface that.
-  function handleTogglePriority(): void {
+  // Each move goes through the same toggle the lists use, which also keeps the
+  // places exclusive and marks the workspace's order for sync.
+  function moveTo(to: TaskPlacement): void {
     if (!task) return;
-    const ok = togglePriority(task.id, settings.maxPriorities);
-    if (!ok) {
-      Alert.alert(
-        'Priority limit reached',
-        `You can only have ${settings.maxPriorities} priority task${settings.maxPriorities === 1 ? '' : 's'} at once. Remove one first, or raise the limit in Settings.`,
-      );
+    if (to === 'priority') {
+      // togglePriority enforces the maxPriorities cap itself (mirrors
+      // extension's addToPriorities) and returns false when it refused.
+      if (!task.isPriority && !togglePriority(task.id, settings.maxPriorities)) {
+        Alert.alert(
+          'Priority limit reached',
+          `You can only have ${settings.maxPriorities} priority task${settings.maxPriorities === 1 ? '' : 's'} at once. Remove one first, or raise the limit in Settings.`,
+        );
+      }
+    } else if (to === 'today') {
+      if (!task.isToday) toggleToday(task.id);
+    } else if (to === 'week') {
+      if (!inThisWeek) toggleThisWeek(task.id);
+    } else {
+      if (task.isPriority) togglePriority(task.id, settings.maxPriorities);
+      else if (task.isToday) toggleToday(task.id);
+      else if (inThisWeek) toggleThisWeek(task.id);
+      // Choosing the Backlog drops the day too.
+      if (task.scheduledFor) scheduleTask(task.id, null);
     }
-  }
-
-  function handleToggleToday(): void {
-    if (!task) return;
-    toggleToday(task.id);
   }
 
   function handleTitleBlur(): void {
-    if (!task) return;
-    const trimmed = title.trim();
-    if (trimmed && trimmed !== task.title) {
-      updateTask(task.id, { title: trimmed });
-    } else {
-      setTitle(task.title);
-    }
+    if (task && titleDraft) saveTextEdit(task.id, 'title', titleDraft.original, titleDraft.text);
+    setTitleDraft(null);
   }
 
   // Saved as typed, not trimmed: a format applied mid-edit commits too, and
@@ -207,50 +265,79 @@ export default function TaskDetailScreen() {
     ]);
   }
 
+  function openMenu(): void {
+    Alert.alert('Task options', undefined, [
+      { text: 'Delete task', style: 'destructive', onPress: handleDelete },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <BackButton />
-        <Text style={styles.headerTitle}>Task</Text>
-        <Pressable accessibilityRole="button" onPress={handleDelete} hitSlop={8} accessibilityLabel="Delete task">
-          <Ionicons name="trash-outline" size={20} color={colors.accent} />
+        <Pressable accessibilityRole="button" style={styles.menuBtn} onPress={openMenu} accessibilityLabel="Task options">
+          <Ionicons name="ellipsis-horizontal" size={22} color={colors.text} />
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <TextInput accessibilityLabel="Title" style={styles.titleInput} value={title} onChangeText={setTitle} onBlur={handleTitleBlur} multiline />
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <TextInput accessibilityLabel="Title" style={styles.titleInput} value={title} onChangeText={text => setTitleDraft(d => ({ original: d?.original === task.title ? d.original : task.title, text }))} onBlur={handleTitleBlur} multiline />
 
-        <TaskTicketIdEditor
-          key={task.id}
-          saved={task.ticketRef ?? ''}
-          onSave={ticketRef => updateTask(task.id, { ticketRef })}
-        />
+        <View style={styles.metaRow}>
+          <TaskTicketIdEditor
+            key={task.id}
+            saved={task.ticketRef ?? ''}
+            onSave={ticketRef => updateTask(task.id, { ticketRef })}
+            onLeave={draft => saveTextEdit(task.id, 'ticketRef', draft.original, draft.text)}
+          />
+          <Text style={styles.metaText}>{timeLine}</Text>
+        </View>
 
-        {showDescription ? (
-          <DescriptionEditor value={description} onChange={setDescription} onCommit={commitDescription} />
-        ) : (
-          <Pressable accessibilityRole="button" style={styles.addFieldBtn} onPress={() => setShowDescription(true)} accessibilityLabel="Add description">
-            <Ionicons name="add" size={14} color={colors.textTertiary} />
-            <Text style={styles.addFieldBtnText}>Add description</Text>
-          </Pressable>
-        )}
-
-        {(!task.recurrenceRule || pending) && <>
-        <Text style={styles.sectionLabel}>{pending ? `Status · ${occurrence}` : 'Status'}</Text>
-        <Pressable accessibilityRole="button" style={styles.row} onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, occurrence)} accessibilityLabel={`Change status, ${resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label}`}>
-          <View style={[styles.dot, { backgroundColor: STATUS_DOT_COLOR[task.status] }]} />
-          <Text style={styles.rowText}>{resolveTaskStatus(task.status, task.statusId, settings.taskStatuses).label}</Text>
-          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-        </Pressable>
-        </>}
-
-        {workspaces.length > 1 && (
-          <>
-            <Text style={styles.sectionLabel}>Workspace</Text>
-            {/* Moving a task clears its project and its Today/Priority
-                membership — both belong to the workspace it is leaving. That
-                happens in updateTask, which also marks both workspaces'
-                orders dirty so the old one learns the task left its list. */}
+        <View style={styles.group}>
+          {(!task.recurrenceRule || pending) && (
+            <FieldRow
+              first
+              label={pending ? `Status · ${occurrence}` : 'Status'}
+              a11y={`Change status${pending ? ` for ${occurrence}` : ''}, ${statusLabel}`}
+              value={statusLabel}
+              dot={STATUS_DOT_COLOR[task.status]}
+              onPress={() => requestStatus(task.id, task.title, task.status, task.statusId, occurrence)}
+            />
+          )}
+          {/* A series has its own days, so it has no "When". */}
+          {!task.recurrenceRule && (
+            <FieldRow label="When" a11y={`Change when, ${whenText.replace('★ ', '')}`} value={whenText} onPress={() => setWhenVisible(true)} />
+          )}
+          <FieldRow
+            first={!!task.recurrenceRule && !pending}
+            label="Project"
+            a11y={`Change project, ${project?.name ?? 'No project'}`}
+            value={project?.name ?? 'No project'}
+            dot={project?.color}
+            onPress={() => requestProject(task.projectId)}
+          />
+          <FieldRow
+            label="Repeat"
+            a11y={`Edit recurrence, ${task.recurrenceRule ? formatRecurrenceLabel(task.recurrenceRule) : 'Not recurring'}`}
+            value={task.recurrenceRule ? formatRecurrenceLabel(task.recurrenceRule) : 'Never'}
+            onPress={() => setRecurrenceModalVisible(true)}
+          />
+          {workspaces.length > 1 && (
+            <FieldRow
+              label="Workspace"
+              a11y={`Change workspace, ${workspace?.name ?? ''}`}
+              value={workspace?.name ?? ''}
+              dot={workspace?.color}
+              expanded={workspaceOpen}
+              onPress={() => setWorkspaceOpen(o => !o)}
+            />
+          )}
+          {/* Moving a task clears its project and its Today/Priority
+              membership — both belong to the workspace it is leaving. That
+              happens in updateTask, which also marks both workspaces'
+              orders dirty so the old one learns the task left its list. */}
+          {workspaces.length > 1 && workspaceOpen && (
             <View style={styles.wsRow}>
               {workspaces.map(w => (
                 <Pressable
@@ -266,117 +353,24 @@ export default function TaskDetailScreen() {
                 </Pressable>
               ))}
             </View>
-          </>
+          )}
+        </View>
+
+        {showDescription ? (
+          <DescriptionEditor value={description} onChange={setDescription} onCommit={commitDescription} />
+        ) : (
+          <Pressable accessibilityRole="button" style={styles.descriptionAdd} onPress={() => setShowDescription(true)} accessibilityLabel="Add description">
+            <Text style={styles.descriptionAddText}>Add a description</Text>
+          </Pressable>
         )}
 
-        <Text style={styles.sectionLabel}>Project</Text>
-        <Pressable accessibilityRole="button" style={styles.row} onPress={() => requestProject(task.projectId)} accessibilityLabel={`Change project, ${project?.name ?? 'No project'}`}>
-          {project ? (
-            <>
-              <View style={[styles.dot, { backgroundColor: project.color }]} />
-              <Text style={styles.rowText}>{project.name}</Text>
-            </>
-          ) : (
-            <Text style={styles.rowTextMuted}>No project</Text>
-          )}
-          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-        </Pressable>
-
-        {!task.recurrenceRule && <>
-        <Text style={styles.sectionLabel}>Priority</Text>
-        <Pressable
-          style={[styles.row, (priorityLimitReached || priorityRowDisabled) && styles.rowDisabled]}
-          onPress={handleTogglePriority}
-          disabled={priorityRowDisabled}
-          accessibilityRole="checkbox"
-          accessibilityLabel={priorityRowDisabled ? 'Priority: completed tasks can’t be added' : priorityLimitReached ? `Priority: limit reached (${settings.maxPriorities})` : "Today's priority"}
-          accessibilityState={{ checked: task.isPriority, disabled: priorityRowDisabled }}
-        >
-          <Ionicons
-            name={task.isPriority ? 'star' : 'star-outline'}
-            size={18}
-            color={task.isPriority ? colors.warning : colors.textTertiary}
-          />
-          <Text style={styles.rowText}>
-            {task.isPriority
-              ? "Today's priority"
-              : priorityRowDisabled
-                ? 'Completed tasks can’t be added'
-                : priorityLimitReached
-                  ? `Limit reached (${settings.maxPriorities})`
-                  : 'Not a priority'}
-          </Text>
-        </Pressable>
-
-        <Text style={styles.sectionLabel}>Today</Text>
-        <Pressable
-          style={[styles.row, todayRowDisabled && styles.rowDisabled]}
-          onPress={handleToggleToday}
-          disabled={todayRowDisabled}
-          accessibilityRole="checkbox"
-          accessibilityLabel={todayRowDisabled ? 'Today: completed tasks can’t be added' : "In today's tasks"}
-          accessibilityState={{ checked: task.isToday, disabled: todayRowDisabled }}
-        >
-          <Ionicons
-            name={task.isToday ? 'today' : 'today-outline'}
-            size={18}
-            color={task.isToday ? colors.info : colors.textTertiary}
-          />
-          <Text style={styles.rowText}>
-            {task.isToday ? "In today's tasks" : todayRowDisabled ? 'Completed tasks can’t be added' : 'Not scheduled for today'}
-          </Text>
-        </Pressable>
-
-        <Text style={styles.sectionLabel}>This week</Text>
-        <Pressable
-          style={[styles.row, weekRowDisabled && styles.rowDisabled]}
-          onPress={() => toggleThisWeek(task.id)}
-          disabled={weekRowDisabled}
-          accessibilityRole="checkbox"
-          accessibilityLabel={weekRowDisabled ? 'This week: completed tasks can’t be added' : 'In this week'}
-          accessibilityState={{ checked: inThisWeek, disabled: weekRowDisabled }}
-        >
-          <Ionicons
-            name={inThisWeek ? 'calendar' : 'calendar-outline'}
-            size={18}
-            color={inThisWeek ? colors.info : colors.textTertiary}
-          />
-          <Text style={styles.rowText}>
-            {inThisWeek ? 'In this week' : weekRowDisabled ? 'Completed tasks can’t be added' : 'Not in this week'}
-          </Text>
-        </Pressable>
-
-        </>}
-        {/* A one-off day the task moves into Today. Recurring tasks have
-            their own days, and a finished task has nowhere to go. */}
-        {!task.recurrenceRule && !taskResolved && (
-          <>
-            <Text style={styles.sectionLabel}>Scheduled</Text>
-            <ScheduleEditor value={task.scheduledFor} today={today} onChange={date => scheduleTask(task.id, date)} />
-          </>
-        )}
-
-        <Text style={styles.sectionLabel}>Recurrence</Text>
-        <Pressable accessibilityRole="button" style={styles.row} onPress={() => setRecurrenceModalVisible(true)} accessibilityLabel={`Edit recurrence, ${task.recurrenceRule ? formatRecurrenceLabel(task.recurrenceRule) : 'Not recurring'}`}>
-          <Ionicons name="repeat" size={18} color={task.recurrenceRule ? colors.info : colors.textTertiary} />
-          {task.recurrenceRule ? (
-            <Text style={styles.rowText}>{formatRecurrenceLabel(task.recurrenceRule)}</Text>
-          ) : (
-            <Text style={styles.rowTextMuted}>Not recurring</Text>
-          )}
-          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-        </Pressable>
-
-        <Text style={styles.sectionLabel}>Links</Text>
-        <LinksEditor links={task.links} onChange={next => setLinks(task.id, next)} />
-
-        <Text style={styles.sectionLabel}>Notes</Text>
+        <Text style={styles.sectionLabel} accessibilityRole="header">Notes</Text>
         <NotesEditor notes={task.noteEntries} onChange={next => setNoteEntries(task.id, next)} />
 
-        <View style={styles.sessionHeaderRow}>
-          <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Time tracked</Text>
-          {task.meta && <Text style={styles.metaText}>{task.meta}</Text>}
-        </View>
+        <Text style={styles.sectionLabel} accessibilityRole="header">Links</Text>
+        <LinksEditor links={task.links} onChange={next => setLinks(task.id, next)} />
+
+        <Text style={styles.sectionLabel} accessibilityRole="header">Time</Text>
 
         {addTimeVisible ? (
           <View style={styles.addTimeForm}>
@@ -448,6 +442,43 @@ export default function TaskDetailScreen() {
         ))}
       </ScrollView>
 
+      <TaskActionBar
+        taskId={task.id}
+        title={task.title}
+        workspaceId={task.workspaceId}
+        resolved={task.recurrenceRule ? !!occurrence && !pending : taskResolved}
+        onDone={(task.recurrenceRule ? pending : !taskResolved) ? () => setTaskStatus(task.id, 'done', undefined, occurrence) : undefined}
+        onReopen={!task.recurrenceRule && taskResolved ? () => setTaskStatus(task.id, 'todo') : undefined}
+      />
+
+      <Modal visible={whenVisible} transparent animationType="fade" onRequestClose={() => setWhenVisible(false)}>
+        <Pressable accessible={false} style={[styles.backdrop, { paddingTop: insets.top }]} onPress={() => setWhenVisible(false)}>
+          <Pressable accessible={false} style={[styles.sheet, { paddingBottom: Math.max(16, insets.bottom) }]} onPress={e => e.stopPropagation()} onAccessibilityEscape={() => setWhenVisible(false)}>
+            <Text style={styles.sheetTitle} accessibilityRole="header">When?</Text>
+            <ScrollView style={styles.sheetBody}>
+              {whenVisible && (
+                <WhenPicker
+                  placement={placement}
+                  scheduledFor={placement === 'backlog' ? task.scheduledFor : null}
+                  today={today}
+                  blocked={{
+                    priority: task.isPriority ? null : resolvedReason ?? (priorityLimitReached ? `Priorities full (max ${settings.maxPriorities})` : null),
+                    today: resolvedReason,
+                    week: resolvedReason,
+                    date: resolvedReason,
+                  }}
+                  onPlacement={moveTo}
+                  onDate={date => scheduleTask(task.id, date)}
+                />
+              )}
+            </ScrollView>
+            <Pressable accessibilityRole="button" style={styles.sheetDone} onPress={() => setWhenVisible(false)}>
+              <Text style={styles.sheetDoneText}>Done</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <StatusPicker {...statusPickerProps} />
       {/* The task's own workspace, which under "All workspaces" is not the
           active one. */}
@@ -479,70 +510,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    minHeight: 48,
   },
-  headerTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+  menuBtn: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
   notFound: { textAlign: 'center', marginTop: 40, fontSize: 14, color: colors.textTertiary },
-  scroll: { paddingHorizontal: 20, paddingBottom: 40 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 32 },
   titleInput: {
-    fontSize: 19,
+    fontSize: 23,
     fontWeight: '700',
     color: colors.text,
-    marginTop: 8,
-    marginBottom: 10,
+    marginTop: 4,
+    marginBottom: 8,
     padding: 0,
   },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, marginBottom: 14 },
+  ticketAdd: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 },
   ticketInput: {
-    alignSelf: 'flex-start',
     backgroundColor: colors.infoSoft,
     borderRadius: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginBottom: 18,
+    paddingVertical: 5,
     fontFamily: fontMono,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.info,
     minWidth: 90,
   },
-  wsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+  metaText: { fontSize: 13, color: colors.textSecondary },
+  group: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, marginBottom: 16 },
+  field: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 14, paddingVertical: 12 },
+  fieldDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  fieldLabel: { fontSize: 16, fontWeight: '500', color: colors.text },
+  fieldValue: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  fieldValueText: { flexShrink: 1, fontSize: 15, color: colors.textSecondary },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  wsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 14, paddingBottom: 12 },
   wsChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 7, paddingHorizontal: 11,
+    minHeight: 44, paddingVertical: 8, paddingHorizontal: 14,
     borderRadius: 999, borderWidth: 1, borderColor: colors.border,
   },
   wsChipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  wsChipText: { fontSize: 12.5, color: colors.textSecondary },
+  wsChipText: { fontSize: 14, color: colors.textSecondary },
   wsChipTextActive: { color: colors.accent, fontWeight: '700' },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 8,
-    marginTop: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    marginBottom: 18,
-  },
-  rowDisabled: { opacity: 0.6 },
-  dot: { width: 11, height: 11, borderRadius: 6 },
-  rowText: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.text },
-  rowTextMuted: { flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.textTertiary },
-  metaText: { fontSize: 14, color: colors.textSecondary },
+  descriptionAdd: { minHeight: 48, justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 18 },
+  descriptionAddText: { fontSize: 15, color: colors.textTertiary },
+  sectionLabel: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 4, marginBottom: 8 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(26,26,23,0.4)', justifyContent: 'flex-end' },
+  sheet: { maxHeight: '100%', flexShrink: 1, backgroundColor: colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20 },
+  sheetTitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: 12 },
+  sheetBody: { flexGrow: 0, flexShrink: 1 },
+  sheetDone: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.accent, marginTop: 12, paddingVertical: 12 },
+  sheetDoneText: { fontSize: 15, fontWeight: '700', color: colors.surface },
   addFieldBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, marginBottom: 18 },
   addFieldBtnText: { fontSize: 13, color: colors.textTertiary },
-  sessionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   addTimeForm: {
     flexWrap: 'wrap',
     flexDirection: 'row',

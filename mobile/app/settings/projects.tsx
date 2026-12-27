@@ -8,6 +8,7 @@ import { projectArchived, projectArchiveEndDate } from '@pomodoso/types';
 
 import { useLargeText } from '@/hooks/useLargeText';
 import { BackButton } from '@/components/BackButton';
+import { DateField } from '@/components/DateField';
 import { PROJECT_PALETTE } from '@/constants/projectPalette';
 import { colors } from '@/constants/theme';
 import type { ProjectRow } from '@/db/schema';
@@ -152,7 +153,7 @@ function isValidYmd(s: string): boolean {
   return !isNaN(d.getTime()) && d.toLocaleDateString('en-CA') === s;
 }
 
-/** Name, color and an optional end date, typed as YYYY-MM-DD. */
+/** Name, color and an optional end date. */
 function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCancel }: {
   initial?: ProjectRow;
   /** Offered when creating under "All workspaces"; omitted otherwise. */
@@ -196,18 +197,9 @@ function ProjectEditor({ initial, workspaces, defaultWorkspaceId, onSave, onCanc
         </View>
       )}
       <Text style={styles.fieldLabel}>End date (optional): archived after this day</Text>
-      <TextInput
-        style={[styles.input, !dateValid && styles.inputError]}
-        value={endDate}
-        onChangeText={setEndDate}
-        accessibilityLabel="End date"
-        placeholder="YYYY-MM-DD"
-        placeholderTextColor={colors.textTertiary}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="numbers-and-punctuation"
-        maxLength={10}
-      />
+      <View style={{ marginBottom: 10 }}>
+        <DateField label="End date" placeholder="No end date" clearable value={endDate} onChange={setEndDate} invalid={!dateValid} />
+      </View>
       <View style={styles.rowGap}>
         <Pressable
           accessibilityRole="button"
@@ -279,7 +271,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: 10,
   },
-  inputError: { borderColor: colors.accent },
   wsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   wsChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
