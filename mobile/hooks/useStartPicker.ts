@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import type { TimerMode } from './useTimer';
 
-type StartSessionFn = (mode: TimerMode, taskId: string | null) => void;
+type StartSessionFn = (mode: TimerMode, taskId: string | null) => unknown;
 
 /** Shared between Home and Tasks: tapping a task's play button opens a small
  *  "start with..." picker instead of silently using whatever mode happens to

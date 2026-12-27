@@ -11,6 +11,7 @@ import { ProjectPicker } from '@/components/ProjectPicker';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { StartModePicker } from '@/components/StartModePicker';
 import { StatusPicker } from '@/components/StatusPicker';
+import { SettingsButton } from '@/components/SettingsButton';
 import { TaskRow } from '@/components/TaskRow';
 import { ThisWeekSection } from '@/components/ThisWeekSection';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
@@ -42,7 +43,9 @@ export default function TasksScreen() {
   // Same rule as Home: with a focus session running, a task's play button
   // points it at that task rather than trying to start a second one.
   const canAttach = display.status === 'active' && display.kind === 'focus';
-  const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
+  const { requestStart, pickerProps } = useStartPicker(async (mode, taskId) => {
+    if (await startSession(mode, taskId)) router.push('/focus');
+  }, canAttach ? attachTask : null);
   const { tasks, thisWeek, addTask, setTaskStatus, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
   const { settings } = useSettings();
   const { requestStatus, pickerProps: statusPickerProps } = useStatusPicker(setTaskStatus);
@@ -102,6 +105,7 @@ export default function TasksScreen() {
             </Pressable>
           )}
           <Ionicons name="search-outline" size={20} color={colors.textTertiary} accessibilityElementsHidden importantForAccessibility="no" />
+          <SettingsButton />
         </View>
       </View>
 

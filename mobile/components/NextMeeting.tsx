@@ -1,0 +1,59 @@
+import { router } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { colors } from '@/constants/theme';
+import { isAllDayMeetingTime, parseMeetingTime, type TodayMeeting } from '@/hooks/useMeetings';
+import { useLargeText } from '@/hooks/useLargeText';
+import { formatMinutes } from '@/utils/time';
+
+/** Today's next meeting in one line; the rest are one tap away in Schedule. */
+export function NextMeeting({ meetings }: { meetings: TodayMeeting[] }): React.JSX.Element | null {
+  const largeText = useLargeText();
+  if (meetings.length === 0) return null;
+  const upcoming = meetings.filter(m => !m.past);
+  const next = upcoming.find(m => !isAllDayMeetingTime(m.time)) ?? upcoming[0];
+  const more = meetings.length - (next ? 1 : 0);
+  const when = !next
+    ? ''
+    : isAllDayMeetingTime(next.time)
+      ? 'All day'
+      : `${parseMeetingTime(next.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${next.minutesUntil === null ? 'now' : `in ${formatMinutes(next.minutesUntil)}`}`;
+
+  return (
+    <View style={[styles.card, largeText && { flexDirection: 'column', alignItems: 'stretch' }]}>
+      {next ? (
+        <Pressable
+          accessibilityRole="button"
+          style={[styles.main, largeText && { flex: 0 }]}
+          onPress={() => router.push(`/meeting/${next.id}`)}
+          accessibilityLabel={`Open next meeting, ${next.title || 'Meeting'}, ${when}`}
+        >
+          <Text style={styles.title} numberOfLines={largeText ? 3 : 1}>{next.title || 'Meeting'}</Text>
+          <Text style={styles.meta}>{when}</Text>
+        </Pressable>
+      ) : (
+        <View style={[styles.main, largeText && { flex: 0 }]}>
+          <Text style={styles.meta}>No more meetings today</Text>
+        </View>
+      )}
+      {more > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.more}
+          onPress={() => router.navigate('/schedule')}
+          accessibilityLabel={`${more} more ${more === 1 ? 'meeting' : 'meetings'}, open Schedule`}
+        >
+          <Text style={styles.meta}>{more} more ›</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 4, marginTop: 10 },
+  main: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  title: { fontSize: 16, fontWeight: '500', color: colors.text },
+  meta: { fontSize: 13, color: colors.textSecondary },
+  more: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+});

@@ -6,6 +6,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLargeText } from '@/hooks/useLargeText';
+import { SettingsButton } from '@/components/SettingsButton';
 import { WeekStrip } from '@/components/WeekStrip';
 import { colors } from '@/constants/theme';
 import { useGoogleCalendar } from '@/hooks/useGoogleCalendar';
@@ -25,6 +26,7 @@ import { useTimer } from '@/hooks/useTimer';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { useWeekImport } from '@/hooks/useWeekImport';
 import { useWorkspace } from '@/hooks/useWorkspace';
+import { formatMinutes } from '@/utils/time';
 
 // Ports the extension's Schedule tab (HomeState.tsx's ScheduleContent and
 // MeetingCard): every meeting of a day of the week, tracked or not, with the
@@ -58,13 +60,19 @@ export default function ScheduleScreen(): React.JSX.Element {
 
   function start(m: TodayMeeting): void {
     void startMeeting(m, startSession).then(started => {
-      if (started) router.navigate('/');
-      else Alert.alert('A session is running', 'Stop the current session before starting this meeting.');
+      if (started) {
+        router.navigate('/');
+        router.push('/focus');
+      } else Alert.alert('A session is running', 'Stop the current session before starting this meeting.');
     });
   }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.header}>
+        <Text style={styles.pageTitle} accessibilityRole="header">Schedule</Text>
+        <SettingsButton />
+      </View>
       <ScrollView contentContainerStyle={styles.scroll}>
         <WeekStrip
           day={day}
@@ -178,7 +186,7 @@ export default function ScheduleScreen(): React.JSX.Element {
                     {ended && m.logged && m.loggedMinutes != null
                       ? ` · tracked ${m.loggedMinutes}m`
                       : meetingDate === today && m.minutesUntil !== null
-                        ? ` · in ${m.minutesUntil}m`
+                        ? ` · in ${formatMinutes(m.minutesUntil)}`
                         : m.recurringLabel
                           ? ` · ${m.recurringLabel}`
                           : ''}
@@ -206,7 +214,9 @@ export default function ScheduleScreen(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: 20, paddingBottom: 40 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 20, paddingRight: 10, paddingTop: 4 },
+  pageTitle: { fontSize: 27, fontWeight: '700', color: colors.text },
+  scroll: { padding: 20, paddingTop: 8, paddingBottom: 40 },
   status: { fontSize: 12, color: colors.textTertiary, marginBottom: 10 },
   retry: { color: colors.accent, fontWeight: '600' },
   soon: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.accentSoft, borderRadius: 12, padding: 12, marginBottom: 16 },

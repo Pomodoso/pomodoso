@@ -11,6 +11,10 @@ import { useLargeText } from '@/hooks/useLargeText';
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
 import { BreakBanner } from '@/components/BreakBanner';
+import { NextMeeting } from '@/components/NextMeeting';
+import { SettingsButton } from '@/components/SettingsButton';
+import { TaskPickerSheet } from '@/components/TaskPickerSheet';
+import { UpNextCard } from '@/components/UpNextCard';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
@@ -24,31 +28,22 @@ import { ChallengesSection } from '@/components/ChallengesSection';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { TaskRow } from '@/components/TaskRow';
 import { ThisWeekSection } from '@/components/ThisWeekSection';
-import { TimerRing } from '@/components/TimerRing';
 import { TodayVelocity } from '@/components/TodayVelocity';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
 import { colors } from '@/constants/theme';
 import { useHabits } from '@/hooks/useHabits';
-import { isAllDayMeetingTime, parseMeetingTime, useMeetings } from '@/hooks/useMeetings';
+import { useMeetings } from '@/hooks/useMeetings';
 import { useAddTask } from '@/hooks/useAddTask';
 import { useProjects } from '@/hooks/useProjects';
 import { useSettings } from '@/hooks/useSettings';
 import { useStartPicker } from '@/hooks/useStartPicker';
 import { useStatusPicker } from '@/hooks/useStatusPicker';
 import { useTasks } from '@/hooks/useTasks';
-import { useTimer } from '@/hooks/useTimer';
+import { useTimer, type TimerMode } from '@/hooks/useTimer';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import { formatMinutes } from '@/utils/time';
 
-function formatTime(totalSeconds: number): string {
-  const s = Math.max(0, Math.round(totalSeconds));
-  const m = Math.floor(s / 60);
-  const sec = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-}
-
-export default function HomeScreen() {
+export default function TodayScreen() {
   const largeText = useLargeText();
   const { workspace, isAll } = useWorkspace();
   // intoToday: a task added from this screen belongs on this screen.
@@ -61,8 +56,6 @@ export default function HomeScreen() {
   const { settings } = useSettings();
   const {
     display,
-    idleMode,
-    setIdleMode,
     trackedMinutesToday,
     pendingBreak,
     pendingNextFocus,
@@ -74,16 +67,16 @@ export default function HomeScreen() {
     skipBreak,
     startNextFocus,
     dismissBreakDone,
-    pauseSession,
-    resumeSession,
-    stopSession,
     attachTask,
-    detachTask,
   } = useTimer();
   // Only while a focus session is actually running: on a break there's no
   // task to swap, and paused/idle should still open the start picker.
   const canAttach = display.status === 'active' && display.kind === 'focus';
-  const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
+  // Starting from here opens Focus; nothing else does.
+  async function startAndFocus(mode: TimerMode, taskId: string | null): Promise<void> {
+    if (await startSession(mode, taskId)) router.push('/focus');
+  }
+  const { requestStart, pickerProps } = useStartPicker(startAndFocus, canAttach ? attachTask : null);
   const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
   // Mirrors the Tasks screen: the cap is the section's whole point, so a
   // refused promotion says why instead of doing nothing.
@@ -115,7 +108,7 @@ export default function HomeScreen() {
     ? recurringToday(task.recurrenceRule, task.completedOccurrences, today).map(row => ({ ...row, task }))
     : []).sort(pendingFirst);
   const habitTimer = useHabitTimer(today);
-  // Habits on Home: the week's circles, the streak, and today's habits with the
+  // Habits on Today: the week's circles, the streak, and today's habits with the
   // ones already met folded under Done (after a moment showing the tick).
   const todaysHabits = habits.filter(h => h.scheduledToday);
   const liveOf = (h: (typeof habits)[number]) => habitClockProps(h, habitTimer, today);
@@ -156,19 +149,36 @@ export default function HomeScreen() {
     [...priorities, ...todayTasks],
     occurrences.map(o => ({ id: o.task.id, occurrence: o.occurrence, resolved: o.resolved })),
   );
-  // Matches extension's TodayFooter (HomeState.tsx). Task counts are in the
-  // velocity block above.
-  const footerText = `${display.pomosToday} pomo${display.pomosToday === 1 ? '' : 's'} · ${formatMinutes(trackedMinutesToday)} tracked`;
 
-  const isStopwatch = display.mode === 'stopwatch';
-  const isBreak = display.kind === 'short_break' || display.kind === 'long_break';
-  const timeLabel = display.status === 'idle' ? formatTime(0) : formatTime(isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0));
-  // Whole minutes, so VoiceOver isn't given something new every second.
-  const spokenTime = (seconds: number, what: string) => {
-    const m = Math.floor(seconds / 60);
-    return `${m} ${m === 1 ? 'minute' : 'minutes'} ${what}`;
-  };
-  const ringColor = display.status === 'idle' ? colors.accent : isBreak ? colors.break : isStopwatch ? colors.success : colors.accent;
+  // "Up next": the first pending priority, else the first pending row of
+  // Today — unless another task (or none) was chosen from the card.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const [choosing, setChoosing] = useState(false);
+  const chosenTask = tasks.find(t => t.id === chosen && !isResolvedStatus(t.status));
+  const upNext = chosen === null
+    ? undefined
+    : chosenTask
+      ?? priorities.find(t => !isResolvedStatus(t.status))
+      ?? occurrences.find(o => !o.resolved)?.task
+      ?? todayTasks.find(t => !isResolvedStatus(t.status));
+  const upNextProject = upNext?.projectId ? projectById.get(upNext.projectId) : undefined;
+
+  function renderOccurrence({ task: t, occurrence, resolved }: (typeof occurrences)[number]): React.JSX.Element {
+    return (
+      <TaskRow
+        key={`${t.id}:${occurrence}`}
+        title={t.title}
+        ticket={t.ticketRef ?? undefined}
+        meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
+        status={occurrenceStatus(t.status, resolved)}
+        projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
+        onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
+        onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
+        onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
+        onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
+      />
+    );
+  }
 
   /** One of today's habits on Home; long-press picks it up to move (pending ones only). */
   function renderHomeHabit(habit: (typeof habits)[number], startReorder?: () => void): React.JSX.Element {
@@ -234,12 +244,7 @@ export default function HomeScreen() {
           <Text style={styles.workspaceName}>{isAll ? 'All workspaces' : workspace.name}</Text>
           <Ionicons name="chevron-down" size={14} color={colors.textTertiary} />
         </Pressable>
-        {/* navigate, not push: /settings resolves to the Settings tab, and
-            pushing a tab route stacks a second (tabs) navigator on top of the
-            first instead of switching to it. */}
-        <Pressable accessibilityRole="button" onPress={() => router.navigate('/settings')} hitSlop={8} accessibilityLabel="Settings">
-          <Ionicons name="settings-outline" size={20} color={colors.textTertiary} />
-        </Pressable>
+        <SettingsButton />
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
@@ -247,8 +252,8 @@ export default function HomeScreen() {
         <RemoteTimerBanner />
         {/* An app's question: during a break, or yesterday's day_end one. */}
         <PluginPrompts inBreak={inBreak} sessionId={breakFocusSessionId} pomosToday={pomosToday} />
-        <View style={styles.timerBlock}>
-          {display.status === 'idle' && pendingBreak ? (
+        {display.status === 'idle' && (pendingBreak ? (
+          <View style={styles.banner}>
             <BreakBanner
               variant="offer-break"
               taskTitle={pendingBreak.taskTitle}
@@ -256,153 +261,32 @@ export default function HomeScreen() {
               onPrimary={startBreak}
               onSecondary={skipBreak}
             />
-          ) : display.status === 'idle' && pendingNextFocus ? (
-            <BreakBanner variant="break-over" taskTitle={pendingNextFocus.taskTitle} onPrimary={startNextFocus} onSecondary={dismissBreakDone} />
-          ) : display.status === 'idle' ? (
-            <>
-              <View style={[styles.modeToggle, largeText && styles.modeToggleLarge]}>
-                {(['pomodoro', 'stopwatch'] as const).map(mode => (
-                  <Pressable
-                    key={mode}
-                    style={[styles.modeOption, idleMode === mode && styles.modeOptionActive]}
-                    onPress={() => setIdleMode(mode)}
-                    accessibilityRole="tab"
-                    accessibilityLabel={mode === 'pomodoro' ? 'Pomodoro' : 'Stopwatch'}
-                    accessibilityState={{ selected: idleMode === mode }}
-                  >
-                    <Text style={[styles.modeOptionText, idleMode === mode && styles.modeOptionTextActive]}>
-                      {mode === 'pomodoro' ? '🍅 Pomodoro' : '⏱ Stopwatch'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              <TimerRing
-                size={216}
-                progress={0}
-                timeLabel={formatTime(idleMode === 'pomodoro' ? display.focusSeconds : 0)}
-                timeAccessibilityLabel={spokenTime(idleMode === 'pomodoro' ? display.focusSeconds : 0, idleMode === 'pomodoro' ? 'focus session' : 'elapsed')}
-              />
-
-              <Text style={styles.pomoCount}>Pomo {display.pomosToday} of {display.dailyGoal} today</Text>
-
-              <Pressable
-                accessibilityRole="button"
-                style={styles.startBtn}
-                onPress={() => startSession(idleMode, null)}
-                accessibilityLabel={`Start ${idleMode === 'pomodoro' ? 'focus session' : 'stopwatch'}`}
-              >
-                <Ionicons name="play" size={16} color={colors.surface} />
-                <Text style={styles.startBtnText}>Start {idleMode === 'pomodoro' ? 'focus session' : 'stopwatch'}</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <View style={styles.statusRow}>
-                <View style={[styles.statusDot, { backgroundColor: ringColor }]} />
-                <Text style={[styles.statusLabel, { color: ringColor }]}>
-                  {display.status === 'paused'
-                    ? 'Paused'
-                    : isBreak
-                      ? display.kind === 'long_break'
-                        ? 'Long break'
-                        : 'Short break'
-                      : isStopwatch
-                        ? 'Stopwatch'
-                        : 'Focus session'}
-                </Text>
-              </View>
-
-              <TimerRing
-                size={216}
-                progress={isStopwatch ? 1 : display.progress}
-                timeLabel={timeLabel}
-                timeAccessibilityLabel={spokenTime(isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0), isStopwatch ? 'elapsed' : 'remaining')}
-                color={ringColor}
-              >
-                {!isStopwatch && !isBreak && (
-                  <Text style={styles.pomoRowLabel} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}>Pomo {display.pomosToday + 1} of {display.dailyGoal}</Text>
-                )}
-              </TimerRing>
-
-              {display.taskTitle && (
-                <View style={styles.currentTask}>
-                  <View style={styles.currentTaskHeader}>
-                    <Text style={styles.currentTaskLabel}>{isBreak ? 'Break — up next' : 'Working on'}</Text>
-                    {canAttach && (
-                      <Pressable accessibilityRole="button" onPress={detachTask} hitSlop={10} accessibilityLabel={`Detach ${display.taskTitle}`}>
-                        <Text style={styles.detachText}>Detach</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                  <Text style={styles.currentTaskTitle}>{display.taskTitle}</Text>
-                  {display.ticketRef && (
-                    <View style={styles.currentTaskMeta}>
-                      <View style={styles.ticketPill}>
-                        <Text style={styles.ticketPillText} maxFontSizeMultiplier={1.5}>{display.ticketRef}</Text>
-                      </View>
-                    </View>
-                  )}
-                </View>
-              )}
-
-              {/* A focus session with nothing attached — the state you land in
-                  after Detach, or after starting one without picking a task.
-                  Says where to attach from rather than opening a second task
-                  picker here: the lists below already have play buttons, and
-                  while a session runs those attach instead of starting. */}
-              {canAttach && !display.taskTitle && (
-                <View style={styles.currentTask}>
-                  <Text style={styles.currentTaskLabel}>No task attached</Text>
-                  <Text style={styles.noTaskHint}>Tap ▶ on any task below to work on it.</Text>
-                </View>
-              )}
-
-              <View style={styles.controls}>
-                {display.status === 'paused' ? (
-                  <Pressable accessibilityRole="button" style={styles.btn} onPress={resumeSession} accessibilityLabel="Resume timer">
-                    <Ionicons name="play" size={15} color={colors.text} />
-                    <Text style={styles.btnText}>Resume</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable accessibilityRole="button" style={styles.btn} onPress={pauseSession} accessibilityLabel="Pause timer">
-                    <Ionicons name="pause" size={15} color={colors.text} />
-                    <Text style={styles.btnText}>Pause</Text>
-                  </Pressable>
-                )}
-                <Pressable accessibilityRole="button" style={[styles.btn, styles.btnStop]} onPress={stopSession} accessibilityLabel="Stop timer">
-                  <Ionicons name="stop" size={15} color={colors.accent} />
-                  <Text style={[styles.btnText, styles.btnStopText]}>Stop</Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-        </View>
-
-        {velocity && <TodayVelocity velocity={velocity} />}
-
-        {occurrences.length > 0 && (
-          <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: colors.infoSoft, borderColor: colors.border, borderWidth: 1 }}>
-            <Text style={[styles.sectionTitle, { color: colors.info }]}>Recurring today · {occurrences.length}</Text>
-            {occurrences.map(({ task: t, occurrence, resolved }) => (
-              <TaskRow
-                key={`${t.id}:${occurrence}`}
-                title={t.title}
-                ticket={t.ticketRef ?? undefined}
-                meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
-                status={occurrenceStatus(t.status, resolved)}
-                projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
-                onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
-                onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
-                onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
-                onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
-              />
-            ))}
           </View>
-        )}
+        ) : pendingNextFocus ? (
+          <View style={styles.banner}>
+            <BreakBanner variant="break-over" taskTitle={pendingNextFocus.taskTitle} onPrimary={startNextFocus} onSecondary={dismissBreakDone} />
+          </View>
+        ) : (
+          <UpNextCard
+            title={upNext?.title ?? null}
+            project={upNextProject}
+            focusSeconds={display.focusSeconds}
+            pomosToday={display.pomosToday}
+            dailyGoal={display.dailyGoal}
+            onChooseTask={() => setChoosing(true)}
+            onStart={mode => {
+              setChosen(undefined);
+              void startAndFocus(mode, upNext?.id ?? null);
+            }}
+          />
+        ))}
+
+        <TodayVelocity velocity={velocity} trackedMinutes={trackedMinutesToday} />
+
+        {settings.showMeetingsInToday && <NextMeeting meetings={meetings} />}
 
         <ReorderableSection
-          title="Today's priorities"
+          title="Priorities"
           items={priorities}
           groupOf={t => t.workspaceId}
           keyOf={t => t.id}
@@ -431,15 +315,19 @@ export default function HomeScreen() {
           ]}
         />
 
-        {todayTasks.length > 0 && (
+        {(todayTasks.length > 0 || occurrences.length > 0) && (
           <>
             <ReorderableSection
-              title="Today's tasks"
+              title="Today"
               items={todayTasks}
               groupOf={t => t.workspaceId}
               keyOf={t => t.id}
               nameOf={t => t.title}
               onReorder={reorderTasks}
+              headerRight={<Text style={styles.sectionCount}>{todayTasks.length + occurrences.length}</Text>}
+              // Today's recurring tasks belong to this list: pending ones lead
+              // it, resolved ones close it. They don't take part in reordering.
+              subheader={<>{occurrences.filter(o => !o.resolved).map(renderOccurrence)}</>}
               renderItem={(t, r) => (
                 <TaskRow
                   title={t.title}
@@ -463,6 +351,7 @@ export default function HomeScreen() {
                 { icon: 'calendar-outline', label: 'Move to This week', onPress: t => toggleThisWeek(t.id), enabled: t => !isResolvedStatus(t.status) },
               ]}
             />
+            {occurrences.filter(o => o.resolved).map(renderOccurrence)}
           </>
         )}
 
@@ -487,7 +376,7 @@ export default function HomeScreen() {
         {settings.showHabitsInToday && (
           <>
             <ReorderableSection
-              title="Habits today"
+              title="Habits"
               items={pendingHabits}
               keyOf={h => h.id}
               nameOf={h => h.name}
@@ -536,37 +425,19 @@ export default function HomeScreen() {
           <ChallengesSection habits={challengeHabits} actions={challengeActions} compact />
         )}
 
-        {settings.showMeetingsInToday && meetings.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Meetings today</Text>
-            {meetings.map(m => (
-              <Pressable
-                accessibilityRole="button"
-                key={m.id}
-                style={[styles.meetingRow, m.past && styles.meetingRowPast]}
-                onPress={() => router.push(`/meeting/${m.id}`)}
-                accessibilityLabel={`Open ${m.title || 'Meeting'}, ${isAllDayMeetingTime(m.time) ? 'all day' : `${parseMeetingTime(m.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ${m.durationMinutes} minutes`}${m.past ? ', past' : ''}`}
-              >
-                <View style={[styles.meetingDot, { backgroundColor: m.calendarColor ?? colors.textTertiary }]} />
-                <View style={styles.meetingBody}>
-                  <Text style={[styles.meetingTitle, m.past && styles.meetingTitlePast]} numberOfLines={1}>
-                    {m.title || 'Meeting'}
-                  </Text>
-                  <Text style={styles.meetingMeta}>
-                    {isAllDayMeetingTime(m.time)
-                      ? 'All day'
-                      : `${parseMeetingTime(m.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${m.durationMinutes}m`}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </>
-        )}
-
-        <Text style={styles.footer}>{footerText}</Text>
       </ScrollView>
 
       <StartModePicker {...pickerProps} />
+      <TaskPickerSheet
+        visible={choosing}
+        selectedId={upNext?.id ?? null}
+        allowNone
+        onPick={id => {
+          setChosen(id);
+          setChoosing(false);
+        }}
+        onClose={() => setChoosing(false)}
+      />
       <StatusPicker {...statusPickerProps} />
       <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
@@ -606,90 +477,8 @@ const styles = StyleSheet.create({
   habitDone: { opacity: 0.6 },
   habitRowPaused: { backgroundColor: colors.warningSoft, borderRadius: 10 },
   habitPaused: { fontSize: 12, fontWeight: '600', color: colors.warning, marginTop: 1 },
-  timerBlock: { alignItems: 'center', paddingVertical: 12 },
-  modeToggle: {
-    flexDirection: 'row',
-    backgroundColor: colors.bg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: 2,
-    gap: 2,
-    marginBottom: 20,
-  },
-  // Stacked when the two names no longer fit side by side.
-  modeToggleLarge: { flexDirection: 'column' },
-  modeOption: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8 },
-  modeOptionActive: { backgroundColor: colors.surface },
-  modeOptionText: { fontSize: 12.5, fontWeight: '500', color: colors.textTertiary },
-  modeOptionTextActive: { fontWeight: '700', color: colors.text },
-  startBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.accent,
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    marginTop: 22,
-  },
-  startBtnText: { fontSize: 15, fontWeight: '700', color: colors.surface },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 },
-  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
-  statusLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.accent,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  pomoRowLabel: { fontSize: 12, color: colors.textTertiary, fontWeight: '500', marginTop: 8 },
-  pomoCount: { fontSize: 12, color: colors.textTertiary, fontWeight: '500', marginTop: 14 },
-  currentTaskHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  detachText: { fontSize: 11, fontWeight: '600', color: colors.accent },
-  noTaskHint: { fontSize: 13, color: colors.textTertiary, marginTop: 4 },
-  currentTask: {
-    width: '100%',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 18,
-    marginBottom: 14,
-  },
-  currentTaskLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 5,
-  },
-  currentTaskTitle: { fontSize: 16, fontWeight: '600', color: colors.text, marginBottom: 6 },
-  currentTaskMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ticketPill: { backgroundColor: colors.infoSoft, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 3 },
-  ticketPillText: { fontSize: 11, fontWeight: '700', color: colors.info },
-  controls: { flexDirection: 'row', gap: 8, width: '100%', marginTop: 6 },
-  btn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    paddingVertical: 13,
-  },
-  btnStop: { borderColor: colors.accentSoft },
-  btnText: { fontSize: 14, fontWeight: '600', color: colors.text },
-  btnStopText: { color: colors.accent },
+  banner: { marginBottom: 12 },
+  sectionCount: { fontSize: 13, color: colors.textTertiary },
   fab: {
     position: 'absolute',
     right: 20,
@@ -705,15 +494,6 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
-  },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 22,
-    marginBottom: 10,
   },
   // The card holds the row and, while a habit's clock runs, the clock under it.
   habitCard: {
@@ -740,26 +520,4 @@ const styles = StyleSheet.create({
   habitNameBlock: { flex: 1, minWidth: 0 },
   habitName: { fontSize: 14.5, fontWeight: '500', color: colors.text },
   habitSubtext: { fontSize: 11.5, color: colors.textTertiary, marginTop: 2 },
-  meetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  meetingRowPast: { opacity: 0.5 },
-  meetingDot: { width: 8, height: 8, borderRadius: 4 },
-  meetingBody: { flex: 1, minWidth: 0 },
-  meetingTitle: { fontSize: 14.5, fontWeight: '500', color: colors.text },
-  meetingTitlePast: { textDecorationLine: 'line-through' },
-  meetingMeta: { fontSize: 11.5, color: colors.textTertiary, marginTop: 2 },
-  footer: {
-    marginTop: 18,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    fontSize: 12,
-    color: colors.textTertiary,
-  },
 });
