@@ -5,13 +5,15 @@ import { useEffect, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
+import { occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
 
 import { useLargeText } from '@/hooks/useLargeText';
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
 import { TodayApps } from '@/components/apps/TodayApps';
 import { BreakBanner } from '@/components/BreakBanner';
 import { AddTaskModal } from '@/components/AddTaskModal';
+import { MovePicker } from '@/components/MovePicker';
+import { UndoToast } from '@/components/UndoToast';
 import { ProjectPicker } from '@/components/ProjectPicker';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
 import { HabitClockBar } from '@/components/HabitClockBar';
@@ -35,10 +37,12 @@ import { useProjects } from '@/hooks/useProjects';
 import { useSettings } from '@/hooks/useSettings';
 import { useStartPicker } from '@/hooks/useStartPicker';
 import { useStatusPicker } from '@/hooks/useStatusPicker';
+import { useTaskRows } from '@/hooks/useTaskRows';
 import { useTasks } from '@/hooks/useTasks';
 import { useTimer } from '@/hooks/useTimer';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { useWorkspace } from '@/hooks/useWorkspace';
+import { shortOccurrenceLabel } from '@/utils/recurrenceLabel';
 import { formatMinutes } from '@/utils/time';
 
 function formatTime(totalSeconds: number): string {
@@ -84,7 +88,8 @@ export default function HomeScreen() {
   // task to swap, and paused/idle should still open the start picker.
   const canAttach = display.status === 'active' && display.kind === 'focus';
   const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
-  const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
+  const taskApi = useTasks();
+  const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = taskApi;
   // Mirrors the Tasks screen: the cap is the section's whole point, so a
   // refused promotion says why instead of doing nothing.
   function promoteToPriority(id: string): void {
@@ -96,7 +101,9 @@ export default function HomeScreen() {
   }
   const { requestStatus, pickerProps: statusPickerProps } = useStatusPicker(setTaskStatus);
   const { projects } = useProjects();
-  const projectById = new Map(projects.map(p => [p.id, p]));
+  const { rowProps, movePickerProps, toastProps } = useTaskRows(taskApi, {
+    projects, requestStatus, statusConfig: settings.taskStatuses, maxPriorities: settings.maxPriorities,
+  });
   const today = useTodayDate();
   // Refresh timed occurrences while Today stays open across a due minute.
   const [, setMinute] = useState(0);
@@ -389,13 +396,13 @@ export default function HomeScreen() {
                 key={`${t.id}:${occurrence}`}
                 title={t.title}
                 ticket={t.ticketRef ?? undefined}
-                meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
+                meta={`↻ ${shortOccurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
                 status={occurrenceStatus(t.status, resolved)}
-                projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
                 onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
                 onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
                 onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
                 onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
+                {...rowProps(t, { date: occurrence, done: !!resolved })}
               />
             ))}
           </View>
@@ -414,11 +421,11 @@ export default function HomeScreen() {
               ticket={t.ticketRef ?? undefined}
               meta={t.meta ?? ''}
               status={t.status}
-              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
               onPress={() => router.push(`/task/${t.id}`)}
               onLongPress={r.startReorder}
               onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
               onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+              {...rowProps(t)}
             />
           )}
           actions={[
@@ -446,11 +453,11 @@ export default function HomeScreen() {
                   ticket={t.ticketRef ?? undefined}
                   meta={t.meta ?? ''}
                   status={t.status}
-                  projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
                   onPress={() => router.push(`/task/${t.id}`)}
                   onLongPress={r.startReorder}
                   onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
                   onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+                  {...rowProps(t)}
                 />
               )}
               actions={[
@@ -476,10 +483,10 @@ export default function HomeScreen() {
               ticket={t.ticketRef ?? undefined}
               meta={t.meta ?? ''}
               status={t.status}
-              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
               onPress={() => router.push(`/task/${t.id}`)}
               onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
               onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+              {...rowProps(t)}
             />
           )}
         />
@@ -568,9 +575,11 @@ export default function HomeScreen() {
 
       <StartModePicker {...pickerProps} />
       <StatusPicker {...statusPickerProps} />
+      <MovePicker {...movePickerProps} />
       <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
       </Pressable>
+      <UndoToast {...toastProps} />
 
       <AddTaskModal {...addTaskSheet.modalProps} />
       <ProjectPicker {...addTaskSheet.projectPickerProps} />

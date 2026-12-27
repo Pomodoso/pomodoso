@@ -29,13 +29,13 @@ const SEED_TASKS = [
   { title: 'Review MPL 2.0 question rename PR', ticketRef: 'INT-455', meta: '2 pomos · 50m', status: 'todo' as const, isPriority: false, sortOrder: 0 },
   { title: 'Fix flaky retry test in sync engine', ticketRef: 'POM-89', meta: '1h 20m', status: 'todo' as const, isPriority: true, sortOrder: 1 },
   { title: 'Write launch checklist doc', ticketRef: null, meta: '25m', status: 'todo' as const, isPriority: true, sortOrder: 2 },
-  { title: 'Reply to App Store review notes', ticketRef: null, meta: 'Not started', status: 'todo' as const, isPriority: false, isToday: true, sortOrder: 3 },
-  { title: 'Investigate SQLite adapter perf', ticketRef: 'POM-94', meta: 'Not started', status: 'todo' as const, isPriority: false, sortOrder: 4 },
+  { title: 'Reply to App Store review notes', ticketRef: null, status: 'todo' as const, isPriority: false, isToday: true, sortOrder: 3 },
+  { title: 'Investigate SQLite adapter perf', ticketRef: 'POM-94', status: 'todo' as const, isPriority: false, sortOrder: 4 },
   { title: 'Set up EAS Build project', ticketRef: null, meta: '40m · yesterday', status: 'done' as const, isPriority: false, sortOrder: 5 },
   {
     title: 'Daily standup notes',
     ticketRef: null,
-    meta: 'Not started',
+   
     status: 'todo' as const,
     isPriority: false,
     recurrence: JSON.stringify(STANDUP_RECURRENCE),

@@ -153,8 +153,7 @@ export function useTasks() {
   }, [tasks, today]);
 
   // Real time-per-task, computed from completed sessions — falls back to the
-  // task's stored `meta` placeholder ("Not started") for tasks with no
-  // session history yet.
+  // task's stored `meta` for tasks with no session history yet.
   const statsByTask = new Map<string, { pomos: number; seconds: number }>();
   for (const s of sessions ?? []) {
     // Breaks are carried-over from a task's focus session (see
@@ -198,6 +197,8 @@ export function useTasks() {
     const completedOccurrences = parseCompletedDates(t.completedDates);
     const links = parseLinks(t.links);
     const noteEntries = parseNoteEntries(t.noteEntries);
+    // Older rows stored this placeholder; it says nothing, so it isn't shown.
+    if (t.meta === 'Not started') t = { ...t, meta: null };
     if (!stats) return { ...t, recurrenceRule, completedOccurrences, links, noteEntries };
     const time = formatDuration(stats.seconds);
     const meta = stats.pomos > 0 ? `${stats.pomos} pomo${stats.pomos === 1 ? '' : 's'} · ${time}` : time;
@@ -244,7 +245,6 @@ export function useTasks() {
         workspaceId: wsId,
         title: trimmed,
         ticketRef: null,
-        meta: 'Not started',
         status: 'todo',
         // Stands in for Todo when the user has hidden it.
         statusId: statusIdForSystemChange('todo', null, settingsValue.taskStatuses),

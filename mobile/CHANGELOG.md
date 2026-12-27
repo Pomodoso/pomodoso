@@ -2,6 +2,11 @@
 
 ## v1.0.2 (In progress)
 
+### Tasks
+
+- **Faster lists** — Tap the circle to complete a task, hold it to pick a status, or swipe the row to complete or move it. Rows are cleaner and easier to read.
+- **A clearer Tasks tab** — Open, Recurring and History, with a search that works by title, ticket or project.
+
 ### Today
 
 - **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.

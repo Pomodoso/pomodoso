@@ -29,3 +29,14 @@ export const colors = {
 } as const;
 
 export const fontMono = 'SpaceMono-Regular';
+
+// The text sizes screens share. Touch targets are at least 44x44.
+export const type = {
+  screenTitle: { fontSize: 27, fontWeight: '700' },
+  detailTitle: { fontSize: 23, fontWeight: '700' },
+  rowTitle: { fontSize: 16, fontWeight: '500' },
+  secondary: { fontSize: 13 },
+  sectionHeader: { fontSize: 13, fontWeight: '700' },
+  button: { fontSize: 15, fontWeight: '700' },
+  tab: { fontSize: 11.5, fontWeight: '500' },
+} as const;

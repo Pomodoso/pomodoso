@@ -1,4 +1,4 @@
-import { isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { useState } from 'react';
 
@@ -7,6 +7,7 @@ import type { TaskStatus } from '@/db/schema';
 import { pomodoroSession, task } from '@/db/schema';
 import { isResolvedStatus } from '@/constants/taskStatus';
 import { useSettings } from '@/hooks/useSettings';
+import { useWorkspace } from '@/hooks/useWorkspace';
 import { secondsBetween } from '@/utils/time';
 
 // Ports extension's TaskHistoryView (HomeState.tsx) — day-grouped work
@@ -62,7 +63,12 @@ function formatDayLabel(dateStr: string): string {
 export function useTaskHistory() {
   const [range, setRange] = useState<HistoryRange>('week');
   const { settings } = useSettings();
-  const { data: tasks } = useLiveQuery(db.select().from(task).where(isNull(task.deletedAt)));
+  // Scoped like the rest of the Tasks tab, and like the extension's history.
+  const { scopeId } = useWorkspace();
+  const { data: tasks } = useLiveQuery(
+    db.select().from(task).where(scopeId === null ? isNull(task.deletedAt) : and(isNull(task.deletedAt), eq(task.workspaceId, scopeId))),
+    [scopeId],
+  );
   const { data: sessions } = useLiveQuery(db.select().from(pomodoroSession).where(isNull(pomodoroSession.deletedAt)));
 
   // Only completed/interrupted focus sessions represent real logged time —
@@ -122,5 +128,5 @@ export function useTaskHistory() {
   const hasFiltered = days.length > 0;
   const grandTotalMinutes = days.reduce((sum, d) => sum + d.totalMinutes, 0);
 
-  return { range, setRange, days, hasAny, hasFiltered, grandTotalMinutes };
+  return { range, setRange, days, allDays, hasAny, hasFiltered, grandTotalMinutes };
 }
