@@ -39,6 +39,8 @@ function TaskTicketIdEditor({ saved, onSave, onLeave }: {
     if (!draft) return;
     onLeave(draft);
     setDraft(null);
+    // Coming back, the field is still there even if it was just emptied.
+    setAdding(true);
   });
 
   if (!saved && !draft && !adding) {
@@ -127,8 +129,9 @@ export default function TaskDetailScreen() {
   const title = titleDraft && titleDraft.original === task?.title ? titleDraft.text : (task?.title ?? '');
   useSaveOnLeave(() => {
     // An emptied title stays in the field: there's nothing to save yet.
-    if (!task || !titleDraft?.text.trim()) return;
-    saveTextEdit(task.id, 'title', titleDraft.original, titleDraft.text);
+    // By the route's id: the task may have left the visible workspace.
+    if (!titleDraft?.text.trim()) return;
+    saveTextEdit(id, 'title', titleDraft.original, titleDraft.text);
     setTitleDraft(null);
   });
 
