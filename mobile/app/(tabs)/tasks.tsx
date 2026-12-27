@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { MovePicker } from '@/components/MovePicker';
 import { ReorderableSection } from '@/components/ReorderableSection';
+import { SettingsButton } from '@/components/SettingsButton';
 import { StartModePicker } from '@/components/StartModePicker';
 import { StatusPicker } from '@/components/StatusPicker';
 import { TaskRow } from '@/components/TaskRow';
@@ -48,7 +49,9 @@ export default function TasksScreen() {
   // Same rule as Home: with a focus session running, a task's play button
   // points it at that task rather than trying to start a second one.
   const canAttach = display.status === 'active' && display.kind === 'focus';
-  const { requestStart, pickerProps } = useStartPicker(startSession, canAttach ? attachTask : null);
+  const { requestStart, pickerProps } = useStartPicker(async (mode, taskId) => {
+    if (await startSession(mode, taskId)) router.push('/focus');
+  }, canAttach ? attachTask : null);
   const taskApi = useTasks();
   const { tasks, thisWeek, setTaskStatus, reorderTasks } = taskApi;
   const { settings } = useSettings();
@@ -136,9 +139,12 @@ export default function TasksScreen() {
         {query === null ? (
           <>
             <Text style={styles.pageTitle} accessibilityRole="header">Tasks</Text>
-            <Pressable accessibilityRole="button" style={styles.headerBtn} onPress={() => setQuery('')} accessibilityLabel="Search tasks">
-              <Ionicons name="search-outline" size={22} color={colors.text} />
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable accessibilityRole="button" style={styles.headerBtn} onPress={() => setQuery('')} accessibilityLabel="Search tasks">
+                <Ionicons name="search-outline" size={22} color={colors.text} />
+              </Pressable>
+              <SettingsButton />
+            </View>
           </>
         ) : (
           <>
@@ -286,6 +292,7 @@ export default function TasksScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
   pageTitle: { ...type.screenTitle, flexShrink: 1, color: colors.text },
   headerBtn: { minWidth: 44, minHeight: 44, marginRight: -10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },

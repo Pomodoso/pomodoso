@@ -1,59 +1,46 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { BottomTabBar, Tabs } from 'expo-router/js-tabs';
+import { View } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { MiniTimer } from '@/components/MiniTimer';
+import { colors, type } from '@/constants/theme';
+
+const TABS = [
+  { name: 'index', title: 'Today', icon: 'time-outline' },
+  { name: 'tasks', title: 'Tasks', icon: 'checkbox-outline' },
+  { name: 'habits', title: 'Habits', icon: 'heart-outline' },
+  { name: 'schedule', title: 'Schedule', icon: 'calendar-outline' },
+  { name: 'apps', title: 'Apps', icon: 'grid-outline' },
+] as const;
 
 export default function TabLayout() {
   return (
     <Tabs
+      // Above the bar, not floating over the screens: it can't cover a list's
+      // last row or be covered by the add button.
+      tabBar={props => (
+        <View style={{ backgroundColor: colors.bg }}>
+          <MiniTimer />
+          <BottomTabBar {...props} />
+        </View>
+      )}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textTertiary,
         tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+        tabBarLabelStyle: type.tab,
       }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="tasks"
-        options={{
-          title: 'Tasks',
-          tabBarIcon: ({ color, size }) => <Ionicons name="checkbox" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="habits"
-        options={{
-          title: 'Habits',
-          tabBarIcon: ({ color, size }) => <Ionicons name="heart" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="schedule"
-        options={{
-          title: 'Schedule',
-          tabBarIcon: ({ color, size }) => <Ionicons name="calendar" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="apps"
-        options={{
-          title: 'Apps',
-          tabBarIcon: ({ color, size }) => <Ionicons name="apps" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: ({ color, size }) => <Ionicons name="settings" size={size} color={color} />,
-        }}
-      />
+      {TABS.map(tab => (
+        <Tabs.Screen
+          key={tab.name}
+          name={tab.name}
+          options={{
+            title: tab.title,
+            tabBarIcon: ({ color, size }) => <Ionicons name={tab.icon} size={size} color={color} />,
+          }}
+        />
+      ))}
     </Tabs>
   );
 }

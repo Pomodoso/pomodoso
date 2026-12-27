@@ -130,7 +130,7 @@ function Preview({ plugin }: { plugin: PluginRow }): React.JSX.Element {
 
       {error ? <Text style={styles.warning} accessibilityLiveRegion="polite">{error}</Text> : null}
       {blocked ? null : (
-        <Button kind="primary" label={breaking ? 'Update and convert my entries' : 'Update'} onPress={() => void apply()} disabled={session === null || busy} style={styles.button} textStyle={styles.buttonText} />
+        <Button kind="primary" label={busy ? 'Updating…' : breaking ? 'Update and convert my entries' : 'Update'} onPress={() => void apply()} disabled={session === null || busy} style={styles.button} textStyle={styles.buttonText} />
       )}
       {!blocked && session === null ? <Text style={[styles.meta, { textAlign: 'center' }]}>Sign in to update your apps.</Text> : null}
     </ScrollView>

@@ -6,8 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLargeText } from '@/hooks/useLargeText';
 import { PluginIcon } from '@/components/apps/primitives';
+import { SettingsButton } from '@/components/SettingsButton';
 import { openUpdate } from '@/components/apps/UpdateRow';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useAppUpdates } from '@/hooks/useAppUpdates';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugins } from '@/hooks/usePlugins';
@@ -29,7 +30,10 @@ export default function AppsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Apps</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={styles.title} accessibilityRole="header">Apps</Text>
+          <SettingsButton />
+        </View>
         {!session && (
           <Pressable accessibilityRole="button" style={styles.banner} onPress={() => router.push('/login')}>
             <Text style={styles.bannerText}>Sign in to add entries to your apps. Without an account they open read-only.</Text>
@@ -158,7 +162,7 @@ function Browse({ installed }: { installed: ReadonlySet<string> }): React.JSX.El
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: 20, paddingBottom: 40, gap: 14 },
-  title: { fontSize: 24, fontWeight: '700', color: colors.text },
+  title: { ...type.screenTitle, color: colors.text },
   banner: { backgroundColor: colors.infoSoft, borderRadius: 10, padding: 12 },
   bannerText: { fontSize: 13, color: colors.info, lineHeight: 18 },
   tabs: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden', alignSelf: 'flex-start' },

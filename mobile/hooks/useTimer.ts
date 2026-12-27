@@ -8,6 +8,7 @@ import { cancelScheduledNotification, dismissDeliveredSessionAlerts, scheduleSes
 import { uid } from '@/utils/id';
 import { endPomodoroActivity, syncPomodoroActivity } from '@/utils/liveActivity';
 import { endPomodoroNotification, syncPomodoroNotification } from '@/utils/ongoingNotification';
+import { onEverySecond } from '@/utils/secondTicker';
 import { playSound } from '@/utils/sounds';
 import { clearActiveTimer, pushActiveTimer, triggerSync } from '@/utils/sync';
 import { secondsBetween } from '@/utils/time';
@@ -84,7 +85,11 @@ function parseBreakLink(raw: string | undefined): { breakId: string; focusId: st
   }
 }
 
-export function useTimer() {
+/** `live` marks the instances that keep the clock moving: they re-render every
+ *  second and drive what follows from time passing (completion, auto-start,
+ *  Live Activity). Only the mini timer (always mounted under the tabs) and
+ *  Focus ask for it, so no list re-renders each second. */
+export function useTimer({ live = false }: { live?: boolean } = {}) {
   const [, forceTick] = useState(0);
   // `active` is a snapshot from the last render — two taps landing before the
   // live query re-renders would both see the same snapshot (e.g. both see no
@@ -148,17 +153,16 @@ export function useTimer() {
   // Live-update the display every second while a pomodoro/stopwatch is
   // actually counting (not while paused/idle — no point burning battery).
   useEffect(() => {
-    if (!isRunning) return;
-    const interval = setInterval(() => forceTick(t => t + 1), 1000);
-    return () => clearInterval(interval);
-  }, [isRunning]);
+    if (!live || !isRunning) return;
+    return onEverySecond(() => forceTick(t => t + 1));
+  }, [live, isRunning]);
 
   // Live Activity (Lock Screen / Dynamic Island) reconciliation — one
   // effect deriving "what should be showing" from the active session row
   // and syncing to it, rather than separate start/update/end calls
   // scattered across startSession/pauseSession/resumeSession/stopSession
-  // below (see utils/liveActivity.ts's comment for why). Home and Tasks
-  // each mount their own useTimer() instance, so this can fire from more
+  // below (see utils/liveActivity.ts's comment for why). The mini timer and
+  // Focus each mount a live instance, so this can fire from more
   // than one place when both happen to be mounted — harmless, since
   // syncPomodoroActivity just reconciles to the same target state either
   // way, not a toggle/mutation that could race destructively.
@@ -166,7 +170,7 @@ export function useTimer() {
   useEffect(() => {
     // Before the first read there's no telling "no session" from "not read
     // yet", and a screen opened mid-session would end the running activity.
-    if (!sessionsLoaded) return;
+    if (!live || !sessionsLoaded) return;
     if (!active) {
       endPomodoroActivity();
       endPomodoroNotification();
@@ -184,7 +188,7 @@ export function useTimer() {
     // Android's equivalent surface. Each is a no-op on the other platform, so
     // both can be driven from this one reconciliation without branching here.
     syncPomodoroNotification(active.id, presentation);
-  }, [active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle, sessionsLoaded]);
+  }, [live, active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle, sessionsLoaded]);
 
   // Reaching the end naturally (app stayed foregrounded) transitions the
   // session to completed — the notification itself already fired via the OS
@@ -193,7 +197,7 @@ export function useTimer() {
   // Applies to focus AND break sessions alike — both are mode='pomodoro'
   // with a planned duration, this check doesn't need to know which.
   useEffect(() => {
-    if (!active || active.status !== 'active' || active.mode !== 'pomodoro' || !active.plannedDurationSeconds) return;
+    if (!live || !active || active.status !== 'active' || active.mode !== 'pomodoro' || !active.plannedDurationSeconds) return;
     const elapsed = secondsBetween(active.startedAt, nowIso());
     if (elapsed >= active.plannedDurationSeconds) {
       // The scheduled deadline, not "whenever this reconciliation happened to
@@ -398,7 +402,7 @@ export function useTimer() {
         const copy = notificationCopyFor('focus', taskTitle);
         notificationId = await tryScheduleNotification(new Date(Date.now() + plannedDurationSeconds * 1000), copy.title, copy.body);
       }
-      // The isMutatingRef guard above is per-hook-instance — Home and Tasks
+      // The isMutatingRef guard above is per-hook-instance — several screens
       // each mount their own useTimer(), so it can't stop one screen's start
       // from racing another's. The real guard is this: INSERT ... SELECT ...
       // WHERE NOT EXISTS, a single atomic SQLite statement, so only one
@@ -728,11 +732,11 @@ export function useTimer() {
   // what this removes is the SECOND action (tapping the banner) once it's
   // open, which was the actual friction reported in testing.
   useEffect(() => {
-    if (!mostRecentUnresolved || autoStartedForRef.current === mostRecentUnresolved.id) return;
+    if (!live || !mostRecentUnresolved || autoStartedForRef.current === mostRecentUnresolved.id) return;
     autoStartedForRef.current = mostRecentUnresolved.id;
     if (pendingBreak) startBreak();
     else if (pendingNextFocus) startNextFocus();
-  }, [mostRecentUnresolved, pendingBreak, pendingNextFocus]);
+  }, [live, mostRecentUnresolved, pendingBreak, pendingNextFocus]);
 
   return {
     display,

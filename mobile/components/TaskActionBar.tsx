@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,8 +8,8 @@ import { colors, type } from '@/constants/theme';
 import { useStartPicker } from '@/hooks/useStartPicker';
 import { useTimer } from '@/hooks/useTimer';
 
-// The task screen's bottom bar. Its own component because the timer re-renders
-// whoever reads it every second, and the screen above holds text inputs.
+// The task screen's bottom bar. Its own component so the timer's changes don't
+// re-render the screen above, which holds text inputs.
 export function TaskActionBar({ taskId, title, workspaceId, resolved, onDone, onReopen }: {
   taskId: string;
   title: string;
@@ -20,7 +21,14 @@ export function TaskActionBar({ taskId, title, workspaceId, resolved, onDone, on
 }): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const { display, activeTaskId, startSession, attachTask } = useTimer();
-  const { requestStart, pickerProps } = useStartPicker((mode, id) => startSession(mode, id, { workspaceId }));
+  // Starting (or moving the running session here) opens Focus.
+  const { requestStart, pickerProps } = useStartPicker(async (mode, id) => {
+    if (await startSession(mode, id, { workspaceId })) router.push('/focus');
+  });
+  async function attachAndFocus(): Promise<void> {
+    await attachTask(taskId);
+    router.push('/focus');
+  }
   // Same rule as the rows' play button: a running focus session is pointed at
   // this task; a paused one or a break leaves nothing to start.
   const running = display.status === 'active' && display.kind === 'focus';
@@ -43,7 +51,7 @@ export function TaskActionBar({ taskId, title, workspaceId, resolved, onDone, on
       <Pressable
         style={[styles.btn, styles.primary, blocked && styles.off]}
         disabled={blocked}
-        onPress={() => (running ? void attachTask(taskId) : requestStart(taskId, title))}
+        onPress={() => (running ? void attachAndFocus() : requestStart(taskId, title))}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint={running && !onThis ? 'Moves the running session to this task' : undefined}

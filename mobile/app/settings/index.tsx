@@ -6,8 +6,9 @@ import { Alert, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View
 import * as WebBrowser from 'expo-web-browser';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BackButton } from '@/components/BackButton';
 import { useLargeText } from '@/hooks/useLargeText';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 // Same destination the extension's Support row opens.
 const SUPPORT_URL = 'https://pomodoso.com/support';
@@ -19,33 +20,38 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 // sub-pages rather than one long scroll. No "task detection" row: that's
 // DOM-based ticket parsing on browsed pages, with no mobile equivalent.
 //
-// This is the fourth tab, replacing the old "More" screen. That screen was
+// Opened from the gear on every tab. It replaced the old "More" screen. That screen was
 // written during M0 and never updated, so it still advertised Account, Sign
 // out and sync as "Coming soon" long after they shipped, hard-coded the
 // workspace name to "Work" (contradicting the real one shown everywhere
 // else), and exposed the M0 background-notification spike's test buttons to
-// users. Rather than keep two settings screens that disagreed, the tab now
-// *is* the real one — Home's gear routes here too.
+// users.
 
-function useNotificationPermission(): boolean | null {
-  const [granted, setGranted] = useState<boolean | null>(null);
+// 'not-asked': the system dialog can still be shown. 'blocked': only the OS
+// settings app can turn alerts on.
+type AlertsPermission = 'granted' | 'not-asked' | 'blocked';
 
-  const refresh = useCallback(async (): Promise<void> => {
-    const result = await Notifications.getPermissionsAsync();
-    setGranted(result.granted);
+function useNotificationPermission(): { permission: AlertsPermission | null; request: () => void } {
+  const [permission, setPermission] = useState<AlertsPermission | null>(null);
+
+  const read = useCallback((result: Notifications.NotificationPermissionsStatus): void => {
+    setPermission(result.granted ? 'granted' : result.canAskAgain ? 'not-asked' : 'blocked');
   }, []);
 
   useEffect(() => {
-    void refresh();
-    // Re-check on foreground — the only way permission changes is the user
-    // going to OS Settings and back, which always passes through this.
+    const refresh = () => void Notifications.getPermissionsAsync().then(read);
+    refresh();
+    // Re-check on foreground — the way back from OS Settings, and from a
+    // first session that asked for the permission.
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') void refresh();
+      if (state === 'active') refresh();
     });
     return () => sub.remove();
-  }, [refresh]);
+  }, [read]);
 
-  return granted;
+  const request = useCallback(() => void Notifications.requestPermissionsAsync().then(read), [read]);
+
+  return { permission, request };
 }
 
 interface NavRowProps {
@@ -79,7 +85,15 @@ export default function SettingsScreen(): React.JSX.Element {
   const auth = useAuth();
   const { workspace, isAll } = useWorkspace();
   const { settings } = useSettings();
-  const notificationsGranted = useNotificationPermission();
+  const { permission, request } = useNotificationPermission();
+  const alertsAction = permission === 'not-asked' ? request : permission === 'blocked' ? () => void Linking.openSettings() : undefined;
+  const alertsText = permission === null
+    ? 'Checking…'
+    : permission === 'granted'
+      ? 'Notifications enabled'
+      : permission === 'not-asked'
+        ? 'Off — tap to turn on'
+        : 'Blocked — tap to open system settings';
   const isPro = auth.entitlements.features.sync;
   const showAgents = !!auth.session && auth.entitlements.features.agents;
 
@@ -94,7 +108,8 @@ export default function SettingsScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.pageTitle}>Settings</Text>
+        <BackButton />
+        <Text style={styles.pageTitle} accessibilityRole="header" maxFontSizeMultiplier={1.6}>Settings</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
@@ -125,28 +140,22 @@ export default function SettingsScreen(): React.JSX.Element {
         <View style={styles.group}>
           <Pressable
             style={[styles.navRow, styles.navRowLast]}
-            onPress={notificationsGranted === false ? () => void Linking.openSettings() : undefined}
-            accessibilityRole={notificationsGranted === false ? 'button' : 'text'}
-            accessibilityLabel={`Pomodoro alerts, ${notificationsGranted === null ? 'checking' : notificationsGranted ? 'notifications enabled' : 'blocked, opens system settings'}`}
+            onPress={alertsAction}
+            accessibilityRole={alertsAction ? 'button' : 'text'}
+            accessibilityLabel={`Pomodoro alerts, ${alertsText.replace(' —', ',')}`}
           >
             <View style={styles.navIcon}>
               <Ionicons
-                name={notificationsGranted ? 'notifications-outline' : 'notifications-off-outline'}
+                name={permission === 'granted' ? 'notifications-outline' : 'notifications-off-outline'}
                 size={17}
-                color={notificationsGranted ? colors.success : colors.textSecondary}
+                color={permission === 'granted' ? colors.success : colors.textSecondary}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.navTitle}>Pomodoro alerts</Text>
-              <Text style={styles.navDescription} numberOfLines={largeText ? 4 : 1}>
-                {notificationsGranted === null
-                  ? 'Checking…'
-                  : notificationsGranted
-                    ? 'Notifications enabled'
-                    : 'Blocked — tap to open system settings'}
-              </Text>
+              <Text style={styles.navDescription} numberOfLines={largeText ? 4 : 1}>{alertsText}</Text>
             </View>
-            {notificationsGranted === false && <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />}
+            {alertsAction && <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />}
           </Pressable>
         </View>
 
@@ -177,8 +186,8 @@ export default function SettingsScreen(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
-  pageTitle: { fontSize: 26, fontWeight: '700', color: colors.text },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 14 },
+  pageTitle: { ...type.screenTitle, color: colors.text },
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
   group: {
     backgroundColor: colors.surface,

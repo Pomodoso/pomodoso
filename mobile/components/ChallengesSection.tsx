@@ -12,7 +12,7 @@ import {
   challengeStreakLabel,
 } from '@pomodoso/types';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import type { HabitWithProgress } from '@/hooks/useHabits';
 
 export interface ChallengeActions {
@@ -241,13 +241,8 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 8,
   },
-  sectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
+  // headerRow spaces it: margins here would double them.
+  sectionTitle: { ...type.sectionHeader, color: colors.textSecondary },
   doneCount: { color: colors.success },
   pinButton: {
     flexDirection: 'row',

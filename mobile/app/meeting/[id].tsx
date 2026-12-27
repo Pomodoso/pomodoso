@@ -111,7 +111,10 @@ export default function MeetingDetailScreen(): React.JSX.Element {
 
   function start(): void {
     void startMeeting(m, startSession).then(started => {
-      if (started) router.navigate('/');
+      if (started) {
+        router.navigate('/');
+        router.push('/focus');
+      }
       else Alert.alert('A session is running', 'Stop the current session before starting this meeting.');
     });
   }

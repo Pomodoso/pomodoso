@@ -208,8 +208,11 @@ export function useTasks() {
     // Older rows stored this placeholder; it says nothing, so it isn't shown.
     if (t.meta === 'Not started') t = { ...t, meta: null };
     if (!stats) return { ...t, recurrenceRule, completedOccurrences, links, noteEntries };
-    const time = formatDuration(stats.seconds);
-    const meta = stats.pomos > 0 ? `${stats.pomos} pomo${stats.pomos === 1 ? '' : 's'} · ${time}` : time;
+    // Under a minute there is no time to speak of: "0m" says nothing.
+    const meta = [
+      stats.pomos > 0 && `${stats.pomos} pomo${stats.pomos === 1 ? '' : 's'}`,
+      stats.seconds >= 60 && formatDuration(stats.seconds),
+    ].filter(Boolean).join(' · ') || null;
     return { ...t, meta, recurrenceRule, completedOccurrences, links, noteEntries };
   });
 
