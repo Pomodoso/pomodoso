@@ -11,7 +11,7 @@ import type { NoteEntry, TaskLink, TaskStatus } from '@/db/schema';
 import { cancelScheduledNotification } from '@/notifications';
 import { uid } from '@/utils/id';
 import { playSound } from '@/utils/sounds';
-import { restoreOrder } from '@/utils/restoreOrder';
+import { restorePosition } from '@/utils/restoreOrder';
 import { markTaskOrderDirty, triggerSync } from '@/utils/sync';
 import { creditedStart, secondsBetween } from '@/utils/time';
 
@@ -409,10 +409,12 @@ export function useTasks() {
       .all().filter(row => !parseRecurrence(row.recurrence)).map(row => row.id);
   }
 
-  /** Puts the task's list back as `before` had it (see restoreOrder). */
-  function restoreSection(id: string, before: string[]): void {
+  /** Puts that one task back where `before` had it (see restorePosition). */
+  function restoreInSection(id: string, before: string[]): void {
     const now = sectionIds(id);
-    if (now) reorderTasks(restoreOrder(before, now));
+    if (!now) return;
+    const next = restorePosition(before, now, id);
+    if (next !== now) reorderTasks(next);
   }
 
   // Resets completedDates whenever the rule changes (including clearing
@@ -732,7 +734,7 @@ export function useTasks() {
     undoOccurrence,
     reopenTask,
     sectionIds,
-    restoreSection,
+    restoreInSection,
     setLinks,
     setNoteEntries,
     addManualTime,

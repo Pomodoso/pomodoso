@@ -66,12 +66,16 @@ export function useTaskRows(api: ReturnType<typeof useTasks>, { projects, status
       api.reopenTask(t.id);
       setToast(null);
     } else {
-      // Completing can re-sort Today; Undo puts the list back too.
-      const order = api.sectionIds(t.id);
+      // Completing can re-sort Today; Undo moves this task back too.
+      const before = api.sectionIds(t.id);
       api.setTaskStatus(t.id, 'done');
+      const moved = before?.indexOf(t.id) !== api.sectionIds(t.id)?.indexOf(t.id);
       notify(() => {
+        // Not moved by completing: it stays where it is now, even if
+        // reopening would re-sort it.
+        const place = moved ? before : latest.current.sectionIds(t.id);
         latest.current.reopenTask(t.id);
-        if (order) latest.current.restoreSection(t.id, order);
+        if (place) latest.current.restoreInSection(t.id, place);
       });
     }
   }
