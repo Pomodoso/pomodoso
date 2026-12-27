@@ -16,14 +16,14 @@
 ### Apps
 
 - **A clock for your apps** — Apps can put a ▶ on their entries, like reading time in Bookshelf and Reading list. It keeps running with the popup closed, apart from the Pomodoro. Needs the updated apps.
-- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on, and the app never sees your habits.
+- **Connect an app to a habit** — In an app's settings, choose a habit: time from the app's clock, or something you mark as done, counts toward it. Off until you turn it on, and the app never sees your habits. Needs an app that offers it, like the updated Bookshelf or Reading list.
 - **Questions about earlier days** — Apps that track your days, like Happiness and Productivity, also ask about days you missed, up to a week back.
 
 ### Fixes
 
 - **Settings reach your other devices** — Changing a setting on one device, like adding a task status, no longer gets lost or overwritten by another. If a status you added is missing after updating, add it once more. Update Pomodoso on all your devices.
 - **Restored settings stay** — Settings from a backup are kept after the next sync.
-- **Deleting a workspace forgets its calendar** — A new workspace with the same name no longer picks up the old one's Google connection.
+- **Deleting a workspace forgets its calendar** — Deleting a workspace also removes its Google Calendar connection from this browser, so a new one with the same name starts without it.
 - **App updates keep your entries** — With sync on, an automatic update waits for your other devices' changes first, so it no longer overwrites newer entries or settings.
 
 ## v1.4.8
