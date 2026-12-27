@@ -7,7 +7,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { MovePicker } from '@/components/MovePicker';
-import { ProjectPicker } from '@/components/ProjectPicker';
 import { ReorderableSection } from '@/components/ReorderableSection';
 import { StartModePicker } from '@/components/StartModePicker';
 import { StatusPicker } from '@/components/StatusPicker';
@@ -281,7 +280,6 @@ export default function TasksScreen() {
       <StatusPicker {...statusPickerProps} />
       <MovePicker {...movePickerProps} />
       <AddTaskModal {...addTaskSheet.modalProps} />
-      <ProjectPicker {...addTaskSheet.projectPickerProps} />
     </SafeAreaView>
   );
 }

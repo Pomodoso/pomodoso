@@ -1,12 +1,11 @@
-import { resolveTaskPlacement, type TaskPlacement } from '@pomodoso/types';
+import { projectArchived, resolveTaskPlacement, type TaskPlacement } from '@pomodoso/types';
 import { useState } from 'react';
-
-import type { ProjectRow } from '@/db/schema';
 
 import { useProjectPicker } from './useProjectPicker';
 import { useProjects } from './useProjects';
 import { useSettings } from './useSettings';
 import { useTasks } from './useTasks';
+import { useTodayDate } from './useTodayDate';
 import { useWorkspace } from './useWorkspace';
 
 // Everything the "new task" sheet needs, in one place, because two screens
@@ -19,7 +18,8 @@ import { useWorkspace } from './useWorkspace';
 // components and only being applied in one of them.
 
 export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?: TaskPlacement } = {}) {
-  const { addTask, priorityCount } = useTasks();
+  const { tasks, addTask, priorityCount } = useTasks();
+  const today = useTodayDate();
   const { settings } = useSettings();
   const { projects, addProject, updateProject, removeProject } = useProjects();
   const { workspaceId, isAll, workspaces } = useWorkspace();
@@ -31,6 +31,7 @@ export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?
   const [targetWorkspaceId, setTargetWorkspaceId] = useState<string>(workspaceId);
 
   const [placement, setPlacement] = useState<TaskPlacement>(defaultPlacement);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(null);
   const prioritiesFull = priorityCount >= settings.maxPriorities;
 
   const { requestProject, pickerProps } = useProjectPicker(setProjectId);
@@ -39,10 +40,22 @@ export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?
   // read by both the sheet and the picker it opens.
   const scopedProjects = projects.filter(p => p.workspaceId === targetWorkspaceId);
 
+  // The chips: the projects of the latest tasks first, topped up with the rest.
+  // The picked one is always among them, however it was picked.
+  const activeIds = scopedProjects.filter(p => !projectArchived(p.endDate, today)).map(p => p.id);
+  const usedIds = [...tasks]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(t => t.projectId)
+    .filter((id): id is string => !!id && activeIds.includes(id));
+  const recentIds = [...new Set([...usedIds, ...activeIds])].slice(0, 3);
+  if (projectId && !recentIds.includes(projectId)) recentIds.splice(2, 1, projectId);
+  const recentProjects = recentIds.flatMap(id => scopedProjects.filter(p => p.id === id));
+
   function open(): void {
     // Re-seed on open: the active workspace may have changed since last time.
     setTargetWorkspaceId(workspaceId);
     setPlacement(defaultPlacement);
+    setScheduledFor(null);
     setVisible(true);
   }
 
@@ -56,8 +69,10 @@ export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?
     /** Spread onto <AddTaskModal />. */
     modalProps: {
       visible,
-      projects: scopedProjects,
+      projects: recentProjects,
+      hasProjects: activeIds.length > 0,
       selectedProjectId: projectId,
+      onProjectChange: setProjectId,
       // Only under "All workspaces" is there a choice to make; with one
       // active, the task belongs where the user is already looking.
       workspaces: isAll ? workspaces : ([] as typeof workspaces),
@@ -67,23 +82,28 @@ export function useAddTask({ defaultPlacement = 'backlog' }: { defaultPlacement?
         // A project belongs to one workspace, so it can't survive the move.
         setProjectId(null);
       },
-      placement: resolveTaskPlacement(placement, { status: 'todo', prioritiesFull }),
-      onPlacementChange: setPlacement,
+      placement: resolveTaskPlacement(placement, { status: 'todo', prioritiesFull, scheduledFor }),
+      onPlacementChange: (next: TaskPlacement) => {
+        setPlacement(next);
+        setScheduledFor(null);
+      },
+      scheduledFor,
+      onDateChange: setScheduledFor,
       priorityBlockedReason: prioritiesFull ? `Priorities full (max ${settings.maxPriorities})` : null,
       onRequestProject: () => requestProject(projectId),
+      /** Scoped to the same workspace as the sheet. */
+      projectPicker: {
+        ...pickerProps,
+        projects: scopedProjects,
+        onCreate: (name: string, color: string): string => addProject(name, color, targetWorkspaceId),
+        onUpdate: updateProject,
+        onRemove: removeProject,
+      },
       onSubmit: (title: string) => {
-        addTask(title, projectId, targetWorkspaceId, placement);
+        addTask(title, projectId, targetWorkspaceId, placement, scheduledFor);
         close();
       },
       onCancel: close,
     },
-    /** Spread onto <ProjectPicker />, scoped to the same workspace. */
-    projectPickerProps: {
-      ...pickerProps,
-      projects: scopedProjects,
-      onCreate: (name: string, color: string): string => addProject(name, color, targetWorkspaceId),
-      onUpdate: updateProject,
-      onRemove: removeProject,
-    } satisfies Record<string, unknown> & { projects: ProjectRow[] },
   };
 }

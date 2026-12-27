@@ -14,7 +14,6 @@ import { BreakBanner } from '@/components/BreakBanner';
 import { AddTaskModal } from '@/components/AddTaskModal';
 import { MovePicker } from '@/components/MovePicker';
 import { UndoToast } from '@/components/UndoToast';
-import { ProjectPicker } from '@/components/ProjectPicker';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
 import { HabitClockBar } from '@/components/HabitClockBar';
 import { HabitControl } from '@/components/HabitControl';
@@ -582,7 +581,6 @@ export default function HomeScreen() {
       <UndoToast {...toastProps} />
 
       <AddTaskModal {...addTaskSheet.modalProps} />
-      <ProjectPicker {...addTaskSheet.projectPickerProps} />
     </SafeAreaView>
   );
 }
