@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 import {
@@ -26,7 +26,6 @@ import {
   importPlugin,
   installPlugin,
   installedBySlug,
-  applyPluginUpdate,
   setAutoUpdate,
   uninstallPlugin,
   updatePluginSetting,
@@ -36,6 +35,7 @@ import { isSupported } from './supported';
 import { Browse, directoryAvailable } from './Browse';
 import { openListing, reportInstall, SignInToOpen } from './directory';
 import { describeStep, updateFor, useDirectoryUpdates, type AvailableUpdate } from './useDirectoryUpdates';
+import { confirmUpdate } from './syncedUpdate';
 import { appPageUrl, pluginActions, usePluginTasks } from './appEnv';
 import { useAppTimer } from './useAppTimer';
 import { dropAppTimer } from '../../appTimer';
@@ -527,6 +527,14 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Left while it was syncing: the update still lands, the screen stays where the user went.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   const update = updateFor(installed.manifest, next);
   const breaking = update?.report.kind === 'breaking';
   const blocked = (update?.report.issues.length ?? 0) > 0;
@@ -572,8 +580,8 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
             setBusy(true);
             setError(null);
             try {
-              await applyPluginUpdate(installed.id, next);
-              onUpdated(installed.id);
+              await confirmUpdate(installed, update);
+              if (onScreen.current) onUpdated(installed.id);
             } catch (e) {
               setError((e as Error).message);
             } finally {
@@ -582,7 +590,7 @@ function UpdatePreview({ installed, next, readOnly, onBack, onUpdated }: {
           }}
           style={{ ...btn('primary'), opacity: readOnly ? 0.5 : 1 }}
         >
-          {breaking ? 'Update and convert my entries' : 'Update'}
+          {busy ? 'Updating…' : breaking ? 'Update and convert my entries' : 'Update'}
         </button>
       ) : null}
     </>
@@ -1002,7 +1010,7 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
                 setBusy(true);
                 setError(null);
                 try {
-                  await applyPluginUpdate(plugin.id, update.next);
+                  await confirmUpdate(plugin, update);
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -1011,7 +1019,7 @@ function Updates({ plugin, update, readOnly }: { plugin: PluginRow; update: Avai
               }}
               style={{ ...btn('primary'), alignSelf: 'flex-start', opacity: readOnly ? 0.5 : 1 }}
             >
-              {breaking ? 'Update and convert my entries' : 'Update'}
+              {busy ? 'Updating…' : breaking ? 'Update and convert my entries' : 'Update'}
             </button>
           ) : null}
         </div>
@@ -1081,7 +1089,7 @@ function UpdatesScreen({ plugins, updates, readOnly, onBack, onOpen }: {
     // One at a time: each update is its own transaction over its own records.
     for (const { plugin, update } of items) {
       try {
-        await applyPluginUpdate(plugin.id, update.next);
+        await confirmUpdate(plugin, update);
         setErrors((e) => { const n = new Map(e); n.delete(plugin.id); return n; });
       } catch (err) {
         setErrors((e) => new Map(e).set(plugin.id, (err as Error).message));

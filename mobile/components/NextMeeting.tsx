@@ -14,7 +14,8 @@ export function NextMeeting({ meetings }: { meetings: TodayMeeting[] }): React.J
   const timed = upcoming.filter(m => !isAllDayMeetingTime(m.time));
   // The next one still to start; else the one under way; else an all-day one.
   const next = timed.find(m => m.minutesUntil !== null) ?? timed[0] ?? upcoming[0];
-  const more = meetings.length - (next ? 1 : 0);
+  // Only the ones still to come: the past ones aren't "more".
+  const more = upcoming.length - (next ? 1 : 0);
   const when = !next
     ? ''
     : isAllDayMeetingTime(next.time)
@@ -38,14 +39,14 @@ export function NextMeeting({ meetings }: { meetings: TodayMeeting[] }): React.J
           <Text style={styles.meta}>No more meetings today</Text>
         </View>
       )}
-      {more > 0 && (
+      {(more > 0 || !next) && (
         <Pressable
           accessibilityRole="button"
           style={styles.more}
           onPress={() => router.navigate('/schedule')}
-          accessibilityLabel={`${more} more ${more === 1 ? 'meeting' : 'meetings'}, open Schedule`}
+          accessibilityLabel={next ? `${more} more ${more === 1 ? 'meeting' : 'meetings'}, open Schedule` : 'Open Schedule'}
         >
-          <Text style={styles.meta}>{more} more ›</Text>
+          <Text style={styles.meta}>{next ? `${more} more` : 'Schedule'} ›</Text>
         </Pressable>
       )}
     </View>

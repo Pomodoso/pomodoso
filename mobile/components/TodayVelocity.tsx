@@ -7,18 +7,19 @@ import { formatMinutes } from '@/utils/time';
 interface TodayVelocityProps {
   velocity: Velocity | null;
   trackedMinutes: number;
-  pomos: number;
-  dailyGoal: number;
+  /** The day's pomodoros, only while the timer card that shows them is gone. */
+  pomos?: { done: number; goal: number } | undefined;
 }
 
-/** Today's progress in one line and a bar, with the day's pomodoros (the timer
- *  card that also shows them is gone while a session runs). With nothing on the
- *  list only time and pomodoros are left to say. No animation, so nothing to
- *  reduce. */
-export function TodayVelocity({ velocity, trackedMinutes, pomos, dailyGoal }: TodayVelocityProps) {
-  const tracked = `${formatMinutes(trackedMinutes)} today · ${pomos}/${dailyGoal} pomos`;
+/** Today's progress in one line and a bar. With nothing on the list only time
+ *  and pomodoros are left to say. No animation, so nothing to reduce. */
+export function TodayVelocity({ velocity, trackedMinutes, pomos }: TodayVelocityProps) {
+  const extra = [
+    trackedMinutes > 0 && `${formatMinutes(trackedMinutes)} today`,
+    pomos && `${pomos.done}/${pomos.goal} pomos`,
+  ].filter((part): part is string => Boolean(part));
   if (!velocity) {
-    return trackedMinutes > 0 || pomos > 0 ? <Text style={[styles.detail, styles.alone]}>{tracked}</Text> : null;
+    return extra.length > 0 ? <Text style={[styles.detail, styles.alone]}>{extra.join(' · ')}</Text> : null;
   }
 
   const { done, total, percent } = velocity;
@@ -32,11 +33,11 @@ export function TodayVelocity({ velocity, trackedMinutes, pomos, dailyGoal }: To
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel="Today's progress"
-      accessibilityValue={{ min: 0, max: 100, now: percent, text: `${percent}%, ${label}, ${formatMinutes(trackedMinutes)} tracked today, ${pomos} of ${dailyGoal} pomos` }}
+      accessibilityValue={{ min: 0, max: 100, now: percent, text: [`${percent}%`, label, trackedMinutes > 0 && `${formatMinutes(trackedMinutes)} tracked today`, pomos && `${pomos.done} of ${pomos.goal} pomos`].filter(Boolean).join(', ') }}
     >
       <View style={styles.header}>
         <Text style={[styles.count, complete && { color }]}>{complete ? '✓ ' : ''}{label}</Text>
-        <Text style={styles.detail}>{percent}% · {tracked}</Text>
+        <Text style={styles.detail}>{[`${percent}%`, ...extra].join(' · ')}</Text>
       </View>
       <View style={styles.bar}>
         <View style={{ width: `${percent}%`, height: '100%', backgroundColor: color }} />

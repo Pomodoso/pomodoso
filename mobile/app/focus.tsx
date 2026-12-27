@@ -55,6 +55,11 @@ export default function FocusScreen(): React.JSX.Element {
   const isFocus = display.status !== 'idle' && !isBreak;
   // Attaching banks time against a running clock: not while paused or on a break.
   const canAttach = display.status === 'active' && display.kind === 'focus';
+  // Closed for good once there's nothing to attach to (paused, break, over):
+  // otherwise it would come back by itself on resume.
+  useEffect(() => {
+    if (!canAttach) setPicking(false);
+  }, [canAttach]);
   const color = isBreak ? colors.break : isStopwatch ? colors.success : colors.accent;
   const seconds = isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0);
 

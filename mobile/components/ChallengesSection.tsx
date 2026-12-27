@@ -241,7 +241,8 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 8,
   },
-  sectionTitle: { ...type.sectionHeader, color: colors.textSecondary, marginTop: 18, marginBottom: 8 },
+  // headerRow spaces it: margins here would double them.
+  sectionTitle: { ...type.sectionHeader, color: colors.textSecondary },
   doneCount: { color: colors.success },
   pinButton: {
     flexDirection: 'row',

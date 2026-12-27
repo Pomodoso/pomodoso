@@ -14,7 +14,7 @@ import { dayComplete, habitDayProgress, reorderSubset, type HabitLogOf } from '@
 
 import { toMondayFirstDow } from '@/constants/habitDays';
 import { SettingsButton } from '@/components/SettingsButton';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import type { HabitWithProgress } from '@/hooks/useHabits';
 import { useAchievements } from '@/hooks/useAchievements';
 import { useHabits } from '@/hooks/useHabits';
@@ -80,7 +80,7 @@ export default function HabitsScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.pageTitle}>Habits</Text>
+        <Text style={styles.pageTitle} accessibilityRole="header">Habits</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Pressable accessibilityRole="button" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} onPress={openCreate} accessibilityLabel="Add habit">
             <Ionicons name="add" size={22} color={colors.text} />
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
-  pageTitle: { fontSize: 27, fontWeight: '700', color: colors.text },
+  pageTitle: { ...type.screenTitle, color: colors.text },
   scroll: { paddingHorizontal: 20, paddingBottom: 24 },
   pinButton: {
     flexDirection: 'row',

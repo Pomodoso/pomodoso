@@ -184,7 +184,7 @@ export default function TaskDetailScreen() {
   const taskSessions = sessions
     .filter(s => s.taskId === task.id && s.kind === 'focus' && (s.status === 'completed' || s.status === 'interrupted') && s.endedAt)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  const timeLine = taskSessions.length > 0 ? `${task.meta} tracked` : task.meta;
+  const timeLine = taskSessions.length > 0 && task.meta ? `${task.meta} tracked` : task.meta;
 
   // Each move goes through the same toggle the lists use, which also keeps the
   // places exclusive and marks the workspace's order for sync.

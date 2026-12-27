@@ -7,7 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLargeText } from '@/hooks/useLargeText';
 import { PluginIcon } from '@/components/apps/primitives';
 import { SettingsButton } from '@/components/SettingsButton';
-import { colors } from '@/constants/theme';
+import { openUpdate } from '@/components/apps/UpdateRow';
+import { colors, type } from '@/constants/theme';
+import { useAppUpdates } from '@/hooks/useAppUpdates';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugins } from '@/hooks/usePlugins';
 import { API_URL } from '@/lib/supabase';
@@ -19,6 +21,7 @@ import { API_URL } from '@/lib/supabase';
 export default function AppsScreen(): React.JSX.Element {
   const largeText = useLargeText();
   const plugins = usePlugins();
+  const { updates } = useAppUpdates(plugins);
   const { session } = useAuth();
   const [tab, setTab] = useState<'installed' | 'browse' | null>(null);
   const shown = !API_URL ? 'installed' : tab ?? ((plugins?.length ?? 0) === 0 ? 'browse' : 'installed');
@@ -55,25 +58,33 @@ export default function AppsScreen(): React.JSX.Element {
             <View style={styles.list}>
               {(plugins ?? []).map((p, i) => {
                 const ok = isSupported(p);
+                const update = updates.get(p.id);
                 return (
-                  <Pressable
-                    accessibilityRole="button"
-                    key={p.id}
-                    style={[styles.row, i > 0 && styles.divider, !ok && { opacity: 0.5 }]}
-                    disabled={!ok}
-                    onPress={() => router.push(`/apps/${p.id}`)}
-                    accessibilityLabel={`Open ${p.manifest.name}`}
-                    accessibilityHint={ok ? p.manifest.description : 'Needs a newer version of Pomodoso'}
-                  >
-                    <PluginIcon icon={p.manifest.icon} name={p.manifest.name} size={36} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.name}>{p.manifest.name}</Text>
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {ok ? p.manifest.description ?? `v${p.manifest.version}` : 'Needs a newer version of Pomodoso'}
-                      </Text>
-                    </View>
-                    <Text style={styles.chevron}>›</Text>
-                  </Pressable>
+                  // Two buttons side by side: one nested in the other is out of VoiceOver's reach.
+                  <View key={p.id} style={[styles.itemRow, largeText && styles.itemRowLarge, i > 0 && styles.divider]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={[styles.row, !largeText && { flex: 1 }, !ok && { opacity: 0.5 }]}
+                      disabled={!ok}
+                      onPress={() => router.push(`/apps/${p.id}`)}
+                      accessibilityLabel={`Open ${p.manifest.name}`}
+                      accessibilityHint={ok ? p.manifest.description : 'Needs a newer version of Pomodoso'}
+                    >
+                      <PluginIcon icon={p.manifest.icon} name={p.manifest.name} size={36} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.name}>{p.manifest.name}</Text>
+                        <Text style={styles.meta} numberOfLines={1}>
+                          {ok ? p.manifest.description ?? `v${p.manifest.version}` : 'Needs a newer version of Pomodoso'}
+                        </Text>
+                      </View>
+                      {update ? null : <Text style={styles.chevron}>›</Text>}
+                    </Pressable>
+                    {update ? (
+                      <Pressable style={[styles.update, largeText && styles.updateLarge]} onPress={() => openUpdate(p.id)} accessibilityRole="button" accessibilityLabel={`Update ${p.manifest.name}`}>
+                        <Text style={styles.updateText}>Update</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 );
               })}
             </View>
@@ -151,7 +162,7 @@ function Browse({ installed }: { installed: ReadonlySet<string> }): React.JSX.El
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: 20, paddingBottom: 40, gap: 14 },
-  title: { fontSize: 27, fontWeight: '700', color: colors.text },
+  title: { ...type.screenTitle, color: colors.text },
   banner: { backgroundColor: colors.infoSoft, borderRadius: 10, padding: 12 },
   bannerText: { fontSize: 13, color: colors.info, lineHeight: 18 },
   tabs: { flexDirection: 'row', borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden', alignSelf: 'flex-start' },
@@ -163,6 +174,11 @@ const styles = StyleSheet.create({
   list: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  itemRow: { flexDirection: 'row', alignItems: 'center' },
+  itemRowLarge: { flexDirection: 'column', alignItems: 'stretch' },
+  update: { minWidth: 44, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
+  updateLarge: { alignSelf: 'flex-end' },
+  updateText: { fontSize: 15, fontWeight: '700', color: colors.accent },
   name: { fontSize: 15, fontWeight: '600', color: colors.text },
   installed: { fontSize: 11, fontWeight: '700', color: colors.success },
   meta: { fontSize: 12.5, color: colors.textTertiary, marginTop: 2 },

@@ -1,5 +1,5 @@
 import { getDirectoryPage, PublicApiClient, recordInstall } from '@pomodoso/api';
-import { validatePluginData, type PluginManifest } from '@pomodoso/types/plugins';
+import { updateFor, validatePluginData, type PluginManifest } from '@pomodoso/types/plugins';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
@@ -8,8 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackButton } from '@/components/BackButton';
 import { Button, PluginIcon, ui } from '@/components/apps/primitives';
 import { SettingsFields } from '@/components/apps/SettingsFields';
+import { openUpdate, UpdateRow } from '@/components/apps/UpdateRow';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
+import { isSupported, usePlugins } from '@/hooks/usePlugins';
 import { API_URL } from '@/lib/supabase';
 import { defaultSettings, deviceTimeZone, installedBySlug, installPlugin } from '@/utils/plugins';
 
@@ -45,7 +47,10 @@ export default function InstallScreen(): React.JSX.Element {
       .catch(() => setLoaded({ error: "Couldn't load this app. Check your connection." }));
   }, [slug]);
 
-  const existing = slug ? installedBySlug(slug) : undefined;
+  // Live, so coming back from the update screen shows the new version.
+  const plugins = usePlugins();
+  const existing = plugins ? plugins.find(p => p.slug === slug) : slug ? installedBySlug(slug) : undefined;
+  const update = existing && loaded && 'manifest' in loaded && isSupported(existing) ? updateFor(existing.manifest, loaded.manifest) : null;
 
   function install(manifest: PluginManifest): void {
     const r = installPlugin(manifest, deviceTimeZone(), { settings, showOnToday, source: 'directory' });
@@ -78,6 +83,7 @@ export default function InstallScreen(): React.JSX.Element {
           setShowOnToday={setShowOnToday}
           issues={issues}
           installedId={existing?.id}
+          updateVersion={update?.next.version}
           signedIn={session !== null}
           onInstall={() => install(loaded.manifest)}
         />
@@ -86,7 +92,7 @@ export default function InstallScreen(): React.JSX.Element {
   );
 }
 
-function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToday, issues, installedId, signedIn, onInstall }: {
+function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToday, issues, installedId, updateVersion, signedIn, onInstall }: {
   manifest: PluginManifest;
   settings: Record<string, unknown>;
   setSetting: (key: string, value: unknown) => void;
@@ -94,6 +100,8 @@ function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToda
   setShowOnToday: (v: boolean) => void;
   issues: string[];
   installedId: string | undefined;
+  /** Set when the installed app is older than this listing. */
+  updateVersion: string | undefined;
   signedIn: boolean;
   onInstall: () => void;
 }): React.JSX.Element {
@@ -143,6 +151,7 @@ function Preview({ manifest: m, settings, setSetting, showOnToday, setShowOnToda
         <Text key={i} style={{ color: colors.accent, fontSize: 13 }}>{i}</Text>
       ))}
 
+      {installedId && updateVersion ? <UpdateRow version={updateVersion} onPress={() => openUpdate(installedId)} /> : null}
       {installedId ? (
         <Button kind="secondary" label="Open app" onPress={() => router.replace(`/apps/${installedId}`)} />
       ) : (

@@ -290,7 +290,12 @@ export default function TodayScreen() {
           />
         ))}
 
-        <TodayVelocity velocity={velocity} trackedMinutes={trackedMinutesToday} pomos={display.pomosToday} dailyGoal={display.dailyGoal} />
+        <TodayVelocity
+          velocity={velocity}
+          trackedMinutes={trackedMinutesToday}
+          // The idle card says them itself.
+          pomos={display.status !== 'idle' || pendingBreak || pendingNextFocus ? { done: display.pomosToday, goal: display.dailyGoal } : undefined}
+        />
 
         {settings.showMeetingsInToday && <NextMeeting meetings={meetings} />}
 
