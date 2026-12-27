@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
 import { useLargeText } from '@/hooks/useLargeText';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 // Same destination the extension's Support row opens.
 const SUPPORT_URL = 'https://pomodoso.com/support';
@@ -187,7 +187,7 @@ export default function SettingsScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 14 },
-  pageTitle: { fontSize: 27, fontWeight: '700', color: colors.text },
+  pageTitle: { ...type.screenTitle, color: colors.text },
   scroll: { paddingHorizontal: 20, paddingBottom: 40 },
   group: {
     backgroundColor: colors.surface,

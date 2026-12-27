@@ -3,7 +3,7 @@ import { BottomTabBar, Tabs } from 'expo-router/js-tabs';
 import { View } from 'react-native';
 
 import { MiniTimer } from '@/components/MiniTimer';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 const TABS = [
   { name: 'index', title: 'Today', icon: 'time-outline' },
@@ -29,7 +29,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textTertiary,
         tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontSize: 11.5, fontWeight: '500' },
+        tabBarLabelStyle: type.tab,
       }}>
       {TABS.map(tab => (
         <Tabs.Screen

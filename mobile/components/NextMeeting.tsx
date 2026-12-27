@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { isAllDayMeetingTime, parseMeetingTime, type TodayMeeting } from '@/hooks/useMeetings';
 import { useLargeText } from '@/hooks/useLargeText';
 import { formatMinutes } from '@/utils/time';
@@ -55,7 +55,7 @@ export function NextMeeting({ meetings }: { meetings: TodayMeeting[] }): React.J
 const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 4, marginTop: 10 },
   main: { flex: 1, minHeight: 44, justifyContent: 'center' },
-  title: { fontSize: 16, fontWeight: '500', color: colors.text },
-  meta: { fontSize: 13, color: colors.textSecondary },
+  title: { ...type.rowTitle, color: colors.text },
+  meta: { ...type.secondary, color: colors.textSecondary },
   more: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
 });

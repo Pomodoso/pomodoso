@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 
 const WEEK_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
@@ -185,5 +185,5 @@ const styles = StyleSheet.create({
   streakCompact: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   doneToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, marginTop: 4 },
   doneToggleNote: { fontSize: 11, fontWeight: '700', color: colors.warning },
-  doneToggleText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', color: colors.textTertiary },
+  doneToggleText: { ...type.sectionHeader, color: colors.textSecondary },
 });

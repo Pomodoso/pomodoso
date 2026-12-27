@@ -28,8 +28,6 @@ export type TimerStatus = 'idle' | 'active' | 'paused';
 
 export interface TimerDisplay {
   status: TimerStatus;
-  /** The attached task's (or meeting's) id. */
-  taskId: string | null;
   mode: TimerMode;
   kind: SessionKind | null; // null while idle
   taskTitle: string | null;
@@ -108,7 +106,7 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
   // Unscoped, the daily pomo count and today's focus total summed every
   // workspace at once, and `active` could resolve to a session belonging to
   // one the user isn't looking at.
-  const { data: sessions } = useLiveQuery(
+  const { data: sessions, updatedAt: sessionsReadAt } = useLiveQuery(
     db
       .select()
       .from(pomodoroSession)
@@ -168,8 +166,11 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
   // than one place when both happen to be mounted — harmless, since
   // syncPomodoroActivity just reconciles to the same target state either
   // way, not a toggle/mutation that could race destructively.
+  const sessionsLoaded = sessionsReadAt !== undefined;
   useEffect(() => {
-    if (!live) return;
+    // Before the first read there's no telling "no session" from "not read
+    // yet", and a screen opened mid-session would end the running activity.
+    if (!live || !sessionsLoaded) return;
     if (!active) {
       endPomodoroActivity();
       endPomodoroNotification();
@@ -187,7 +188,7 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
     // Android's equivalent surface. Each is a no-op on the other platform, so
     // both can be driven from this one reconciliation without branching here.
     syncPomodoroNotification(active.id, presentation);
-  }, [live, active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle]);
+  }, [live, active?.id, active?.status, active?.startedAt, active?.pausedAt, active?.kind, active?.mode, active?.plannedDurationSeconds, activeTitle, sessionsLoaded]);
 
   // Reaching the end naturally (app stayed foregrounded) transitions the
   // session to completed — the notification itself already fired via the OS
@@ -326,7 +327,6 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
   if (!active) {
     display = {
       status: 'idle',
-      taskId: null,
       mode: idleMode,
       kind: null,
       taskTitle: null,
@@ -343,7 +343,6 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
     const remaining = active.plannedDurationSeconds != null ? Math.max(0, active.plannedDurationSeconds - elapsed) : null;
     display = {
       status: active.status as 'active' | 'paused',
-      taskId: active.taskId,
       // Narrowed like `status` above: startSession only ever inserts
       // 'pomodoro'/'stopwatch' — 'manual' entries (useTasks.ts's
       // addManualTime) are always written directly as status='completed',
@@ -741,6 +740,8 @@ export function useTimer({ live = false }: { live?: boolean } = {}) {
 
   return {
     display,
+    /** The task (or meeting) the live session is on, if any. */
+    activeTaskId: active?.taskId ?? null,
     idleMode,
     setIdleMode,
     trackedMinutesToday,

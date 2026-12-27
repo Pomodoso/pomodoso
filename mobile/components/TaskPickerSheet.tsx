@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isResolvedStatus } from '@/constants/taskStatus';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useTasks } from '@/hooks/useTasks';
 import { useTodayDate } from '@/hooks/useTodayDate';
 
@@ -75,11 +75,11 @@ function Sheet({ selectedId, allowNone, onPick, onClose }: TaskPickerSheetProps)
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(26,26,23,0.4)', justifyContent: 'flex-end' },
   sheet: { maxHeight: '75%', backgroundColor: colors.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 30 },
-  title: { fontSize: 13, fontWeight: '700', color: colors.textTertiary, marginBottom: 8 },
+  title: { ...type.sectionHeader, color: colors.textSecondary, marginBottom: 8 },
   row: { minHeight: 48, justifyContent: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border },
-  rowText: { fontSize: 16, fontWeight: '500', color: colors.text },
+  rowText: { ...type.rowTitle, color: colors.text },
   rowSelected: { color: colors.accent, fontWeight: '700' },
-  empty: { fontSize: 13, color: colors.textTertiary, paddingVertical: 12 },
+  empty: { ...type.secondary, color: colors.textTertiary, paddingVertical: 12 },
   cancel: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  cancelText: { fontSize: 15, fontWeight: '700', color: colors.textSecondary },
+  cancelText: { ...type.button, color: colors.textSecondary },
 });

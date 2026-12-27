@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useLargeText } from '@/hooks/useLargeText';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePluginClock, usePluginData, usePlugins } from '@/hooks/usePlugins';
@@ -163,7 +163,7 @@ function Pinned({ plugin, clock, row, onLongPress, mover }: {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: colors.textTertiary, marginTop: 8 },
+  title: { ...type.sectionHeader, color: colors.textSecondary, marginTop: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   done: {

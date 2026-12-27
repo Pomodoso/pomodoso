@@ -2,6 +2,7 @@ import type { RecurrenceFreq, RecurrenceRule } from '@pomodoso/types';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import { DateField } from '@/components/DateField';
 import { DAY_NAMES } from '@/constants/habitDays';
 import { colors } from '@/constants/theme';
 import { formatRecurrenceLabel } from '@/utils/recurrence';
@@ -31,8 +32,7 @@ function todayYmd(): string {
   return new Date().toLocaleDateString('en-CA');
 }
 
-// Text fields, not a date/time picker (see file header) — validate the
-// contracts recurrence.ts's date math assumes, since an unparseable
+// Validate the contracts recurrence.ts's date math assumes, since an unparseable
 // startDate silently makes shouldOccurOn refuse every date (string
 // comparison against "date < rule.startDate" never true) and an
 // out-of-range time silently skews shouldBeInTodayNow's cutoff.
@@ -46,9 +46,7 @@ function isValidTime(s: string): boolean {
 }
 
 // Ports extension's recurrence form (TaskDetailState.tsx, ~lines 167-259 &
-// 407-490) — same fields and defaults-from-today behavior, minus a native
-// date-picker dependency the codebase doesn't have yet: start/end date are
-// plain YYYY-MM-DD text fields instead of a calendar widget.
+// 407-490) — same fields and defaults-from-today behavior.
 export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: RecurrenceFormModalProps) {
   const [freq, setFreq] = useState<RecurrenceFreq>('weekly');
   const [interval, setIntervalStr] = useState('1');
@@ -207,33 +205,21 @@ export function RecurrenceFormModal({ visible, initialRule, onSave, onCancel }: 
             )}
 
             <Text style={styles.label}>Starts</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textTertiary}
-              accessibilityLabel="Start date"
-              value={startDate}
-              onChangeText={setStartDate}
-            />
-            {!startDateValid && <Text style={styles.errorText}>Enter a valid date as YYYY-MM-DD.</Text>}
+            <View style={styles.field}>
+              <DateField label="Start date" value={startDate} onChange={setStartDate} invalid={!startDateValid} />
+              {!startDateValid && <Text style={styles.errorText}>Pick a start date.</Text>}
+            </View>
 
             <View style={styles.switchRow}>
               <Text style={styles.switchLabel}>Has an end date</Text>
               <Switch accessibilityLabel="Has an end date" value={hasEnd} onValueChange={setHasEnd} trackColor={{ true: colors.accent }} />
             </View>
             {hasEnd && (
-              <>
-                <TextInput
-                  style={styles.input}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={colors.textTertiary}
-                  accessibilityLabel="End date"
-                  value={endDate}
-                  onChangeText={setEndDate}
-                />
-                {!endDateValid && <Text style={styles.errorText}>Enter a valid date as YYYY-MM-DD.</Text>}
+              <View style={styles.field}>
+                <DateField label="End date" value={endDate} onChange={setEndDate} invalid={!endDateValid || !dateRangeValid} min={startDateValid ? startDate : undefined} />
+                {!endDateValid && <Text style={styles.errorText}>Pick an end date.</Text>}
                 {endDateValid && !dateRangeValid && <Text style={styles.errorText}>End date can&apos;t be before the start date.</Text>}
-              </>
+              </View>
             )}
 
             <View style={styles.switchRow}>

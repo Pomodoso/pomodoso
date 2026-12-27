@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontMono } from '@/constants/theme';
+import { colors, fontMono, type } from '@/constants/theme';
 import { useTimer } from '@/hooks/useTimer';
 import { formatClock, spokenClock } from '@/utils/clock';
 import { sessionLabel } from '@/utils/sessionLabel';
@@ -57,6 +57,6 @@ const styles = StyleSheet.create({
   },
   open: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   time: { fontFamily: fontMono, fontSize: 17, fontWeight: '700', color: colors.surface },
-  title: { flex: 1, fontSize: 13, color: colors.surface },
+  title: { ...type.secondary, flex: 1, color: colors.surface },
   toggle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.14)' },
 });

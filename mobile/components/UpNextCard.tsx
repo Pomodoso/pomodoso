@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontMono } from '@/constants/theme';
+import { colors, fontMono, type } from '@/constants/theme';
 import type { TimerMode } from '@/hooks/useTimer';
 import { useLargeText } from '@/hooks/useLargeText';
 import { formatClock, spokenClock } from '@/utils/clock';
@@ -64,8 +64,8 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', gap: 10 },
   task: { flex: 1, minHeight: 44, gap: 2 },
   right: { alignItems: 'flex-end' },
-  secondary: { fontSize: 13, color: colors.textTertiary },
-  title: { fontSize: 16, fontWeight: '700', color: colors.text },
+  secondary: { ...type.secondary, color: colors.textTertiary },
+  title: { ...type.rowTitle, fontWeight: '700', color: colors.text },
   project: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   time: { fontFamily: fontMono, fontSize: 26, fontWeight: '700', color: colors.text },
@@ -83,5 +83,5 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   primary: { flexGrow: 2, backgroundColor: colors.accent, borderColor: colors.accent },
-  btnText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  btnText: { ...type.button, color: colors.text },
 });

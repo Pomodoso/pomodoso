@@ -2,12 +2,19 @@
 
 ## v1.0.2 (In progress)
 
+### Tasks
+
+- **Faster lists** — Tap the circle to complete a task, hold it to pick a status, or swipe the row to complete or move it. Rows are cleaner and easier to read.
+- **A clearer Tasks tab** — Open, Recurring and History, with a search that works by title, ticket or project.
+- **One "When?"** — Pick Priority, Today, This week, a day or Backlog in one place, when adding a task or editing it. Dates everywhere are picked on a calendar instead of typed.
+- **A shorter task screen** — Status, When, Project and Repeat in one list, with Done and Start focus always in reach. Delete moved to the ••• menu.
+
 ### Today
 
 - **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.
 - **A new Today** — Home is now Today: what's next, your progress and the next meeting are at the top, and a line with a bar shows how much of the list is done. Recurring tasks sit in the same list.
 - **Focus and mini timer** — Starting a session opens it full screen; swipe it down and it stays above the tabs. Settings is now behind the gear.
-- **Choose where a new task goes** — The new task sheet has **Add to**: Backlog, This week, Today or Priority.
+- **Choose where a new task goes** — The new task sheet asks **When?**: Priority, Today, This week, a day or Backlog.
 
 ### Schedule
 

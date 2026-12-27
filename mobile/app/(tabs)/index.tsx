@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { occurrenceLabel, occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
+import { occurrenceStatus, pendingFirst, recurringToday, dayComplete, habitDayProgress, reorderSubset, todayVelocity, type HabitLogOf } from '@pomodoso/types';
 
 import { useLargeText } from '@/hooks/useLargeText';
 import { PluginPrompts } from '@/components/apps/PluginPrompts';
@@ -16,7 +16,8 @@ import { SettingsButton } from '@/components/SettingsButton';
 import { TaskPickerSheet } from '@/components/TaskPickerSheet';
 import { UpNextCard } from '@/components/UpNextCard';
 import { AddTaskModal } from '@/components/AddTaskModal';
-import { ProjectPicker } from '@/components/ProjectPicker';
+import { MovePicker } from '@/components/MovePicker';
+import { UndoToast } from '@/components/UndoToast';
 import { RemoteTimerBanner } from '@/components/RemoteTimerBanner';
 import { HabitClockBar } from '@/components/HabitClockBar';
 import { HabitControl } from '@/components/HabitControl';
@@ -30,7 +31,7 @@ import { TaskRow } from '@/components/TaskRow';
 import { ThisWeekSection } from '@/components/ThisWeekSection';
 import { TodayVelocity } from '@/components/TodayVelocity';
 import { isResolvedStatus, isUpdatedToday } from '@/constants/taskStatus';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useHabits } from '@/hooks/useHabits';
 import { useMeetings } from '@/hooks/useMeetings';
 import { useAddTask } from '@/hooks/useAddTask';
@@ -38,10 +39,12 @@ import { useProjects } from '@/hooks/useProjects';
 import { useSettings } from '@/hooks/useSettings';
 import { useStartPicker } from '@/hooks/useStartPicker';
 import { useStatusPicker } from '@/hooks/useStatusPicker';
+import { useTaskRows } from '@/hooks/useTaskRows';
 import { useTasks } from '@/hooks/useTasks';
 import { useTimer, type TimerMode } from '@/hooks/useTimer';
 import { useTodayDate } from '@/hooks/useTodayDate';
 import { useWorkspace } from '@/hooks/useWorkspace';
+import { shortOccurrenceLabel } from '@/utils/recurrenceLabel';
 
 export default function TodayScreen() {
   const largeText = useLargeText();
@@ -77,7 +80,8 @@ export default function TodayScreen() {
     if (await startSession(mode, taskId)) router.push('/focus');
   }
   const { requestStart, pickerProps } = useStartPicker(startAndFocus, canAttach ? attachTask : null);
-  const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = useTasks();
+  const taskApi = useTasks();
+  const { tasks, thisWeek, setTaskStatus, undoOccurrence, reorderTasks, togglePriority, toggleThisWeek } = taskApi;
   // Mirrors the Tasks screen: the cap is the section's whole point, so a
   // refused promotion says why instead of doing nothing.
   function promoteToPriority(id: string): void {
@@ -90,6 +94,9 @@ export default function TodayScreen() {
   const { requestStatus, pickerProps: statusPickerProps } = useStatusPicker(setTaskStatus);
   const { projects } = useProjects();
   const projectById = new Map(projects.map(p => [p.id, p]));
+  const { rowProps, movePickerProps, toastProps } = useTaskRows(taskApi, {
+    projects, requestStatus, statusConfig: settings.taskStatuses, maxPriorities: settings.maxPriorities,
+  });
   const today = useTodayDate();
   // Refresh timed occurrences while Today stays open across a due minute.
   const [, setMinute] = useState(0);
@@ -171,13 +178,13 @@ export default function TodayScreen() {
         key={`${t.id}:${occurrence}`}
         title={t.title}
         ticket={t.ticketRef ?? undefined}
-        meta={`↻ ${occurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
+        meta={`↻ ${shortOccurrenceLabel(t.recurrenceRule!, occurrence, today)}`}
         status={occurrenceStatus(t.status, resolved)}
-        projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
         onPress={() => router.push({ pathname: '/task/[id]', params: { id: t.id, occurrence } })}
         onPlayPress={!resolved && (display.status === 'idle' || canAttach) ? () => requestStart(t.id, t.title) : undefined}
         onStatusPress={resolved ? undefined : () => requestStatus(t.id, t.title, occurrenceStatus(t.status, null), t.statusId, occurrence)}
         onUndo={resolved ? () => undoOccurrence(t.id, occurrence) : undefined}
+        {...rowProps(t, { date: occurrence, resolved })}
       />
     );
   }
@@ -300,11 +307,11 @@ export default function TodayScreen() {
               ticket={t.ticketRef ?? undefined}
               meta={t.meta ?? ''}
               status={t.status}
-              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
               onPress={() => router.push(`/task/${t.id}`)}
               onLongPress={r.startReorder}
               onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
               onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+              {...rowProps(t)}
             />
           )}
           actions={[
@@ -336,11 +343,11 @@ export default function TodayScreen() {
                   ticket={t.ticketRef ?? undefined}
                   meta={t.meta ?? ''}
                   status={t.status}
-                  projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
                   onPress={() => router.push(`/task/${t.id}`)}
                   onLongPress={r.startReorder}
                   onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
                   onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+                  {...rowProps(t)}
                 />
               )}
               actions={[
@@ -367,10 +374,10 @@ export default function TodayScreen() {
               ticket={t.ticketRef ?? undefined}
               meta={t.meta ?? ''}
               status={t.status}
-              projectColor={t.projectId ? projectById.get(t.projectId)?.color : undefined}
               onPress={() => router.push(`/task/${t.id}`)}
               onPlayPress={(display.status === 'idle' || canAttach) && !isResolvedStatus(t.status) ? () => requestStart(t.id, t.title) : undefined}
               onStatusPress={() => requestStatus(t.id, t.title, t.status, t.statusId)}
+              {...rowProps(t)}
             />
           )}
         />
@@ -441,12 +448,13 @@ export default function TodayScreen() {
         onClose={() => setChoosing(false)}
       />
       <StatusPicker {...statusPickerProps} />
+      <MovePicker {...movePickerProps} />
       <Pressable accessibilityRole="button" style={styles.fab} onPress={addTaskSheet.open} accessibilityLabel="Add task">
         <Ionicons name="add" size={26} color={colors.surface} />
       </Pressable>
+      <UndoToast {...toastProps} />
 
       <AddTaskModal {...addTaskSheet.modalProps} />
-      <ProjectPicker {...addTaskSheet.projectPickerProps} />
     </SafeAreaView>
   );
 }
@@ -480,7 +488,7 @@ const styles = StyleSheet.create({
   habitRowPaused: { backgroundColor: colors.warningSoft, borderRadius: 10 },
   habitPaused: { fontSize: 12, fontWeight: '600', color: colors.warning, marginTop: 1 },
   banner: { marginBottom: 12 },
-  sectionCount: { fontSize: 13, color: colors.textTertiary },
+  sectionCount: { ...type.sectionHeader, color: colors.textSecondary },
   fab: {
     position: 'absolute',
     right: 20,
@@ -520,6 +528,6 @@ const styles = StyleSheet.create({
   },
   habitIconPending: { backgroundColor: colors.surface, borderColor: colors.border },
   habitNameBlock: { flex: 1, minWidth: 0 },
-  habitName: { fontSize: 14.5, fontWeight: '500', color: colors.text },
-  habitSubtext: { fontSize: 11.5, color: colors.textTertiary, marginTop: 2 },
+  habitName: { ...type.rowTitle, color: colors.text },
+  habitSubtext: { ...type.secondary, color: colors.textTertiary, marginTop: 2 },
 });

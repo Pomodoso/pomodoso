@@ -10,7 +10,7 @@ import { BreakBanner } from '@/components/BreakBanner';
 import { TaskPickerSheet } from '@/components/TaskPickerSheet';
 import { TimerRing } from '@/components/TimerRing';
 import { isResolvedStatus } from '@/constants/taskStatus';
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { useProjects } from '@/hooks/useProjects';
 import { useSettings } from '@/hooks/useSettings';
 import { useTasks } from '@/hooks/useTasks';
@@ -27,7 +27,7 @@ function close(): void {
 /** The session, full screen. Closing it never touches the session. */
 export default function FocusScreen(): React.JSX.Element {
   const {
-    display, pendingBreak, pendingNextFocus, inBreak, breakFocusSessionId, pomosToday,
+    display, activeTaskId, pendingBreak, pendingNextFocus, inBreak, breakFocusSessionId, pomosToday,
     startBreak, skipBreak, startNextFocus, dismissBreakDone,
     pauseSession, resumeSession, stopSession, attachTask, detachTask,
   } = useTimer({ live: true });
@@ -58,7 +58,7 @@ export default function FocusScreen(): React.JSX.Element {
   const color = isBreak ? colors.break : isStopwatch ? colors.success : colors.accent;
   const seconds = isStopwatch ? display.elapsedSeconds : (display.remainingSeconds ?? 0);
 
-  const task = display.taskId ? tasks.find(t => t.id === display.taskId) : undefined;
+  const task = activeTaskId ? tasks.find(t => t.id === activeTaskId) : undefined;
   const project = task?.projectId ? projects.find(p => p.id === task.projectId) : undefined;
   // A recurring task is done one occurrence at a time, and only when there is
   // no doubt which: with none or several pending, the choice stays on Today.
@@ -193,7 +193,7 @@ export default function FocusScreen(): React.JSX.Element {
 
       <TaskPickerSheet
         visible={picking && canAttach}
-        selectedId={display.taskId}
+        selectedId={activeTaskId}
         onPick={pickTask}
         onClose={closePicker}
       />
@@ -205,18 +205,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingTop: 6 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { flexShrink: 1, fontSize: 15, fontWeight: '700' },
+  headerTitle: { ...type.button, flexShrink: 1 },
   scroll: { alignItems: 'center', padding: 24, gap: 18 },
-  pomo: { fontSize: 13, color: colors.textTertiary, marginTop: 8 },
+  pomo: { ...type.secondary, color: colors.textTertiary, marginTop: 8 },
   task: { alignItems: 'center', gap: 4 },
-  taskTitle: { fontSize: 23, fontWeight: '700', color: colors.text, textAlign: 'center' },
-  secondary: { fontSize: 13, color: colors.textTertiary },
+  taskTitle: { ...type.detailTitle, color: colors.text, textAlign: 'center' },
+  secondary: { ...type.secondary, color: colors.textTertiary },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   ticket: { fontSize: 13, fontWeight: '700', color: colors.info },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  chipText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  chipText: { ...type.button, color: colors.text },
   controls: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignSelf: 'stretch', marginTop: 8 },
   btn: {
     flexGrow: 1,
@@ -231,8 +231,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  btnText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  btnText: { ...type.button, color: colors.text },
   stop: { backgroundColor: colors.accent, borderColor: colors.accent },
   stopText: { color: colors.surface },
-  next: { fontSize: 13, color: colors.textTertiary },
+  next: { ...type.secondary, color: colors.textTertiary },
 });

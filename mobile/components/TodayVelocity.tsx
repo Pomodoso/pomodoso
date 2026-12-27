@@ -1,7 +1,7 @@
 import type { TodayVelocity as Velocity } from '@pomodoso/types';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '@/constants/theme';
+import { colors, type } from '@/constants/theme';
 import { formatMinutes } from '@/utils/time';
 
 interface TodayVelocityProps {
@@ -49,7 +49,7 @@ const styles = StyleSheet.create({
   block: { gap: 6, paddingVertical: 2 },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 8 },
   count: { fontSize: 13, fontWeight: '700', color: colors.text },
-  detail: { fontSize: 13, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  detail: { ...type.secondary, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   alone: { paddingVertical: 2 },
   bar: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.border },
 });

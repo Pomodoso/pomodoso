@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
+import type { AccessibilityActionEvent } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useLargeText } from '@/hooks/useLargeText';
 import { isResolvedStatus, STATUS_DOT_COLOR, STATUS_LABEL } from '@/constants/taskStatus';
-import { colors, fontMono } from '@/constants/theme';
+import { colors, fontMono, type } from '@/constants/theme';
 import type { TaskStatus } from '@/db/schema';
+
+import { SwipeRow } from './SwipeRow';
 
 interface TaskRowProps {
   title: string;
@@ -12,6 +15,9 @@ interface TaskRowProps {
   meta: string;
   status: TaskStatus;
   projectColor?: string | null;
+  projectName?: string | undefined;
+  /** A custom status, "In progress" or "Cancelled". Nothing for the rest. */
+  statusName?: string | undefined;
   /** "Mon", "Tomorrow"…: the day a scheduled task moves into Today. */
   scheduledLabel?: string | undefined;
   onPress?: () => void;
@@ -19,70 +25,119 @@ interface TaskRowProps {
   onLongPress?: () => void;
   onUndo?: () => void;
   onPlayPress?: () => void;
+  /** The circle's tap when the row has no `onComplete`. */
   onStatusPress?: () => void;
+  /** The circle's tap and the right swipe: completes, or reopens. */
+  onComplete?: (() => void) | undefined;
+  onStatusLongPress?: (() => void) | undefined;
+  /** Left swipe. */
+  onMoveToToday?: (() => void) | undefined;
+  onMove?: (() => void) | undefined;
 }
 
-export function TaskRow({ onUndo, title, ticket, meta, status, projectColor, scheduledLabel, onPress, onLongPress, onPlayPress, onStatusPress }: TaskRowProps) {
+/** Statuses the circle shows with a mark, so colour isn't the only cue. */
+const STATUS_ICON: Partial<Record<TaskStatus, keyof typeof Ionicons.glyphMap>> = {
+  in_progress: 'contrast',
+  done: 'checkmark',
+  delayed: 'time-outline',
+  cancelled: 'close',
+};
+
+export function TaskRow({
+  onUndo, title, ticket, meta, status, projectColor, projectName, statusName, scheduledLabel,
+  onPress, onLongPress, onPlayPress, onStatusPress, onComplete, onStatusLongPress, onMoveToToday, onMove,
+}: TaskRowProps) {
   const resolved = isResolvedStatus(status);
   const largeText = useLargeText();
   const dotColor = STATUS_DOT_COLOR[status];
+  const icon = STATUS_ICON[status];
+  const onCircle = onComplete ?? onStatusPress;
+  const detail = [meta, statusName].filter(Boolean).join(' · ');
+  const completeLabel = resolved ? 'Reopen' : 'Complete';
 
-  // The project is shown once, by the dot after the title. A left border in
-  // the same colour said the same thing twice, and its extra padding made
-  // rows with a project sit 3px narrower than rows without one.
+  const actions = [
+    onComplete && { name: 'complete', label: completeLabel },
+    onStatusLongPress && { name: 'status', label: 'Choose status' },
+    onMoveToToday && { name: 'today', label: 'Move to Today' },
+    onMove && { name: 'move', label: 'Move…' },
+    onLongPress && { name: 'reorder', label: 'Reorder' },
+  ].filter(a => !!a);
+  function onAction(e: AccessibilityActionEvent): void {
+    const run = { complete: onComplete, status: onStatusLongPress, today: onMoveToToday, move: onMove, reorder: onLongPress };
+    run[e.nativeEvent.actionName as keyof typeof run]?.();
+  }
+
+  const swipeActions = [
+    ...(onMoveToToday ? [{ label: 'Today', color: colors.info, onPress: onMoveToToday }] : []),
+    ...(onMove ? [{ label: 'Move…', color: colors.warning, onPress: onMove }] : []),
+  ];
+
   return (
-    <View style={styles.row}>
-      <Pressable
-        style={[styles.statusDot, { borderColor: dotColor }, status !== 'todo' && { backgroundColor: dotColor }]}
-        accessibilityRole={onStatusPress ? 'button' : 'text'}
-        accessibilityLabel={onStatusPress ? `Change status of ${title}` : STATUS_LABEL[status]}
-        accessibilityValue={onStatusPress ? { text: STATUS_LABEL[status] } : undefined}
-        onPress={onStatusPress}
-        hitSlop={8}
-      >
-        {resolved && <Ionicons name="checkmark" size={13} color={colors.surface} />}
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        style={styles.body}
-        onPress={onPress}
-        onLongPress={onLongPress}
-        disabled={!onPress && !onLongPress}
-        accessibilityLabel={[title, ticket, scheduledLabel && `scheduled ${scheduledLabel}`, meta, STATUS_LABEL[status]].filter(Boolean).join(', ')}
-      >
-        <View style={styles.titleRow}>
+    <SwipeRow onComplete={resolved ? undefined : onComplete} actions={swipeActions}>
+      <View style={styles.row}>
+        <Pressable
+          style={styles.circleTarget}
+          accessibilityRole={onCircle ? 'button' : 'text'}
+          accessibilityLabel={onComplete ? `${completeLabel} ${title}` : onStatusPress ? `Change status of ${title}` : STATUS_LABEL[status]}
+          accessibilityValue={onCircle ? { text: statusName ?? STATUS_LABEL[status] } : undefined}
+          accessibilityActions={onStatusLongPress ? [{ name: 'status', label: 'Choose status' }] : undefined}
+          onAccessibilityAction={onAction}
+          onPress={onCircle}
+          onLongPress={onStatusLongPress}
+        >
+          <View style={[styles.circle, { borderColor: dotColor }, resolved && { backgroundColor: dotColor }]}>
+            {icon && <Ionicons name={icon} size={icon === 'contrast' ? 22 : 16} color={resolved ? colors.surface : dotColor} />}
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.body}
+          onPress={onPress}
+          onLongPress={onLongPress}
+          disabled={!onPress && !onLongPress}
+          accessibilityActions={actions}
+          onAccessibilityAction={onAction}
+          accessibilityLabel={[title, ticket, projectName, scheduledLabel && `scheduled ${scheduledLabel}`, meta, statusName ?? STATUS_LABEL[status]].filter(Boolean).join(', ')}
+        >
           <Text style={[styles.title, resolved && styles.titleDone]} numberOfLines={largeText ? 4 : 2}>
             {title}
           </Text>
-          {status === 'cancelled' && <Text style={styles.cancelled}>{STATUS_LABEL.cancelled}</Text>}
-          {projectColor && <View style={[styles.projectDot, { backgroundColor: projectColor }]} />}
-        </View>
-        <View style={styles.metaRow}>
-          {ticket && (
-            <View style={styles.ticketPill}>
-              <Text style={styles.ticketPillText} maxFontSizeMultiplier={1.5}>{ticket}</Text>
+          {/* Only when it says something: an empty line would push the title off centre. */}
+          {!!(ticket || projectName || scheduledLabel || detail) && (
+            <View style={styles.metaRow}>
+              {ticket && (
+                <View style={styles.ticketPill}>
+                  <Text style={styles.ticketPillText} maxFontSizeMultiplier={1.5}>{ticket}</Text>
+                </View>
+              )}
+              {projectName && (
+                <View style={styles.inline}>
+                  <View style={[styles.projectDot, { backgroundColor: projectColor ?? colors.textTertiary }]} />
+                  <Text style={styles.meta}>{projectName}</Text>
+                </View>
+              )}
+              {scheduledLabel && (
+                <View style={styles.inline}>
+                  <Ionicons name="calendar-outline" size={12} color={colors.textSecondary} />
+                  <Text style={styles.meta}>{scheduledLabel}</Text>
+                </View>
+              )}
+              {!!detail && <Text style={styles.meta}>{detail}</Text>}
             </View>
           )}
-          {scheduledLabel && (
-            <View style={styles.schedulePill}>
-              <Ionicons name="calendar-outline" size={11} color={colors.info} />
-              <Text style={styles.schedulePillText} maxFontSizeMultiplier={1.5}>{scheduledLabel}</Text>
-            </View>
-          )}
-          <Text style={styles.meta}>{meta}</Text>
-        </View>
-      </Pressable>
-      {onUndo && (
-        <Pressable onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Undo ${title}`} hitSlop={8}>
-          <Text style={{ color: colors.info, fontWeight: '600' }}>Undo</Text>
         </Pressable>
-      )}
-      {onPlayPress && (
-        <Pressable accessibilityRole="button" style={styles.playBtn} onPress={onPlayPress} hitSlop={8} accessibilityLabel={`Start focus on ${title}`}>
-          <Ionicons name="play" size={13} color={colors.accent} />
-        </Pressable>
-      )}
-    </View>
+        {onUndo && (
+          <Pressable style={styles.undo} onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Undo ${title}`}>
+            <Text style={styles.undoText}>Undo</Text>
+          </Pressable>
+        )}
+        {onPlayPress && (
+          <Pressable accessibilityRole="button" style={styles.playBtn} onPress={onPlayPress} accessibilityLabel={`Start focus on ${title}`}>
+            <Ionicons name="play" size={15} color={colors.accent} />
+          </Pressable>
+        )}
+      </View>
+    </SwipeRow>
   );
 }
 
@@ -90,42 +145,25 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
+    gap: 2,
+    minHeight: 58,
+    paddingVertical: 7,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  statusDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: { flex: 1, minWidth: 0 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
-  title: { flexShrink: 1, fontSize: 14.5, fontWeight: '500', color: colors.text },
-  cancelled: { fontSize: 12, color: colors.textSecondary },
+  // 44x44 to touch; the negative margin keeps the circle on the list's edge.
+  circleTarget: { width: 44, height: 44, marginLeft: -9, alignItems: 'center', justifyContent: 'center' },
+  circle: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  body: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
+  title: { ...type.rowTitle, color: colors.text },
   titleDone: { textDecorationLine: 'line-through', color: colors.textTertiary },
-  projectDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  ticketPill: {
-    backgroundColor: colors.infoSoft,
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  ticketPillText: { fontFamily: fontMono, fontSize: 10.5, fontWeight: '700', color: colors.info },
-  schedulePill: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  schedulePillText: { fontSize: 11, fontWeight: '700', color: colors.info },
-  meta: { flexShrink: 1, fontSize: 12, color: colors.textTertiary },
-  playBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    backgroundColor: colors.accentSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2, marginTop: 2 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
+  projectDot: { width: 8, height: 8, borderRadius: 4 },
+  ticketPill: { backgroundColor: colors.infoSoft, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  ticketPillText: { fontFamily: fontMono, fontSize: 11, fontWeight: '700', color: colors.info },
+  meta: { ...type.secondary, flexShrink: 1, color: colors.textSecondary },
+  undo: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  undoText: { color: colors.info, fontWeight: '600' },
+  playBtn: { width: 44, height: 44, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
 });
