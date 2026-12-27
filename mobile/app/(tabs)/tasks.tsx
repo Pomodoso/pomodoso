@@ -139,10 +139,12 @@ export default function TasksScreen() {
         {query === null ? (
           <>
             <Text style={styles.pageTitle} accessibilityRole="header">Tasks</Text>
-            <Pressable accessibilityRole="button" style={styles.headerBtn} onPress={() => setQuery('')} accessibilityLabel="Search tasks">
-              <Ionicons name="search-outline" size={22} color={colors.text} />
-            </Pressable>
-            <SettingsButton />
+            <View style={styles.headerActions}>
+              <Pressable accessibilityRole="button" style={styles.headerBtn} onPress={() => setQuery('')} accessibilityLabel="Search tasks">
+                <Ionicons name="search-outline" size={22} color={colors.text} />
+              </Pressable>
+              <SettingsButton />
+            </View>
           </>
         ) : (
           <>
@@ -290,6 +292,7 @@ export default function TasksScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 20, paddingVertical: 6 },
   pageTitle: { ...type.screenTitle, flexShrink: 1, color: colors.text },
   headerBtn: { minWidth: 44, minHeight: 44, marginRight: -10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
