@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 
+import { isAutomaticUpdate } from '@pomodoso/types/plugins';
+
 import { db } from '../../db';
 import { applyPluginUpdate } from '../../plugins';
 import { useDirectoryUpdates } from './useDirectoryUpdates';
@@ -23,8 +25,7 @@ export function UpdatesWatcher({ onCount }: { onCount: (n: number) => void }) {
     for (const [id, u] of updates) {
       const p = plugins.find((x) => x.id === id);
       if (!p || u.report.issues.length > 0) continue; // can't be applied: nothing to ask
-      const automatic = p.autoUpdate && u.report.kind !== 'breaking';
-      if (!automatic) {
+      if (!isAutomaticUpdate(p.autoUpdate, u)) {
         pending++;
         continue;
       }

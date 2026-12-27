@@ -1,22 +1,19 @@
 import { useEffect, useState } from 'react';
 
 import { ApiError } from '@pomodoso/api';
-import { checkUpdate, compareVersions, validatePluginData, type PluginManifest, type UpdateReport } from '@pomodoso/types/plugins';
+import { updateFor, validatePluginData, type AvailableUpdate, type PluginManifest } from '@pomodoso/types/plugins';
 
 import type { PluginRow } from '../../db';
 import { openListing } from './directory';
 
+export { describeStep, updateFor, type AvailableUpdate } from '@pomodoso/types/plugins';
+
 // Newer versions of apps installed from the directory. Asked of the backend
 // (public, or the user's own for a private app) at most once an hour per app; the answer is checked
-// here with checkUpdate, whatever the directory said about it.
+// here with updateFor's checkUpdate, whatever the directory said about it.
 
 const API_URL = import.meta.env.VITE_API_URL as string | undefined;
 const TTL_MS = 60 * 60 * 1000;
-
-export interface AvailableUpdate {
-  next: PluginManifest;
-  report: UpdateReport;
-}
 
 interface Latest {
   manifest: PluginManifest | null;
@@ -42,12 +39,6 @@ async function latest(slug: string): Promise<Latest> {
   }
   latestBySlug.set(slug, { ...found, at: Date.now() });
   return found;
-}
-
-/** What `next` would do to an install of `current`, or null when it isn't newer. */
-export function updateFor(current: PluginManifest, next: PluginManifest): AvailableUpdate | null {
-  if (compareVersions(next.version, current.version) <= 0) return null;
-  return { next, report: checkUpdate(current, next) };
 }
 
 export interface DirectoryState {
@@ -89,15 +80,4 @@ export function useDirectoryUpdates(plugins: readonly PluginRow[] | undefined): 
   }, [key]);
 
   return state;
-}
-
-/** A migrate step in words, for the confirmation of a breaking update. */
-export function describeStep(step: NonNullable<PluginManifest['migrate']>['steps'][number]): string {
-  if ('rename_collection' in step) return `“${step.rename_collection.from}” entries become “${step.rename_collection.to}”`;
-  if ('rename_field' in step) return `“${step.rename_field.from}” is renamed to “${step.rename_field.to}”`;
-  if ('map_values' in step) {
-    const pairs = Object.entries(step.map_values.map).map(([a, b]) => `${a} → ${b}`);
-    return `In “${step.map_values.field}”: ${pairs.join(', ')}`;
-  }
-  return `“${step.drop_field.field}” is no longer shown (your values are kept)`;
 }
