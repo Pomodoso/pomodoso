@@ -224,6 +224,7 @@ export function useTasks() {
     projectId: string | null = null,
     targetWorkspaceId?: string,
     chosen: TaskPlacement = 'backlog',
+    scheduledFor: string | null = null,
   ): void {
     const trimmed = title.trim();
     if (!trimmed) return;
@@ -234,9 +235,13 @@ export function useTasks() {
     const scoped = db.select().from(task)
       .where(scopeId === null ? isNull(task.deletedAt) : and(isNull(task.deletedAt), eq(task.workspaceId, scopeId)))
       .all();
-    const placement = resolveTaskPlacement(chosen, {
+    // A day that has arrived (the form stayed open past midnight) means Today.
+    const due = scheduledFor !== null && scheduledFor <= today;
+    const day = due ? null : scheduledFor;
+    const placement = resolveTaskPlacement(due ? 'today' : chosen, {
       status: 'todo',
       prioritiesFull: countPriorities(scoped, today) >= settingsValue.maxPriorities,
+      scheduledFor: day,
     });
     const insert = (sortOrder: number) => db.insert(task)
       .values({
@@ -252,6 +257,7 @@ export function useTasks() {
         isPriority: placement === 'priority',
         isToday: placement === 'today',
         thisWeekAt: placement === 'week' ? now : null,
+        scheduledFor: day,
         sortOrder,
         createdAt: now,
         updatedAt: now,
