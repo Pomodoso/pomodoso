@@ -109,7 +109,7 @@ export default function SettingsScreen(): React.JSX.Element {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <BackButton />
-        <Text style={styles.pageTitle} accessibilityRole="header">Settings</Text>
+        <Text style={styles.pageTitle} accessibilityRole="header" maxFontSizeMultiplier={1.6}>Settings</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>

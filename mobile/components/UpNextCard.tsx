@@ -31,7 +31,7 @@ export function UpNextCard({ title, project, focusSeconds, pomosToday, dailyGoal
           accessibilityHint="Choose another task"
         >
           {title && <Text style={styles.secondary}>Up next</Text>}
-          <Text style={styles.title} numberOfLines={largeText ? 4 : 2}>{title ?? 'Start a focus session'}</Text>
+          <Text style={styles.title} numberOfLines={largeText ? 4 : 3}>{title ?? 'Start a focus session'}</Text>
           {project ? (
             <View style={styles.project}>
               <View style={[styles.dot, { backgroundColor: project.color }]} />
@@ -47,7 +47,7 @@ export function UpNextCard({ title, project, focusSeconds, pomosToday, dailyGoal
         </View>
       </View>
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" style={[styles.btn, styles.primary]} onPress={() => onStart('pomodoro')}>
+        <Pressable accessibilityRole="button" style={[styles.btn, styles.primary]} onPress={() => onStart('pomodoro')} accessibilityLabel="Start focus">
           <Ionicons name="play" size={15} color={colors.surface} />
           <Text style={[styles.btnText, { color: colors.surface }]}>Start focus</Text>
         </Pressable>

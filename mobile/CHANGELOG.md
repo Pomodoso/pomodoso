@@ -5,7 +5,8 @@
 ### Today
 
 - **This week** — A new section for tasks you want in sight but not for a particular day. They stay until you finish them or move them out, and don't count toward your priorities.
-- **Today's velocity** — A bar above your tasks shows how much of today's list is done.
+- **A new Today** — Home is now Today: what's next, your progress and the next meeting are at the top, and a line with a bar shows how much of the list is done. Recurring tasks sit in the same list.
+- **Focus and mini timer** — Starting a session opens it full screen; swipe it down and it stays above the tabs. Settings is now behind the gear.
 - **Choose where a new task goes** — The new task sheet has **Add to**: Backlog, This week, Today or Priority.
 
 ### Schedule

@@ -112,7 +112,7 @@ export default function FocusScreen(): React.JSX.Element {
               {display.taskTitle ? (
                 <>
                   <Text style={styles.secondary}>{isBreak ? 'Break — up next' : 'Working on'}</Text>
-                  <Text style={styles.taskTitle}>{display.taskTitle}</Text>
+                  <Text style={styles.taskTitle} maxFontSizeMultiplier={2}>{display.taskTitle}</Text>
                   {project && (
                     <View style={styles.meta}>
                       <View style={[styles.dot, { backgroundColor: project.color }]} />

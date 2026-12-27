@@ -70,7 +70,7 @@ export default function ScheduleScreen(): React.JSX.Element {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.pageTitle} accessibilityRole="header">Schedule</Text>
+        <Text style={styles.pageTitle} accessibilityRole="header" maxFontSizeMultiplier={1.6}>Schedule</Text>
         <SettingsButton />
       </View>
       <ScrollView contentContainerStyle={styles.scroll}>
@@ -101,7 +101,7 @@ export default function ScheduleScreen(): React.JSX.Element {
           <Text style={styles.sectionLabel}>{isToday ? "Today's meetings" : 'Meetings'} · {meetings.length}</Text>
           <View style={styles.sectionActions}>
             <Pressable accessibilityRole="button" onPress={() => router.push('/calendar')} hitSlop={8} accessibilityLabel="Calendar settings">
-              <Ionicons name="settings-outline" size={16} color={colors.textTertiary} />
+              <Ionicons name="options-outline" size={18} color={colors.textTertiary} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
