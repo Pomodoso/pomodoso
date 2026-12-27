@@ -9,9 +9,10 @@ import { eq } from 'drizzle-orm';
 
 const { db } = await import('@/db/client');
 const { habits, plugin, pluginRecord, settings } = await import('@/db/schema');
-const { addRecord, applyPluginUpdate, installPlugin, livePlugin, pluginRecords, setAutoUpdate, updatePluginSetting } = await import('@/utils/plugins');
+const { addRecord, applyPluginUpdate, installPlugin, livePlugin, pluginRecords, setAutoUpdate, uninstallPlugin, updateAfterSync, updatePluginSetting } = await import('@/utils/plugins');
 const { stopAppClockOnSignOut, useAppTimer } = await import('@/hooks/useAppTimer');
 const { exportBackup, importBackup } = await import('@/utils/backup');
+const { putPlugins } = await import('@/utils/pluginStore');
 
 const parsed = parsePluginFile(readFileSync(new URL('../../shared/types/src/plugins/examples/reading-list.yaml', import.meta.url), 'utf8'));
 assert.ok(parsed.ok);
@@ -117,4 +118,46 @@ test('a breaking update migrates records, and a clock on a gone field is dropped
   assert.equal(app().manifest.version, breaking().version);
   assert.equal(app().autoUpdate, true);
   assert.equal(stored().data['minutes'], 7);
+});
+
+test('a sync that fails or waits for the user writes nothing', async () => {
+  const next = { ...app().manifest, version: `${major! + 1}.1.0` };
+  assert.equal(await updateAfterSync(id, next, async () => false, () => true), 'not-synced');
+  assert.equal(app().manifest.version, breaking().version);
+});
+
+test('a newer row pulled before updating is kept', async () => {
+  const next = { ...app().manifest, version: `${major! + 1}.1.0` };
+  const newer = { ...app().manifest, version: `${major! + 1}.2.0` };
+  // What sync writes for a remote row that wins: the other device's, already newer.
+  const pull = async () => {
+    putPlugins([{ ...app(), manifest: newer, settings: { ...app().settings, 'today:on': false }, updatedAt: new Date().toISOString() }]);
+    return true;
+  };
+  assert.equal(await updateAfterSync(id, next, pull, () => true), 'skipped');
+  assert.equal(app().manifest.version, newer.version);
+  assert.equal(app().settings['today:on'], false);
+
+  // Automatic updates turned off elsewhere.
+  const last = { ...newer, version: `${major! + 1}.3.0` };
+  const off = async () => {
+    putPlugins([{ ...app(), autoUpdate: false, updatedAt: new Date().toISOString() }]);
+    return true;
+  };
+  assert.equal(await updateAfterSync(id, last, off, (p) => p.autoUpdate), 'skipped');
+  assert.equal(app().manifest.version, newer.version);
+});
+
+test('an uninstall pulled before updating stays an uninstall', async () => {
+  const next = { ...app().manifest, version: `${major! + 1}.4.0` };
+  const gone = new Date().toISOString();
+  const pull = async () => {
+    uninstallPlugin(id);
+    return true;
+  };
+  assert.equal(await updateAfterSync(id, next, pull, () => true), 'skipped');
+  assert.equal(livePlugin(id), undefined);
+  const row = db.select().from(plugin).where(eq(plugin.id, id)).all()[0]!;
+  assert.ok(row.deletedAt! >= gone);
+  assert.notEqual(row.manifest.version, next.version);
 });

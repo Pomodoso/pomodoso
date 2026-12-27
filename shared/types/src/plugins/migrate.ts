@@ -8,7 +8,7 @@
 // has them and a later version can bring the field back.
 
 import type { PluginRecord } from './compute.ts';
-import type { PluginManifest, PluginMigrate } from './manifest.ts';
+import type { MigrateStep, PluginManifest, PluginMigrate } from './manifest.ts';
 
 export interface MigrationResult {
   records: PluginRecord[];
@@ -28,6 +28,10 @@ function mapValue(v: unknown, map: Record<string, string>): unknown {
  * under). A record that predates a field reads that field's default in
  * `prev`; renames and value maps carry that default along, so an old record
  * keeps meaning what it meant.
+ *
+ * A default only fills a gap: a record that already holds the value under the
+ * name this migration leaves it in (another device migrated it, and it synced
+ * before the new file did) keeps it.
  */
 export function applyMigration(records: readonly PluginRecord[], migrate: PluginMigrate, prev: PluginManifest): MigrationResult {
   // collection → field → default, kept in step with the renames.
@@ -72,7 +76,7 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
         if (Object.hasOwn(rec.data, from)) {
           const { [from]: value, ...rest } = rec.data;
           touch({ ...rec, data: { ...rest, [to]: value } });
-        } else if (fallback.has(from)) {
+        } else if (fallback.has(from) && !holds(rec, migrate.steps, i, to)) {
           touch({ ...rec, data: { ...rec.data, [to]: fallback.get(from) } });
         }
       } else if ('map_values' in step) {
@@ -80,7 +84,7 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
         if (rec.collection !== collection) return;
         if (Object.hasOwn(rec.data, field)) {
           touch({ ...rec, data: { ...rec.data, [field]: mapValue(rec.data[field], map) } });
-        } else if (fallback.has(field)) {
+        } else if (fallback.has(field) && !holds(rec, migrate.steps, i, field)) {
           // Stored explicitly only when the map changes the default's meaning.
           const before = fallback.get(field);
           const after = mapValue(before, map);
@@ -91,6 +95,44 @@ export function applyMigration(records: readonly PluginRecord[], migrate: Plugin
     return rec;
   });
   return { records: out, changedIds: [...changed] };
+}
+
+/**
+ * Whether `rec` already has a value for what step `i` calls `field`, under
+ * that name or one a later step renames it to. A name that an earlier step
+ * dropped or moved away doesn't count: what's left there is another field's.
+ */
+function holds(rec: PluginRecord, steps: readonly MigrateStep[], i: number, field: string): boolean {
+  // The names the record's collection has had up to step i.
+  const before = new Set([rec.collection]);
+  for (const step of steps.slice(0, i).reverse()) {
+    if ('rename_collection' in step && before.has(step.rename_collection.to)) before.add(step.rename_collection.from);
+  }
+  const gone = new Set<string>();
+  for (const step of steps.slice(0, i)) {
+    if ('rename_field' in step && before.has(step.rename_field.collection)) gone.add(step.rename_field.from);
+    else if ('drop_field' in step && before.has(step.drop_field.collection)) gone.add(step.drop_field.field);
+  }
+
+  let collection = rec.collection;
+  let name = field;
+  const here = () => !gone.has(name) && Object.hasOwn(rec.data, name);
+  if (here()) return true;
+  for (const step of steps.slice(i + 1)) {
+    if ('rename_collection' in step) {
+      if (step.rename_collection.from === collection) collection = step.rename_collection.to;
+    } else if ('rename_field' in step && step.rename_field.collection === collection) {
+      const { from, to } = step.rename_field;
+      if (from === name) {
+        name = to;
+        if (here()) return true;
+      }
+      gone.add(from);
+    } else if ('drop_field' in step && step.drop_field.collection === collection) {
+      gone.add(step.drop_field.field);
+    }
+  }
+  return false;
 }
 
 function collectionOf(step: PluginMigrate['steps'][number]): string {

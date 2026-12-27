@@ -4,12 +4,16 @@ import {
   compareVersions,
   createEvaluator,
   dailyRecordId,
+  habitDeclarationChanged,
   habitDoneTransition,
+  habitLinkId,
   normalizeOption,
   planPluginUpdate,
   PLUGIN_VALUES_MAX_BYTES,
   SHOW_ON_TODAY_KEY,
   TODAY_ORDER_KEY,
+  updateFor,
+  type AvailableUpdate,
   type PluginEvaluator,
   type PluginManifest,
   type PluginIssue,
@@ -184,6 +188,30 @@ export function applyPluginUpdate(pluginId: string, next: PluginManifest): void 
     return true;
   });
   if (changed) triggerSync();
+}
+
+/**
+ * An update that must not be written over newer changes from another device:
+ * `catchUp` syncs first, then the install is read again and has to be live,
+ * still behind `next` and still `allowed`.
+ */
+export async function updateAfterSync(
+  pluginId: string,
+  next: PluginManifest,
+  catchUp: () => Promise<boolean>,
+  allowed: (plugin: PluginRow, update: AvailableUpdate) => boolean,
+): Promise<'applied' | 'skipped' | 'not-synced'> {
+  if (!(await catchUp())) return 'not-synced';
+  const plugin = livePlugin(pluginId);
+  const update = plugin && updateFor(plugin.manifest, next);
+  if (!plugin || !update || !allowed(plugin, update)) return 'skipped';
+  applyPluginUpdate(pluginId, next);
+  return 'applied';
+}
+
+/** Whether moving to `next` would drop the install's connection to a habit. */
+export function disconnectsHabit(plugin: PluginRow, next: PluginManifest): boolean {
+  return habitLinkId(plugin.settings) !== undefined && habitDeclarationChanged(plugin.manifest, next);
 }
 
 /** What rules (and the habit block) read: the clock and the app's records. */

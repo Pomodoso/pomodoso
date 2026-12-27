@@ -1,7 +1,7 @@
-import { describeStep, habitDeclarationChanged, habitLinkId, updateFor } from '@pomodoso/types/plugins';
+import { describeStep, updateFor } from '@pomodoso/types/plugins';
 import type { PluginRow } from '@pomodoso/types/plugins/rows';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -11,7 +11,8 @@ import { colors } from '@/constants/theme';
 import { useAuth } from '@/hooks/useAuth';
 import { isSupported, usePlugin } from '@/hooks/usePlugins';
 import { latestListing, type LatestListing } from '@/utils/pluginDirectory';
-import { applyPluginUpdate } from '@/utils/plugins';
+import { catchUp } from '@/utils/pluginCatchUp';
+import { applyPluginUpdate, disconnectsHabit, updateAfterSync } from '@/utils/plugins';
 
 // Ports the extension's UpdatePreview (AppsTab.tsx): what a newer version of
 // an installed app changes, then the update. Entries are kept, and converted
@@ -42,6 +43,14 @@ function Preview({ plugin }: { plugin: PluginRow }): React.JSX.Element {
   const { session } = useAuth();
   const [latest, setLatest] = useState<LatestListing | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -64,14 +73,27 @@ function Preview({ plugin }: { plugin: PluginRow }): React.JSX.Element {
   const blocked = report.issues.length > 0;
   const breaking = report.kind === 'breaking';
   const steps = report.migrates ? next.migrate?.steps ?? [] : [];
-  const unlinks = habitLinkId(plugin.settings) !== undefined && habitDeclarationChanged(plugin.manifest, next);
+  const unlinks = disconnectsHabit(plugin, next);
 
-  function apply(): void {
+  // A breaking update rewrites records, so it syncs first. If that leaves
+  // something else to say (updated or removed elsewhere, a habit connected),
+  // nothing is applied and the screen, which is live, shows it.
+  async function apply(): Promise<void> {
+    setError(null);
+    setBusy(true);
     try {
-      applyPluginUpdate(plugin.id, next);
-      router.back();
+      if (breaking) {
+        const outcome = await updateAfterSync(plugin.id, next, catchUp, p => disconnectsHabit(p, next) === unlinks);
+        if (outcome === 'not-synced') setError("Couldn't sync first, so nothing changed. Check your connection, or answer the sync question, and try again.");
+        if (outcome !== 'applied') return;
+      } else {
+        applyPluginUpdate(plugin.id, next);
+      }
+      if (onScreen.current) router.back();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unknown error');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -108,7 +130,7 @@ function Preview({ plugin }: { plugin: PluginRow }): React.JSX.Element {
 
       {error ? <Text style={styles.warning} accessibilityLiveRegion="polite">{error}</Text> : null}
       {blocked ? null : (
-        <Button kind="primary" label={breaking ? 'Update and convert my entries' : 'Update'} onPress={apply} disabled={session === null} style={styles.button} textStyle={styles.buttonText} />
+        <Button kind="primary" label={breaking ? 'Update and convert my entries' : 'Update'} onPress={() => void apply()} disabled={session === null || busy} style={styles.button} textStyle={styles.buttonText} />
       )}
       {!blocked && session === null ? <Text style={[styles.meta, { textAlign: 'center' }]}>Sign in to update your apps.</Text> : null}
     </ScrollView>
