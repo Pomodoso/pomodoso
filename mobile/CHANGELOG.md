@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.2 (In progress)
+## v1.0.2 (2026-12-28)
 
 ### Tasks
 
